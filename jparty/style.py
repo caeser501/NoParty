@@ -1,11 +1,21 @@
-from PyQt6.QtWidgets import QStyle, QCommonStyle
-from PyQt6.QtGui import QPalette, QColor
-from PyQt6.QtCore import Qt
+"""Legacy style helpers kept for the display widgets.
 
+Colours now live in :mod:`jparty.theme`; this module simply re-exports the
+handful of Qt objects the widgets still use (``MyLabel`` and palette
+constants).
+"""
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtWidgets import QStyle, QCommonStyle
+
+from jparty import theme
 from jparty.utils import DynamicLabel, add_shadow
 
 
 class JPartyStyle(QCommonStyle):
+    """Zero-margin common style (kept for backwards compatibility)."""
+
     PM_dict = {
         QStyle.PixelMetric.PM_LayoutBottomMargin: 0,
         QStyle.PixelMetric.PM_LayoutLeftMargin: 0,
@@ -26,35 +36,33 @@ class JPartyStyle(QCommonStyle):
 
 
 class MyLabel(DynamicLabel):
+    """Auto-sizing, bold, centred label with the theme's text colour."""
+
     def __init__(self, text, initialSize, parent=None):
         super().__init__(text, initialSize, parent)
-        self.font().setBold(True)
+        font = self.font()
+        font.setBold(True)
+        self.setFont(font)
         self.setWordWrap(True)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
         add_shadow(self)
-
-        palette = QPalette()
-        palette.setColor(QPalette.ColorRole.WindowText, QColor("white"))
+        palette = self.palette()
+        palette.setColor(QPalette.ColorRole.WindowText, QColor(theme.TEXT))
         self.setPalette(palette)
-
         self.show()
 
 
 WINDOWPAL = QPalette()
-WINDOWPAL.setColor(QPalette.ColorRole.Base, QColor("white"))
-WINDOWPAL.setColor(QPalette.ColorRole.WindowText, QColor("black"))
-WINDOWPAL.setColor(QPalette.ColorRole.Text, QColor("black"))
-WINDOWPAL.setColor(QPalette.ColorRole.Window, QColor("#fefefe"))
-WINDOWPAL.setColor(QPalette.ColorRole.Button, QColor("#e6e6e6"))
-WINDOWPAL.setColor(QPalette.ColorRole.Button, QColor("#e6e6e6"))
-WINDOWPAL.setColor(QPalette.ColorRole.ButtonText, QColor("black"))
-WINDOWPAL.setColor(
-    QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor("#d0d0d0")
-)
+WINDOWPAL.setColor(QPalette.ColorRole.Base, QColor(theme.PANEL))
+WINDOWPAL.setColor(QPalette.ColorRole.WindowText, QColor(theme.TEXT))
+WINDOWPAL.setColor(QPalette.ColorRole.Text, QColor(theme.TEXT))
+WINDOWPAL.setColor(QPalette.ColorRole.Window, QColor(theme.BG))
+WINDOWPAL.setColor(QPalette.ColorRole.Button, QColor(theme.PANEL_2))
+WINDOWPAL.setColor(QPalette.ColorRole.ButtonText, QColor(theme.TEXT))
 
-JBLUE = QColor("#1010a1")
-DARKBLUE = QColor("#0b0b74")
+JBLUE = QColor(theme.JBLUE)
+DARKBLUE = QColor(theme.DARKBLUE)
+
 CARDPAL = QPalette()
 CARDPAL.setColor(QPalette.ColorRole.Window, JBLUE)
-CARDPAL.setColor(QPalette.ColorRole.WindowText, QColor("#ffffff"))
+CARDPAL.setColor(QPalette.ColorRole.WindowText, QColor(theme.TEXT))

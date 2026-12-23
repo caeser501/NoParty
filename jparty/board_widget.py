@@ -1,27 +1,39 @@
-from PyQt6.QtWidgets import QWidget, QGridLayout
-from PyQt6.QtGui import QPalette
-from PyQt6.QtCore import QTimer
-import random
-import itertools
-from functools import partial
+"""The 5x5 game board (5 categories x 5 clues).
 
-from jparty.game import Board
-from jparty.style import MyLabel, CARDPAL, JBLUE, DARKBLUE
-from jparty.constants import CATEGORY_REVEAL_TIME, QUESTION_REVEAL_TIME, BEFORE_REVEAL_WAIT_TIME
-from jparty.utils import play_wave
+The board renders a :class:`jparty.session.Board`; clue values come from the
+loaded question objects (``question.value``). On the host display the cards
+are clickable — picking a clue is a plain moderator action that calls
+:meth:`jparty.game.Game.select_clue` (there is no player-in-control logic).
+Boost clues are marked with a star on the host board only.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QPalette
+from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QWidget
+
+from jparty.audio import play_wave
+from jparty.game import Phase
+from jparty.session import BOARD_CATEGORIES, BOARD_QUESTIONS
+from jparty.style import CARDPAL, DARKBLUE, JBLUE, MyLabel
 
 
 class CardLabel(QWidget):
-    def __init__(self, text, parent=None):
-        super().__init__(parent)
+    """A palette-filled tile with an auto-sizing centered label."""
 
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
         self.label = MyLabel(text, self.startFontSize, parent=self)
-        self.label.setAutosizeMargins(0.1)
+        self.label.setAutosizeMargins(0.08, 0.05)
         self.setPalette(CARDPAL)
         self.setAutoFillBackground(True)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
 
     def startFontSize(self):
-        return self.height() * 0.6
+        return max(10, self.height() * 0.45)
 
     def setText(self, text):
         self.label.setText(text)
@@ -39,149 +51,152 @@ class CategoryCard(CardLabel):
 
 
 class QuestionCard(CardLabel):
-    def __init__(self, game, question=None):
-        self.game = game
-        self.__question = question
-        super().__init__(self.__moneytext())
-        self.label.setStyleSheet("color: #ffcc00")
-        self.label.setAutosizeMargins(0.2)
+    """One clue tile. Emits ``clicked(question)`` when clicked on the host."""
+
+    clicked = pyqtSignal(object)
+
+    def __init__(self, host=False, parent=None):
+        self._question = None
+        self.host = host
+        self._hover = False
+        super().__init__("", parent)
+        self.setMouseTracking(True)
 
     @property
     def question(self):
-        return self.__question
+        return self._question
 
-    def __moneytext(self):
-        if self.question is not None and not self.question.complete:
-            return "$" + str(self.question.value)
-        else:
+    def set_question(self, question):
+        self._question = question
+        self._update_text()
+        self._update_palette()
+
+    def is_active(self):
+        return (
+            self._question is not None
+            and not getattr(self._question, "_played", False)
+        )
+
+    def _value_text(self):
+        if not self.is_active():
             return ""
+        text = f"${self._question.value}"
+        if self.host and self._question.boost:
+            text += "  ★"
+        return text
 
-    @question.setter
-    def question(self, q):
-        self.__question = q
-        self.setText(self.__moneytext())
+    def _update_text(self):
+        self.label.setText(self._value_text())
 
-    def startFontSize(self):
-        return self.height() * 0.5
-
-    def inactive(self):
-        return self.question is None or self.question.complete
-
-
-class HostQuestionCard(QuestionCard):
-    def __init__(self, game, question=None):
-        super().__init__(game, question)
-        self.setMouseTracking(True)
+    def _update_palette(self):
+        pal = self.palette()
+        color = DARKBLUE if (self.host and self._hover and self.is_active()) else JBLUE
+        pal.setColor(QPalette.ColorRole.Window, color)
+        self.setPalette(pal)
 
     def mousePressEvent(self, event):
-        if self.inactive():
-            return None
-
-        self.leaveEvent(None)
-        self.game.load_question(self.question)
-
-    def leaveEvent(self, event):
-        if self.inactive():
-            return None
-
-        pal = self.palette()
-        pal.setColor(QPalette.ColorRole.Window, JBLUE)
-        self.setPalette(pal)
+        if (
+            self.host
+            and self.is_active()
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            self.clicked.emit(self._question)
+        super().mousePressEvent(event)
 
     def enterEvent(self, event):
-        if self.inactive():
-            return None
+        if self.host and self.is_active():
+            self._hover = True
+            self._update_palette()
+        super().enterEvent(event)
 
-        pal = self.palette()
-        pal.setColor(QPalette.ColorRole.Window, DARKBLUE)
-        self.setPalette(pal)
+    def leaveEvent(self, event):
+        self._hover = False
+        self._update_palette()
+        super().leaveEvent(event)
 
 
 class BoardWidget(QWidget):
-    rows = 6
-    columns = 6
+    """The 5x5 board. ``load_board`` renders a session board, ``refresh``
+    re-reads the played state of each clue, ``clear`` blanks everything."""
 
-    def __init__(self, game, parent=None):
+    def __init__(self, game, host=False, parent=None):
         super().__init__(parent)
         self.game = game
+        self.host = host
+        self._board = None
 
-        self.responses_open = False
+        self.grid_layout = QGridLayout(self)
+        self.grid_layout.setContentsMargins(8, 8, 8, 8)
+        self.grid_layout.setSpacing(6)
 
-        self.questionwidget = None
-        self.question_labels = []
+        self.category_cards: list[CategoryCard] = []
+        for col in range(BOARD_CATEGORIES):
+            card = CategoryCard("")
+            self.category_cards.append(card)
+            self.grid_layout.addWidget(card, 0, col)
+            self.grid_layout.setColumnStretch(col, 1)
 
-        self.grid_layout = QGridLayout()
+        self.question_cards: list[list[QuestionCard]] = []
+        for col in range(BOARD_CATEGORIES):
+            column = []
+            for row in range(BOARD_QUESTIONS):
+                card = QuestionCard(host=self.host)
+                card.clicked.connect(self._on_card_clicked)
+                column.append(card)
+                self.grid_layout.addWidget(card, row + 1, col)
+            self.question_cards.append(column)
 
-        self.resizeEvent(None)
+        for row in range(BOARD_QUESTIONS + 1):
+            self.grid_layout.setRowStretch(row, 1)
 
-        for x in range(Board.size[0]):
-            self.grid_layout.setRowStretch(x, 1)
-        for y in range(Board.size[1] + 1):
-            self.grid_layout.setColumnStretch(y, 1)
+    # ---- interaction -----------------------------------------------------
 
-        for x in range(Board.size[0]):
-            for y in range(Board.size[1] + 1):
-                if y == 0:
-                    label = CategoryCard("")
-                    self.grid_layout.addWidget(label, 0, x)
-                else:
-                    if self.parent().host():
-                        label = HostQuestionCard(game, None)
-                    else:
-                        label = QuestionCard(game, None)
-                    self.question_labels.append(label)
-                    self.grid_layout.addWidget(label, y, x)
+    def _on_card_clicked(self, question):
+        if not self.host or question is None:
+            return
+        if self.game.phase is not Phase.PLAYING:
+            return
+        if getattr(question, "_played", False):
+            return
+        self.game.select_clue(question)
 
-        self.setLayout(self.grid_layout)
-        self.show()
+    # ---- rendering -------------------------------------------------------
 
-    def load_round(self, round):
-        gl = self.grid_layout
-
+    def load_board(self, board):
+        self._board = board
+        if board is None:
+            self.clear()
+            return
         play_wave("board_fill.wav")
+        for col in range(BOARD_CATEGORIES):
+            category = board.categories[col]
+            self.category_cards[col].setText(category.name)
+            for row in range(BOARD_QUESTIONS):
+                q = (
+                    category.questions[row]
+                    if row < len(category.questions)
+                    else None
+                )
+                self.question_cards[col][row].set_question(q)
 
-        category_delay = BEFORE_REVEAL_WAIT_TIME + 8 * QUESTION_REVEAL_TIME
-
-        question_cards_ix = list( itertools.product(range(Board.size[0]), range(1, Board.size[1]+1)) )
-        random.shuffle(question_cards_ix)
-
-        for (x,y) in question_cards_ix:
-            q = round.get_question(x, y - 1)
-            gl.itemAtPosition(y, x).widget().question = None
-            delay = random.randint(0, 5) * QUESTION_REVEAL_TIME + BEFORE_REVEAL_WAIT_TIME
-            QTimer.singleShot(delay, partial(self.set_question, x, y, q))
-
-        for x in range(Board.size[0]):
-            gl.itemAtPosition(0, x).widget().setText("")
-            delay = category_delay + x * CATEGORY_REVEAL_TIME
-            QTimer.singleShot(delay, partial(self.set_category, x, round.categories[x]))
-
-    def resizeEvent(self, event):
-        self.grid_layout.setSpacing(self.width() // 150)
-
-    def set_category(self, x, text):
-        if not self.game.game_started():
+    def refresh(self):
+        """Re-read every clue's played state (e.g. after a clue is closed)."""
+        if self._board is None:
             return
-        card = self.grid_layout.itemAtPosition(0, x).widget()
-        card.setText(text)
-
-    def set_question(self, x, y, question):
-        if not self.game.game_started():
-            return
-        card = self.grid_layout.itemAtPosition(y, x).widget()
-        card.question = question
-
-    @property
-    def board(self):
-        return self.game.current_round
+        for col in range(BOARD_CATEGORIES):
+            category = self._board.categories[col]
+            for row in range(BOARD_QUESTIONS):
+                q = (
+                    category.questions[row]
+                    if row < len(category.questions)
+                    else None
+                )
+                self.question_cards[col][row].set_question(q)
 
     def clear(self):
-        gl = self.grid_layout
-        for x in range(Board.size[0]):
-            for y in range(Board.size[1] + 1):
-                if y == 0:
-                    # Categories
-                    gl.itemAtPosition(y, x).widget().setText("")
-                else:
-                    # Questions
-                    gl.itemAtPosition(y, x).widget().question = None
+        self._board = None
+        for card in self.category_cards:
+            card.setText("")
+        for col in range(BOARD_CATEGORIES):
+            for row in range(BOARD_QUESTIONS):
+                self.question_cards[col][row].set_question(None)

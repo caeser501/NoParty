@@ -1,0 +1,517 @@
+"""Question media engine.
+
+Renders the media of the currently displayed question on the player display
+and provides the single transport hook used by the buzz logic and the
+moderator panel:
+
+  - :meth:`QuestionMediaWidget.pause`  freezes any playing media *and* any
+    running pixelation/zoom effect at its current state (buzz rule 2.3);
+  - :meth:`QuestionMediaWidget.resume` continues from exactly that state;
+  - ``stop()`` / ``restart()`` reset the effect and playback.
+
+Supported question types (see :mod:`jparty.session`): ``image``,
+``pixel_image``, ``zoom_image``, ``video``, ``audio``,
+``audio_video_reveal`` and ``spotify``. ``text`` questions show no media.
+
+All effects are driven by a QTimer on the GUI thread, so pausing is just
+stopping the timer — there is no native code to race with.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+
+from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtGui import QDesktopServices, QPixmap
+from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PyQt6.QtMultimediaWidgets import QVideoWidget
+from PyQt6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jparty.session import Question, Session
+
+logger = logging.getLogger(__name__)
+
+_EFFECT_TICK_MS = 50  # effect animation granularity
+
+
+class QuestionMediaWidget(QWidget):
+    """Displays the media belonging to one question.
+
+    Call :meth:`load` when a question is shown and :meth:`clear` when it is
+    hidden. The transport methods are safe to call at any time.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._question: Question | None = None
+        self._session: Session | None = None
+
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+
+        # image / effect surface
+        self._image_label = QLabel(self)
+        self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._image_label.hide()
+        self._layout.addWidget(self._image_label, 1)
+
+        # video surface
+        self._video_widget = QVideoWidget(self)
+        self._video_widget.hide()
+        self._layout.addWidget(self._video_widget, 1)
+
+        # spotify surface
+        self._spotify_label = QLabel(self)
+        self._spotify_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._spotify_label.setWordWrap(True)
+        self._spotify_label.hide()
+        self._layout.addWidget(self._spotify_label)
+        self._spotify_button = QPushButton("Open in Spotify", self)
+        self._spotify_button.hide()
+        self._spotify_button.clicked.connect(self._open_spotify)
+        spotify_row = QHBoxLayout()
+        spotify_row.addStretch(1)
+        spotify_row.addWidget(self._spotify_button)
+        spotify_row.addStretch(1)
+        self._layout.addLayout(spotify_row)
+
+        # playback
+        self._player: QMediaPlayer | None = None
+        self._audio_output: QAudioOutput | None = None
+        self._player_broken = False
+        self._want_playing = False  # intended playback state (survives loading)
+        self._resume_playback = False  # a paused playback should continue
+        # (also set in __init__ above; kept in sync after clear())
+
+        # effect state (pixel_image / zoom_image)
+        self._full_pixmap: QPixmap | None = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(_EFFECT_TICK_MS)
+        self._timer.timeout.connect(self._tick)
+        self._effect_elapsed = 0.0  # seconds
+        self._effect_duration = 0.0
+        self._effect_running = False
+
+        self._paused = False
+        self._video_revealed = False
+
+    # ------------------------------------------------------------------
+    # loading
+    # ------------------------------------------------------------------
+
+    def load(self, question: Question, session: Session) -> None:
+        """Show the media for ``question``. Safe to call repeatedly."""
+        self.clear()
+        self._question = question
+        self._session = session
+        self._video_revealed = False
+        qtype = question.type
+
+        if qtype in ("image", "pixel_image", "zoom_image"):
+            pixmap = self._load_image(question)
+            if pixmap is None:
+                self._show_unavailable("image unavailable")
+                return
+            self._full_pixmap = pixmap
+            self._image_label.show()
+            if qtype == "image":
+                self._render_image_frame()
+            else:
+                # start the effect from its initial state
+                self._effect_duration = max(0.1, question.duration)
+                self._effect_elapsed = 0.0
+                self._render_effect_frame()
+                self._effect_running = True
+                self._timer.start()
+        elif qtype in ("video", "audio_video_reveal"):
+            player = self._ensure_player()
+            if player is None:
+                self._show_unavailable("video unavailable")
+                return
+            if qtype == "audio_video_reveal":
+                # play the question audio now; the video is revealed on
+                # reveal() (answer resolution). Missing audio is a warning.
+                audio_path = question.media_path(session, "audio")
+                if audio_path is None or not os.path.isfile(str(audio_path)):
+                    logger.warning(
+                        "audio file missing for audio_video_reveal question %s",
+                        question.id,
+                    )
+                else:
+                    self._want_playing = True
+                    player.setSource(QUrl.fromLocalFile(str(audio_path)))
+                    player.play()
+                self._video_widget.hide()
+            else:
+                path = question.media_path(session, "video")
+                if path is None or not os.path.isfile(str(path)):
+                    self._show_unavailable("video file missing")
+                    return
+                self._video_widget.show()
+                player.setVideoOutput(self._video_widget)
+                self._want_playing = True
+                player.setSource(QUrl.fromLocalFile(str(path)))
+                player.play()
+        elif qtype == "audio":
+            player = self._ensure_player()
+            if player is None:
+                self._show_unavailable("audio unavailable")
+                return
+            path = question.media_path(session, "audio")
+            if path is None or not os.path.isfile(str(path)):
+                # audio is optional by design: warn, show a placeholder
+                logger.warning("audio file missing for question %s", question.id)
+                self._show_unavailable("♪ audio unavailable")
+                return
+            self._show_message("♪ playing audio…")
+            self._want_playing = True
+            player.setSource(QUrl.fromLocalFile(str(path)))
+            player.play()
+        elif qtype == "spotify":
+            self._spotify_label.setText(
+                "🎵  This question is a Spotify track.\n"
+                "The host will play it manually."
+            )
+            self._spotify_label.show()
+            self._spotify_button.show()
+        # "text" and unknown types: nothing to show
+
+    def clear(self) -> None:
+        """Tear down the current question's media."""
+        self._timer.stop()
+        self._effect_running = False
+        self._effect_elapsed = 0.0
+        self._effect_duration = 0.0
+        self._full_pixmap = None
+        if self._player is not None:
+            try:
+                self._player.stop()
+                self._player.setVideoOutput(None)
+                self._player.setSource(QUrl())
+            except Exception:
+                logger.warning("error stopping media player", exc_info=True)
+        self._video_widget.hide()
+        self._image_label.hide()
+        self._image_label.setPixmap(QPixmap())
+        self._spotify_label.hide()
+        self._spotify_button.hide()
+        self._question = None
+        self._session = None
+        self._paused = False
+        self._want_playing = False
+        self._resume_playback = False
+        self._video_revealed = False
+
+    # ------------------------------------------------------------------
+    # transport (the single hook for buzz rule 2.3 and the moderator panel)
+    # ------------------------------------------------------------------
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def pause(self) -> None:
+        """Freeze media and effects at their current state."""
+        if self._paused:
+            return
+        self._paused = True
+        if self._timer.isActive():
+            self._timer.stop()
+            self._effect_running = True  # remember to resume the effect
+        else:
+            self._effect_running = False
+        if self._player is not None and not self._player_broken:
+            try:
+                state = self._player.playbackState()
+                # Remember whether playback was in progress so resume() does
+                # not restart finished/stopped media. ``_want_playing`` covers
+                # the loading window where play() was requested but the state
+                # is still StoppedState.
+                self._resume_playback = (
+                    state != QMediaPlayer.PlaybackState.StoppedState
+                    or self._want_playing
+                )
+                if state != QMediaPlayer.PlaybackState.StoppedState:
+                    self._player.pause()
+            except Exception:
+                logger.warning("error pausing media", exc_info=True)
+
+    def resume(self) -> None:
+        """Continue from the frozen state (never restart finished media)."""
+        if not self._paused:
+            return
+        self._paused = False
+        if self._effect_running:
+            self._timer.start()
+        should_play = self._resume_playback
+        self._resume_playback = False
+        if should_play and self._player is not None and not self._player_broken:
+            try:
+                if (
+                    self._player.source().isValid()
+                    and self._player.playbackState()
+                    != QMediaPlayer.PlaybackState.PlayingState
+                ):
+                    self._want_playing = True
+                    self._player.play()
+            except Exception:
+                logger.warning("error resuming media", exc_info=True)
+
+    def stop(self) -> None:
+        """Stop playback and reset effects to their initial frame."""
+        self._paused = False
+        self._want_playing = False
+        self._resume_playback = False
+        self._timer.stop()
+        self._effect_running = False
+        self._effect_elapsed = 0.0
+        if self._player is not None and not self._player_broken:
+            try:
+                self._player.stop()
+            except Exception:
+                logger.warning("error stopping media", exc_info=True)
+        if self._full_pixmap is not None and self._question is not None:
+            if self._question.type in ("pixel_image", "zoom_image"):
+                self._render_effect_frame()
+
+    def restart(self) -> None:
+        """Restart the current question's media/effects from the beginning."""
+        self._paused = False
+        self._want_playing = True
+        self._resume_playback = False
+        self._effect_elapsed = 0.0
+        if self._question is not None and self._question.type in (
+            "pixel_image",
+            "zoom_image",
+        ):
+            if self._full_pixmap is not None:
+                self._render_effect_frame()
+                self._effect_running = True
+                self._timer.start()
+        if self._player is not None and not self._player_broken:
+            try:
+                self._player.setPosition(0)
+                self._player.play()
+            except Exception:
+                logger.warning("error restarting media", exc_info=True)
+
+    def reveal(self) -> None:
+        """Reveal (and play) the hidden video of an ``audio_video_reveal``
+        question when the answer resolves."""
+        if self._question is None or self._question.type != "audio_video_reveal":
+            return
+        if self._video_revealed or self._player_broken or self._player is None:
+            return
+        path = self._question.media_path(self._session, "video")
+        if path is None or not os.path.isfile(str(path)):
+            logger.warning(
+                "video file missing for audio_video_reveal question %s",
+                self._question.id,
+            )
+            return
+        self._video_revealed = True
+        self._video_widget.show()
+        try:
+            # Resolving the answer lifts the buzz pause: show the video and
+            # start it explicitly (setSource resets the player to Stopped).
+            self._paused = False
+            self._want_playing = True
+            self._resume_playback = False
+            self._player.setVideoOutput(self._video_widget)
+            self._player.setSource(QUrl.fromLocalFile(str(path)))
+            self._player.play()
+        except Exception:
+            logger.warning("error revealing video", exc_info=True)
+
+    def _on_playback_state_changed(self, state):
+        """Keep a late-starting play() from leaking through a pause/stop."""
+        if (
+            state == QMediaPlayer.PlaybackState.PlayingState
+            and self._player is not None
+            and not self._player_broken
+            and (self._paused or not self._want_playing)
+        ):
+            try:
+                if self._paused:
+                    self._resume_playback = True
+                    self._player.pause()
+                else:
+                    self._player.stop()
+            except Exception:
+                logger.warning("error pausing loading media", exc_info=True)
+
+    def _on_media_status_changed(self, status):
+        """Media that reached the end / failed is no longer 'wanted' playing."""
+        if self._player is None or self._player_broken:
+            return
+        if status in (
+            QMediaPlayer.MediaStatus.EndOfMedia,
+            QMediaPlayer.MediaStatus.InvalidMedia,
+        ):
+            self._want_playing = False
+            self._resume_playback = False
+
+    @property
+    def has_media(self) -> bool:
+        return self._question is not None and self._question.type != "text"
+
+    # ------------------------------------------------------------------
+    # effects
+    # ------------------------------------------------------------------
+
+    def _tick(self):
+        if self._question is None or self._effect_duration <= 0:
+            self._timer.stop()
+            return
+        self._effect_elapsed += _EFFECT_TICK_MS / 1000.0
+        if self._effect_elapsed >= self._effect_duration:
+            self._effect_elapsed = self._effect_duration
+            self._timer.stop()
+            self._effect_running = False
+        self._render_effect_frame()
+
+    def _progress(self) -> float:
+        """0.0 at effect start, 1.0 when fully revealed."""
+        if self._effect_duration <= 0:
+            return 1.0
+        return min(1.0, self._effect_elapsed / self._effect_duration)
+
+    def _render_effect_frame(self):
+        if self._question is None or self._full_pixmap is None:
+            return
+        if self._question.type == "zoom_image":
+            self._render_zoom_frame()
+        else:
+            self._render_pixel_frame()
+
+    def _target_rect(self):
+        """Aspect-preserving rectangle of the full pixmap inside this widget."""
+        return self._full_pixmap.size().scaled(
+            self.size(), Qt.AspectRatioMode.KeepAspectRatio
+        )
+
+    def _render_pixel_frame(self):
+        """Progressive pixelation: block size interpolates start->1."""
+        full = self._full_pixmap
+        target = self._target_rect()
+        if target.isEmpty():
+            return
+        t = self._progress()
+        start_block = max(2, self._question.pixel_size)
+        block = int(round(start_block + (1 - start_block) * t))
+        if block <= 1:
+            frame = full.scaled(
+                target, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        else:
+            w = max(1, target.width() // block)
+            h = max(1, target.height() // block)
+            small = full.scaled(
+                w, h, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            )
+            frame = small.scaled(
+                target, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            )
+        self._image_label.setPixmap(frame)
+
+    def _render_zoom_frame(self):
+        """Progressive zoom-out: center crop shrinks from start_zoom to end_zoom."""
+        full = self._full_pixmap
+        target = self._target_rect()
+        if target.isEmpty():
+            return
+        t = self._progress()
+        z0 = max(1.0, self._question.start_zoom)
+        z1 = max(1.0, self._question.end_zoom)
+        zoom = z0 + (z1 - z0) * t
+        iw, ih = full.width(), full.height()
+        sw = max(1, int(iw / zoom))
+        sh = max(1, int(ih / zoom))
+        x = (iw - sw) // 2
+        y = (ih - sh) // 2
+        crop = full.copy(x, y, sw, sh)
+        frame = crop.scaled(
+            target, Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self._image_label.setPixmap(frame)
+
+    def _render_image_frame(self):
+        if self._full_pixmap is None:
+            return
+        target = self._target_rect()
+        if target.isEmpty():
+            return
+        self._image_label.setPixmap(
+            self._full_pixmap.scaled(
+                target, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._full_pixmap is not None:
+            if self._question is not None and self._question.type == "image":
+                self._render_image_frame()
+            elif self._effect_running or self._question is not None:
+                self._render_effect_frame()
+
+    # ------------------------------------------------------------------
+    # helpers
+    # ------------------------------------------------------------------
+
+    def _load_image(self, question: Question) -> QPixmap | None:
+        path = question.media_path(self._session, "image")
+        if path is None or not os.path.isfile(str(path)):
+            logger.warning("image file missing for question %s", question.id)
+            return None
+        pixmap = QPixmap(str(path))
+        if pixmap.isNull() or pixmap.width() < 1 or pixmap.height() < 1:
+            logger.warning("could not decode image for question %s", question.id)
+            return None
+        return pixmap
+
+    def _ensure_player(self) -> QMediaPlayer | None:
+        if self._player is not None or self._player_broken:
+            return self._player
+        try:
+            self._audio_output = QAudioOutput(self)
+            self._player = QMediaPlayer(self)
+            self._player.setAudioOutput(self._audio_output)
+            self._player.playbackStateChanged.connect(
+                self._on_playback_state_changed
+            )
+            self._player.mediaStatusChanged.connect(
+                self._on_media_status_changed
+            )
+        except Exception:
+            logger.warning(
+                "question media unavailable: no QtMultimedia backend", exc_info=True
+            )
+            self._player_broken = True
+            self._player = None
+        return self._player
+
+    def _open_spotify(self):
+        if self._question is None or not self._question.url:
+            return
+        QDesktopServices.openUrl(QUrl(self._question.url))
+
+    def _show_unavailable(self, text: str):
+        self._set_message(text)
+
+    def _set_message(self, text: str):
+        """Show a plain text message in the image surface area."""
+        self._image_label.setText(text)
+        self._image_label.show()

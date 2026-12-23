@@ -3,7 +3,7 @@ from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
 from PyQt6.QtCore import Qt, QSize
 
 
-from jparty.utils import resource_path
+from jparty.environ import resource_path
 import time
 from threading import Thread, current_thread
 

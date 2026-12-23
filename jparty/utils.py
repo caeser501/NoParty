@@ -1,12 +1,12 @@
-import simpleaudio as sa
+"""Shared Qt helpers.
 
-from threading import Thread
-import threading
-import logging
+Note: the old ``simpleaudio``-based ``play_wave``/``SongPlayer`` and the
+Daily-Double wager dialog have been removed (see crash audit — simpleaudio
+was not thread-safe). Sound effects now go through :mod:`jparty.audio`.
+"""
+
 import re
-import os
-import sys
-
+import logging
 
 from PyQt6.QtGui import QColor, QFontMetrics
 from PyQt6.QtWidgets import (
@@ -14,107 +14,8 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QSizePolicy,
-    QVBoxLayout,
-    QHBoxLayout,
-    QDialog,
-    QLineEdit,
 )
 from PyQt6.QtCore import Qt, QSize
-
-
-def resource_path(relative_path):
-    """Get absolute path to resource, works for dev and for PyInstaller.
-
-    In development, assets live in <repo>/jparty/data (same layout the
-    PyInstaller spec bundles); in a frozen build they are in _MEIPASS.
-    """
-    if getattr(sys, "frozen", False):
-        base_path = sys._MEIPASS
-    else:
-        base_path = os.path.dirname(os.path.abspath(__file__))
-
-    return os.path.join(base_path, "data", relative_path)
-
-
-def play_wave(relative_path):
-    """Play a .wav from data/ if available; warn and no-op when missing or unplayable."""
-    try:
-        sa.WaveObject.from_wave_file(resource_path(relative_path)).play()
-    except Exception as e:
-        logging.warning("Sound '%s' unavailable (%s); continuing without sound", relative_path, e)
-
-
-class SongPlayer(object):
-    def __init__(self):
-        super().__init__()
-        self.__wave_obj = self.__load("intro.wav")
-        self.__final = self.__load("final.wav")
-        self.__play_obj = None
-        self.__repeat_wave_obj = None
-        self.__repeating = False
-        self.__repeat_thread = None
-
-    @staticmethod
-    def __load(relative_path):
-        try:
-            return sa.WaveObject.from_wave_file(resource_path(relative_path))
-        except Exception as e:
-            logging.warning("Audio file '%s' unavailable (%s); continuing without sound", relative_path, e)
-            return None
-
-    def play(self, repeat=False):
-        self.stop()
-        wave_obj = self.__wave_obj
-        if wave_obj is None:
-            return
-        self.__repeating = repeat
-        self.__repeat_wave_obj = wave_obj
-        self.__play_obj = wave_obj.play()
-        if repeat:
-            self.__repeat_thread = Thread(target=self.__repeat, daemon=True)
-            self.__repeat_thread.start()
-
-    def final(self, repeat=False):
-        self.stop()
-        wave_obj = self.__final
-        if wave_obj is None:
-            return
-        self.__repeating = repeat
-        self.__repeat_wave_obj = wave_obj
-        self.__play_obj = wave_obj.play()
-        if repeat:
-            self.__repeat_thread = Thread(target=self.__repeat, daemon=True)
-            self.__repeat_thread.start()
-
-    def stop(self):
-        self.__repeating = False
-        play_obj = self.__play_obj
-        self.__play_obj = None
-        if play_obj is not None:
-            try:
-                play_obj.stop()
-            except Exception as e:
-                logging.warning("Error stopping audio (%s)", e)
-        thread = self.__repeat_thread
-        self.__repeat_thread = None
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=1.0)
-
-    def __repeat(self):
-        while self.__repeating:
-            play_obj = self.__play_obj
-            if play_obj is None:
-                break
-            try:
-                play_obj.wait_done()
-            except Exception:
-                break
-            if not self.__repeating or self.__repeat_wave_obj is None:
-                break
-            try:
-                self.__play_obj = self.__repeat_wave_obj.play()
-            except Exception:
-                break
 
 
 class CompoundObject(object):
@@ -194,7 +95,7 @@ class AutosizeWidget(object):
         set the dynamic sizing margins.
         ---
         if 1 arg, set all margins,
-        if 2 args, set width and height margins
+        if 2 args, set width and height margins,
         if 4 args, set left, top, right and bottom margins
         """
         if len(args) == 1:
@@ -286,69 +187,3 @@ class DynamicButton(QPushButton, AutosizeWidget):
 
     def flags(self):
         return 0
-
-
-class DDWagerDialog(QDialog):
-    def __init__(self, parent=None, max_wager=42):
-        super().__init__(parent)
-        self.setWindowTitle("Daily Double Wager")
-        self.value = None
-        self.max_wager = max_wager
-
-        # Create layout
-        layout = QVBoxLayout(self)
-
-        # Input label and line edit
-        self.label = QLabel("Wager:", self)
-        layout.addWidget(self.label)
-
-        self.input_field = QLineEdit(self)
-        self.input_field.returnPressed.connect(self.submit)
-        layout.addWidget(self.input_field)
-
-        # Buttons layout
-        buttons_layout = QHBoxLayout()
-
-        # Predefined value button
-        self.truedd_button = QPushButton("True Daily Double!", self)
-        self.truedd_button.clicked.connect(self.submit_predefined)
-        buttons_layout.addWidget(self.truedd_button)
-
-        # Submit button
-        self.submit_button = QPushButton("Submit", self)
-        self.submit_button.clicked.connect(self.submit)
-        buttons_layout.addWidget(self.submit_button)
-
-        # Cancel button
-        self.cancel_button = QPushButton("Cancel", self)
-        self.cancel_button.clicked.connect(self.reject)
-        buttons_layout.addWidget(self.cancel_button)
-
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(10)
-        layout.addLayout(buttons_layout)
-
-    def submit(self):
-        """Handle submission of the entered value."""
-        try:
-            self.value = int(self.input_field.text())
-            if self.value < 0 or self.value > self.max_wager:
-                raise ValueError()
-            self.accept()
-        except ValueError:
-            self.label.setText(
-                f"Please enter a whole number between 0 and {self.max_wager}"
-            )
-            self.label.setStyleSheet("color: red;")
-
-    def submit_predefined(self):
-        """Handle submission of the predefined value."""
-        self.value = self.max_wager
-        self.accept()
-
-    @staticmethod
-    def getInt(parent=None, max_wager=1000):
-        """Static method to get an integer from the user."""
-        dialog = DDWagerDialog(parent, max_wager)
-        result = dialog.exec()
-        return dialog.value, result == QDialog.DialogCode.Accepted
