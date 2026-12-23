@@ -97,6 +97,7 @@ class TestQuestionWidget:
         assert game.pending_buzz is not None
         assert widget.question_label.text() == HIDDEN_TEXT
         assert q.question not in widget.question_label.text()
+        assert media.paused is True
 
         game.confirm_read()
         assert widget.question_label.text() == q.question
@@ -120,9 +121,11 @@ class TestQuestionWidget:
         game.handle_event("buzz", {"device": bob})  # held before read confirm
         assert game.pending_buzz is not None
         assert widget.question_label.text() == HIDDEN_TEXT
+        assert media.paused is True
         game.cancel_boost()
         assert game.pending_buzz is None
         assert widget.question_label.text() == q.question
+        assert media.paused is False
         widget.deleteLater()
 
     def test_kick_clears_early_buzz_and_shows_question_again(self, env):
@@ -134,9 +137,11 @@ class TestQuestionWidget:
         alice = make_device("Alice", TEAM_A)
         game.handle_event("buzz", {"device": alice})
         assert widget.question_label.text() == HIDDEN_TEXT
+        assert media.paused is True
         game.handle_device_kicked(alice.id)
         assert game.read_confirmed is False
         assert widget.question_label.text() == q.question
+        assert media.paused is False
         widget.deleteLater()
 
     def test_buzz_and_answer_shown(self, env):

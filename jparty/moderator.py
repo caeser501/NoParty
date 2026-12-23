@@ -704,12 +704,12 @@ class ModeratorPanel(QWidget):
             phase is not Phase.LOBBY or bool(g.board_order)
         )
 
-        reviewing = phase is Phase.FINAL and g.fj_review_index >= 0
+        reviewing = phase is Phase.FINAL and getattr(g, "_review_started", False)
         self._start_review_btn.setEnabled(
-            phase is Phase.FINAL and g.fj_review_index < 0
+            phase is Phase.FINAL and not getattr(g, "_review_started", False)
         )
         self._start_review_btn.setVisible(
-            phase is Phase.FINAL and g.fj_review_index < 0
+            phase is Phase.FINAL and not getattr(g, "_review_started", False)
         )
 
         can_judge_fj = (

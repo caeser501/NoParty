@@ -163,6 +163,9 @@ class BuzzerController(QObject):
         # incremented on every wager prompt; stamped on wager events so a
         # stale queued wager cannot be applied to the next boost clue
         self.wager_round = 0
+        self._wager_accepted_round: int | None = None
+        # incremented on every FJ prompt; stamped on FJ submissions
+        self.fj_round = 0
 
         # open prompts
         self._wager_team_id: str | None = None
@@ -418,6 +421,7 @@ class BuzzerController(QObject):
     def prompt_wager(self, team_id: str, lo: int, hi: int, label: str = "BOOST!"):
         with self._lock:
             self.wager_round += 1
+            self._wager_accepted_round = None
             self._wager_team_id = team_id
             self._wager_range = (lo, hi)
             self._wager_label = label
@@ -430,6 +434,7 @@ class BuzzerController(QObject):
     def close_prompts(self):
         with self._lock:
             self._wager_team_id = None
+            self._wager_accepted_round = None
             self._fj_open = False
             self._broadcast({"type": "prompt_closed"})
 
@@ -443,6 +448,7 @@ class BuzzerController(QObject):
         """
         with self._lock:
             self._fj_open = True
+            self.fj_round += 1
             self._fj_max_wager = max_wager
             self._fj_submitted = set()
             for dev in list(self.devices.values()):
@@ -601,6 +607,7 @@ class BuzzerController(QObject):
                             "message": f"Wager must be a whole number between {lo} and {hi}."})
             return
         self._wager_team_id = None  # one wager only
+        self._wager_accepted_round = self.wager_round
         self._send(ws, {"type": "wager_accepted", "amount": amount})
         self._events.put(("wager", {
             "device": self._snapshot(device), "amount": amount,
@@ -639,6 +646,7 @@ class BuzzerController(QObject):
         self._send(ws, {"type": "fj_accepted"})
         self._events.put(("fj_answer", {
             "device": self._snapshot(device), "wager": wager, "answer": answer,
+            "round": self.fj_round,
         }))
         logger.info("FJ submission from %s: wager=%s", device.name, wager)
 
@@ -749,9 +757,14 @@ class BuzzerController(QObject):
                     # buzz on this clue.
                     self._buzz_winner = None
             elif kind == "wager":
-                # The prompt was consumed by _on_wager; reopen it for the
-                # team's remaining captain (or for one the host appoints).
-                if team_id in self.teams:
+                # Restore the prompt only if the host did not close/cancel the
+                # boost in the meantime and the same prompt round is current.
+                if (
+                    team_id in self.teams
+                    and self._wager_accepted_round == payload.get("round")
+                    and payload.get("round") == self.wager_round
+                ):
+                    self._wager_accepted_round = None
                     self._wager_team_id = team_id
                     lo, hi = self._wager_range
                     for dev in list(self.devices.values()):
@@ -770,6 +783,17 @@ class BuzzerController(QObject):
                 # Free the submission slot so the team can answer again.
                 if team_id is not None:
                     self._fj_submitted.discard(team_id)
+                    if team_id in self.teams and self._fj_open:
+                        for dev in list(self.devices.values()):
+                            if (
+                                dev.team_id == team_id
+                                and dev.captain
+                                and not dev.kicked
+                            ):
+                                self._send(dev, {
+                                    "type": "prompt_fj",
+                                    "max_wager": self._fj_cap_for(dev),
+                                })
 
     def make_poll_timer(self):
         from PyQt6.QtCore import QTimer

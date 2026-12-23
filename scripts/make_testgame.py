@@ -137,7 +137,6 @@ def make_target():
         (170, "#277da1"),
         (130, "#f4f1de"),
         (90, "#e63946"),
-        (45, "#f4f1de"),
     ]
     for r, c in rings:
         p.setPen(QPen(QColor("#0b0f1c"), 4))
@@ -241,10 +240,7 @@ def make_audio():
 def _ffmpeg_video(frame_png: str, out_name: str, seconds: int, freq: int):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        raise SystemExit(
-            "ffmpeg is required to generate the testgame video clips "
-            "(install it or reuse the already committed media files)."
-        )
+        raise SystemExit("ffmpeg is required to generate the testgame videos")
     out = MEDIA_DIR / out_name
     cmd = [
         ffmpeg, "-y", "-loglevel", "error",
@@ -336,8 +332,8 @@ def make_boards():
             ),
             text(
                 "Wrong answers lose the clue's value. A team on 0 misses this "
-                "300-point clue — what is their score now?",
-                "-300",
+                "200-point clue — what is their score now?",
+                "-200",
             ),
             text(
                 "BOOST: assign this clue to a team from the moderator panel; "
@@ -377,11 +373,11 @@ def make_boards():
                 "Red",
                 start_zoom=4, end_zoom=1.2, duration=6,
             ),
-            text(
-                "Try Pause and Restart on the moderator panel while an effect "
-                "clue is running: the effect freezes and resumes from the same "
-                "spot.",
-                "Media and effects pause/resume/restart",
+            pixel(
+                "Pause / Restart test: this slow reveal runs for 20 seconds. "
+                "What colour is the big circle in the centre?",
+                "Orange",
+                pixel_size=10, duration=20,
             ),
         ]),
         ("Audio", [
@@ -656,7 +652,10 @@ def make_session():
 
 
 def main():
+    if not shutil.which("ffmpeg"):
+        raise SystemExit("ffmpeg is required to generate the testgame videos")
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    (MEDIA_DIR / "optional_missing_audio.wav").unlink(missing_ok=True)
     _app()
     make_rainbow()
     make_sunset()

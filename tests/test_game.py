@@ -34,6 +34,7 @@ class FakeController:
         self.allowed_team_ids = None
         self.buzz_round = 0
         self.wager_round = 0
+        self.fj_round = 0
         self.clear_buzz_winner_calls = 0
         self.calls: list[tuple] = []
 
@@ -59,6 +60,7 @@ class FakeController:
         self.calls.append(("close_prompts",))
 
     def prompt_fj(self, max_wager):
+        self.fj_round += 1
         self.calls.append(("prompt_fj", max_wager))
 
     def send_answer_result(self, team_id, correct, answer):
@@ -288,7 +290,7 @@ class TestClueFlow:
         game.buzz_winner.connect(lambda team, name: winners.append((team, name)))
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         assert game.buzz_team_id is None
-        assert media.paused is False
+        assert media.paused is True  # buzz rule 2.3 applies immediately
         assert controller.buzz_open is True
         assert winners == []
         assert game.pending_buzz is not None
@@ -1002,6 +1004,23 @@ class TestAuditRegressions:
             "wager", {"device": bob, "amount": 100, "round": 1}
         )
         assert game.active_wager is None
+
+    def test_stale_fj_round_ignored(self, env):
+        game, controller, media = start(env)
+        game.adjust_score(TEAM_A, 500)
+        game.start_final()  # fj_round -> 1
+        assert controller.fj_round == 1
+        controller.fj_round = 2  # newer FJ prompt exists
+        game.handle_event(
+            "fj_answer",
+            {
+                "device": device("Alice", TEAM_A, True),
+                "wager": 100,
+                "answer": "x",
+                "round": 1,
+            },
+        )
+        assert game.fj_submissions == {}
 
     def test_resolve_resumes_buzz_paused_media(self, env):
         game, controller, media = start(env)

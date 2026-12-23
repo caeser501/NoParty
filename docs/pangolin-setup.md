@@ -20,10 +20,11 @@ resource works for the buzzer page and the live buzzer socket.
 2. Run the site connector on the **host laptop**:
    - Native Newt/Pangolin CLI (recommended on Windows/macOS so `localhost`
      is the laptop itself — see the Pangolin docs:
-     <https://docs.pangolin.net/manage/sites/install-site>):
+     <https://docs.pangolin.net/manage/sites/install-site> and
+     <https://docs.pangolin.net/manage/sites/install-newt>):
 
      ```powershell
-     newt --server https://app.pangolin.net --id <NEWT_ID> --secret <NEWT_SECRET>
+     newt --id <NEWT_ID> --secret <NEWT_SECRET> --endpoint https://app.pangolin.net
      ```
 
      or with the Pangolin CLI:
@@ -32,16 +33,22 @@ resource works for the buzzer page and the live buzzer socket.
      pangolin up site --id <NEWT_ID> --secret <NEWT_SECRET> --endpoint https://app.pangolin.net
      ```
 
-   - Docker alternative (Linux host or if `localhost` inside the container
-     cannot reach the laptop — then use `host.docker.internal:8080` as the
-     resource target below):
+     On Windows the Newt binary can also be installed as a service; running
+     it once with `--id`/`--secret` writes
+     `%PROGRAMDATA%\newt\newt-client\config.json`.
+
+   - Docker alternative (Linux host — `--network host` lets the connector
+     reach `localhost` on the laptop):
 
      ```bash
-     docker run -d --name pangolin-site --restart unless-stopped \
-       fosrl/pangolin-cli up site \
-       --id <NEWT_ID> --secret <NEWT_SECRET> \
+     docker run -d --name newt --restart unless-stopped --network host \
+       fosrl/newt --id <NEWT_ID> --secret <NEWT_SECRET> \
        --endpoint https://app.pangolin.net
      ```
+
+     (On Docker Desktop for Windows/macOS, `--network host` is not available;
+     prefer the native binary above, or use `host.docker.internal` as the
+     resource target if your setup supports it.)
 3. Keep the connector running while you play.
 
 ## 2. Create a Pangolin resource for NoParty
@@ -51,15 +58,19 @@ In the Pangolin dashboard add a **Resource**:
 - **Protocol:** `HTTP` (Pangolin terminates HTTPS on the public domain)
 - **Full domain:** e.g. `noparty.example.com` (a domain you control in
   Pangolin)
-- **Target (on the laptop site):** `http://localhost:8080`
-  (if Newt runs in Docker, use `http://host.docker.internal:8080`)
-- Ensure the resource is reachable by the users/roles who need to buzz (or
-  set it public if appropriate for your setup).
-
-Then check `https://noparty.example.com` from a phone on mobile data: you
-should see the NoParty join page.
+- **Target:** add a target on your laptop's Newt **site** with method
+  `http`, host/IP `localhost` (or `127.0.0.1`), port `8080` — i.e.
+  `http://localhost:8080` (if Newt runs as a Docker container on Linux,
+  the host-network setup above keeps this reachable)
+- **Authentication:** phones should not have to log in to a Pangolin
+  account just to buzz. Make the resource publicly accessible (no-auth /
+  bypass auth) or grant the relevant role to everyone playing; otherwise
+  phones are redirected to a login page and the WebSocket join fails.
 
 ## 3. Start NoParty with the public URL
+
+Start NoParty **before** testing the public URL (it must be listening on
+the laptop first):
 
 ```powershell
 .\.venv\Scripts\python.exe run.py --session sessions/testgame --public-url https://noparty.example.com
@@ -70,7 +81,14 @@ should see the NoParty join page.
 - The laptop's LAN URL is still shown as a **Local fallback** for phones on
   the same Wi-Fi.
 - If your local port differs, pass `--port 9000` to NoParty and point the
-  Pangolin resource target at `http://localhost:9000` instead.
+  Pangolin target at port `9000` instead.
+
+## 4. Verify from a phone
+
+Open `https://noparty.example.com` (or scan the lobby QR) from a phone on
+mobile data: you should see the NoParty join page, enter the room code and
+pick a team. Then buzz once to confirm the WebSocket path works through the
+tunnel.
 
 ## Notes / troubleshooting
 

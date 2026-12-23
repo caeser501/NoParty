@@ -34,8 +34,8 @@
             {
               "id": "b1c1q2",
               "type": "text",
-              "question": "Wrong answers lose the clue's value. A team on 0 misses this 300-point clue — what is their score now?",
-              "answer": "-300",
+              "question": "Wrong answers lose the clue's value. A team on 0 misses this 200-point clue — what is their score now?",
+              "answer": "-200",
               "boost": false
             },
             {
@@ -110,10 +110,13 @@
             },
             {
               "id": "b1c2q5",
-              "type": "text",
-              "question": "Try Pause and Restart on the moderator panel while an effect clue is running: the effect freezes and resumes from the same spot.",
-              "answer": "Media and effects pause/resume/restart",
-              "boost": false
+              "type": "pixel_image",
+              "question": "Pause / Restart test: this slow reveal runs for 20 seconds. What colour is the big circle in the centre?",
+              "answer": "Orange",
+              "boost": false,
+              "image": "media/pixel_sunset.png",
+              "pixel_size": 10,
+              "duration": 20
             }
           ]
         },

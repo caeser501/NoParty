@@ -312,6 +312,7 @@ class Game(QObject):
         self.controller.open_buzzers()
         if had_pending:
             self.pending_buzz_changed.emit()
+            self._resume_buzz_paused_media()
         self.boost_cancelled.emit()
         self.moderator_note.emit("Boost cancelled — clue plays for everyone.")
 
@@ -441,6 +442,8 @@ class Game(QObject):
         if was_pending:
             self.pending_buzz = None
             self.pending_buzz_changed.emit()
+            if not was_buzz:
+                self._resume_buzz_paused_media()
 
         if (
             self.phase is Phase.PLAYING
@@ -483,6 +486,22 @@ class Game(QObject):
         else:
             self.controller.open_buzzers()
 
+    def _pause_media_for_buzz(self):
+        """Freeze media/effects at the first buzz (idempotent)."""
+        if self._media_paused_by_buzz:
+            return
+        # Remember whether the media was playing before the buzz so judging
+        # (or releasing the buzz) resumes it, while a host-paused clue stays
+        # paused.
+        self._media_paused_by_buzz = not bool(
+            getattr(self.media, "paused", False)
+        )
+        try:
+            self.media.pause()  # buzz rule 2.3: freeze media/effects
+        except Exception:
+            self._media_paused_by_buzz = False
+            logger.exception("could not pause media on buzz")
+
     def _resume_buzz_paused_media(self):
         if not self._media_paused_by_buzz:
             return
@@ -503,6 +522,7 @@ class Game(QObject):
         ) == device_id:
             self.pending_buzz = None
             self.pending_buzz_changed.emit()
+            self._resume_buzz_paused_media()
             if self.buzz_team_id is None:
                 self.controller.clear_buzz_winner()
                 self.moderator_note.emit(
@@ -585,6 +605,19 @@ class Game(QObject):
                     return
                 self._on_wager(payload["device"], payload["amount"])
             elif kind == "fj_answer":
+                ev_round = payload.get("round")
+                current = getattr(self.controller, "fj_round", None)
+                if (
+                    ev_round is not None
+                    and current is not None
+                    and ev_round != current
+                ):
+                    logger.debug(
+                        "ignoring stale fj_answer from round %s (current %s)",
+                        ev_round,
+                        current,
+                    )
+                    return
                 self._on_fj_answer(payload["device"], payload["wager"],
                                    payload["answer"])
             # "join"/"leave" only concern the moderator panel's device list.
@@ -611,7 +644,9 @@ class Game(QObject):
                 return
         if not self.read_confirmed:
             # Hold the buzz until the host confirms the reading — the question
-            # is hidden on the player display while the buzz is held.
+            # is hidden on the player display while the buzz is held, and
+            # media/effects freeze immediately (buzz rule 2.3).
+            self._pause_media_for_buzz()
             self.pending_buzz = device
             self.pending_buzz_changed.emit()
             self.moderator_note.emit(
@@ -625,17 +660,7 @@ class Game(QObject):
         self.buzz_team_id = device.team_id
         self.buzz_device_name = device.name
         self.buzz_device_id = getattr(device, "id", None)
-        # Remember whether the media was playing before the buzz so judging
-        # (or releasing the buzz) resumes it, while a host-paused clue stays
-        # paused.
-        self._media_paused_by_buzz = not bool(
-            getattr(self.media, "paused", False)
-        )
-        try:
-            self.media.pause()  # buzz rule 2.3: freeze media/effects
-        except Exception:
-            self._media_paused_by_buzz = False
-            logger.exception("could not pause media on buzz")
+        self._pause_media_for_buzz()
         self.controller.close_buzzers()
         self.buzz_winner.emit(device.team_id, device.name)
 
