@@ -218,9 +218,13 @@
 
         ws.onclose = function () {
             state.connected = false;
+            state.buzzOpen = false;
             if (state.kicked) {
                 setConnectionUI("dead");
                 return;
+            }
+            if (state.joined && document.body.dataset.page === "buzz") {
+                refreshCurrentPage();
             }
             scheduleReconnect();
         };
@@ -234,11 +238,11 @@
     function handleServerMessage(msg) {
         switch (msg.type) {
             case "teams":
-                if (state.pendingRoom) {
-                    state.teamsRoom = state.pendingRoom;
-                    state.pendingRoom = null;
-                    state.teamsLoaded = true;
-                }
+                // Ignore responses for a room the user already edited away.
+                if (!state.pendingRoom) break;
+                state.teamsRoom = state.pendingRoom;
+                state.pendingRoom = null;
+                state.teamsLoaded = true;
                 populateTeams(msg.teams || []);
                 break;
 
@@ -254,7 +258,10 @@
                 state.buzzOpen = !!msg.buzz_open;
                 if (msg.token) {
                     setDeviceToken(msg.token);
-                    if (state.lastJoin) state.lastJoin.token = msg.token;
+                }
+                if (state.lastJoin) {
+                    if (msg.token) state.lastJoin.token = msg.token;
+                    if (state.teamId) state.lastJoin.team_id = state.teamId;
                 }
                 refreshCurrentPage();
                 if (msg.game_started) {
@@ -298,21 +305,19 @@
                 break;
 
             case "prompt_closed":
-                state.wagerPrompt = null;
-                state.fjPrompt = null;
-                // Forms go back to waiting: return to the current main page.
-                if (state.joined) {
-                    var page = document.body.dataset.page;
-                    if (page === "wager" || page === "fj") showPage("buzz");
-                }
+                leavePromptPage();
                 break;
 
             case "wager_accepted":
                 showToast("Wager accepted: " + msg.amount, "success");
+                state.wagerPrompt = null;
+                showPage("buzz");
                 break;
 
             case "fj_accepted":
                 showToast("Final Jeopardy answer submitted!", "success");
+                state.fjPrompt = null;
+                showPage("buzz");
                 break;
 
             case "answer_result":
@@ -324,22 +329,32 @@
                 break;
 
             case "team_changed":
+                var oldTeamId = state.teamId;
                 if (msg.team) {
                     state.teamId = msg.team.id;
                     state.teamName = msg.team.name;
                 }
                 if (typeof msg.captain === "boolean") state.captain = msg.captain;
+                if (state.lastJoin) state.lastJoin.team_id = state.teamId;
+                if (!state.captain || oldTeamId !== state.teamId) {
+                    leavePromptPage();
+                }
                 refreshCurrentPage();
                 break;
 
             case "captain_changed":
                 state.captain = !!msg.captain;
+                if (!state.captain) leavePromptPage();
                 refreshCurrentPage();
                 break;
 
             case "kicked":
                 state.kicked = true;
                 state.connected = false;
+                state.joined = false;
+                state.lastJoin = null;
+                // Forget the kicked token so the browser can join fresh.
+                document.cookie = "noparty_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax";
                 if (reconnectTimer !== null) {
                     clearTimeout(reconnectTimer);
                     reconnectTimer = null;
@@ -355,14 +370,32 @@
         }
     }
 
+    function leavePromptPage() {
+        state.wagerPrompt = null;
+        state.fjPrompt = null;
+        var page = document.body.dataset.page;
+        if (page === "wager" || page === "fj") showPage("buzz");
+    }
+
     function handleServerError(msg) {
         var code = msg.code || "";
         var message = msg.message || "Something went wrong.";
         if (code === "bad_room" || code === "bad_team" || code === "bad_name") {
+            if (code === "bad_room" || code === "bad_team") {
+                // Drop the cached team list so the next Join re-fetches it.
+                state.teamsLoaded = false;
+                state.teamsRoom = null;
+                state.pendingRoom = null;
+                els.teamSelect.innerHTML = '<option value="" disabled selected>Pick a team</option>';
+                els.teamSelect.disabled = true;
+            }
             showJoinError(message);
         } else {
             showErrorBanner(message);
             setTimeout(hideErrorBanner, 4000);
+            if (code === "no_prompt" || code === "not_captain" || code === "duplicate") {
+                leavePromptPage();
+            }
         }
     }
 
@@ -392,6 +425,7 @@
     }
 
     function populateTeams(teams) {
+        var selected = els.teamSelect.value;
         els.teamSelect.innerHTML = "";
         var placeholder = document.createElement("option");
         placeholder.value = "";
@@ -399,14 +433,20 @@
         placeholder.selected = true;
         placeholder.textContent = "Pick a team";
         els.teamSelect.appendChild(placeholder);
+        var kept = false;
         teams.forEach(function (team) {
             var opt = document.createElement("option");
             opt.value = team.id;
             opt.textContent = team.name;
+            if (team.id === selected) {
+                opt.selected = true;
+                kept = true;
+            }
             els.teamSelect.appendChild(opt);
         });
         els.teamSelect.disabled = false;
         hideJoinError();
+        if (!kept) els.teamSelect.value = "";
     }
 
     function handleJoinSubmit(event) {
@@ -492,13 +532,16 @@
     function openWagerPrompt(msg) {
         var min = typeof msg.min === "number" ? msg.min : 0;
         var max = typeof msg.max === "number" ? msg.max : 1000;
+        var keepDraft = state.wagerPrompt !== null;
         state.wagerPrompt = { min: min, max: max };
         els.wagerQuestion.textContent = msg.question || "BOOST!";
         els.wagerMaxLabel.textContent = max;
-        els.wagerInput.value = "";
+        if (!keepDraft) {
+            els.wagerInput.value = "";
+            hideInlineError(els.wagerError);
+        }
         els.wagerInput.setAttribute("min", min);
         els.wagerInput.setAttribute("max", max);
-        hideInlineError(els.wagerError);
         showPage("wager");
     }
 
@@ -533,8 +576,7 @@
             showInlineError(els.wagerError, "Not connected — try again.");
             return;
         }
-        state.wagerPrompt = null;
-        showPage("buzz");
+        // Stay on the form until the server replies wager_accepted.
     }
 
     function handleWagerChip(event) {
@@ -560,13 +602,16 @@
     // -------------------------------------------------- Final Jeopardy form
     function openFJPrompt(msg) {
         var maxWager = typeof msg.max_wager === "number" ? msg.max_wager : 1000;
+        var keepDraft = state.fjPrompt !== null;
         state.fjPrompt = { max_wager: maxWager };
         els.fjMaxLabel.textContent = maxWager;
-        els.fjWagerInput.value = "";
-        els.fjAnswerInput.value = "";
+        if (!keepDraft) {
+            els.fjWagerInput.value = "";
+            els.fjAnswerInput.value = "";
+            hideInlineError(els.fjError);
+        }
         els.fjWagerInput.setAttribute("min", 0);
         els.fjWagerInput.setAttribute("max", maxWager);
-        hideInlineError(els.fjError);
         showPage("fj");
     }
 
@@ -589,8 +634,15 @@
             showInlineError(els.fjError, "Not connected — try again.");
             return;
         }
-        state.fjPrompt = null;
-        showPage("buzz");
+        // Stay on the form until the server replies fj_accepted.
+    }
+
+    function refreshTeamsIfOnJoin() {
+        if (state.joined || document.body.dataset.page !== "join") return;
+        var room = (els.roomCode.value || "").trim().toUpperCase();
+        if (!room) return;
+        state.pendingRoom = room;
+        send({ type: "get_teams", room_code: room });
     }
 
     // --------------------------------------------------------------- init
@@ -609,6 +661,7 @@
         els.wagerChips.addEventListener("click", handleWagerChip);
         els.fjForm.addEventListener("submit", handleFJSubmit);
         document.addEventListener("keydown", handleBuzzKeydown);
+        window.addEventListener("focus", refreshTeamsIfOnJoin);
 
         showPage("join");
         connect();
