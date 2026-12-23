@@ -1,10 +1,16 @@
 from PyQt6.QtGui import QFontDatabase, QFont
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
+import argparse
+import faulthandler
 import sys
 import requests
 import logging
 from simpleaudio._simpleaudio import SimpleaudioError
+
+# dump Python+C stacks to a file on native crashes (segfaults, aborts),
+# since those otherwise kill the process with no traceback at all
+faulthandler.enable(file=open("crash_dump.log", "w", buffering=1, encoding="utf-8"))
 
 
 from jparty.game import Game
@@ -67,13 +73,34 @@ def check_second_monitor():
         sys.exit(1)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="JParty (NoParty fork)")
+    parser.add_argument(
+        "--single-screen",
+        action="store_true",
+        help="run with one display (skips the two-monitor and internet checks)",
+    )
+    parser.add_argument(
+        "--no-audio-check",
+        action="store_true",
+        help="do not exit if no audio device is available",
+    )
+    args, _ = parser.parse_known_args()
+    # strip our own flags from sys.argv so tornado's option parser (called
+    # later by the buzzer controller) does not reject them
+    sys.argv = [a for a in sys.argv if a not in ("--single-screen", "--no-audio-check")]
+    return args
+
+
 def main():
+    args = parse_args()
 
     QApplication.setStyle(JPartyStyle())
     app = QApplication(sys.argv)
 
-    check_second_monitor()
-    check_internet()
+    if not args.single_screen:
+        check_second_monitor()
+        check_internet()
     app.setFont(QFont("Verdana"))
 
     QFontDatabase.addApplicationFont(resource_path("ITC_ Korinna Normal.ttf"))
@@ -97,8 +124,11 @@ def main():
     try:
         game.begin_theme_song()
     except SimpleaudioError:
-        audio_error()
-        exit(1)
+        if args.no_audio_check:
+            logging.warning("No audio device available (ignored, --no-audio-check)")
+        else:
+            audio_error()
+            exit(1)
 
     song_player = game.song_player
 

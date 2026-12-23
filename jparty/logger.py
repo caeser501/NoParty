@@ -1,5 +1,6 @@
 import sys
 import os
+import platform
 import traceback
 import logging
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -9,7 +10,11 @@ from urllib.parse import quote
 from jparty.version import version
 from jparty.environ import root
 
-log_filename = os.path.join(root, "latest.log")
+if getattr(sys, "frozen", False):
+    log_filename = os.path.join(root, "latest.log")
+else:
+    # keep the dev log in the working directory, not inside the package
+    log_filename = os.path.join(os.getcwd(), "latest.log")
 logging.basicConfig(
     format="%(asctime)s,%(msecs)03d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s",
     datefmt="%Y-%m-%d:%H:%M:%S",
@@ -46,7 +51,7 @@ def show_exception_box(log_msg):
             message = f"""JPARTY ERROR REPORT:
 
 Version: {version}
-Platform: {os.uname()}
+Platform: {platform.platform()}
 
 ===LOGS===
 

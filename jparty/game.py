@@ -13,7 +13,7 @@ import simpleaudio as sa
 from collections.abc import Iterable
 import logging
 
-from jparty.utils import SongPlayer, resource_path, CompoundObject, DDWagerDialog
+from jparty.utils import SongPlayer, resource_path, CompoundObject, DDWagerDialog, play_wave
 from jparty.constants import FJTIME, QUESTIONTIME, BUZZER_DELAY
 
 
@@ -294,7 +294,7 @@ class Game(QObject):
         if not self.game_started():
             self.host_display.welcome_widget.check_start()
         if self.is_final():
-            self.controller.open_wagers(new_players)
+            self.buzzer_controller.open_wagers(new_players)
 
 
 
@@ -549,8 +549,7 @@ class Game(QObject):
         self.active_question = q
         if q.dd:
             logging.info("Daily double!")
-            wo = sa.WaveObject.from_wave_file(resource_path("dd.wav"))
-            wo.play()
+            play_wave("dd.wav")
             self.soliciting_player = True
         else:
             self.keystroke_manager.activate("OPEN_RESPONSES")
@@ -573,8 +572,7 @@ class Game(QObject):
         self.dc.borders.lights(False)
 
         if self.active_question.dd:
-            wo = sa.WaveObject.from_wave_file(resource_path("applause.wav"))
-            wo.play()
+            play_wave("applause.wav")
 
         self.answer_given()
         self.back_to_board()
@@ -593,7 +591,7 @@ class Game(QObject):
 
     def stumped(self):
         self.accepting_responses = False
-        sa.WaveObject.from_wave_file(resource_path("stumped.wav")).play()
+        play_wave("stumped.wav")
         self.dc.borders.flash()
         self.keystroke_manager.activate("BACK_TO_BOARD")
 

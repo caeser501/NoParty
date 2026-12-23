@@ -1,6 +1,8 @@
 import simpleaudio as sa
 
 from threading import Thread
+import threading
+import logging
 import re
 import os
 import sys
@@ -21,50 +23,98 @@ from PyQt6.QtCore import Qt, QSize
 
 
 def resource_path(relative_path):
-    """Get absolute path to resource, works for dev and for PyInstaller"""
-    try:
-        # PyInstaller creates a temp folder and stores path in _MEIPASS
-        base_path = sys._MEIPASS
+    """Get absolute path to resource, works for dev and for PyInstaller.
 
-    except Exception:
-        base_path = os.path.abspath(".")
+    In development, assets live in <repo>/jparty/data (same layout the
+    PyInstaller spec bundles); in a frozen build they are in _MEIPASS.
+    """
+    if getattr(sys, "frozen", False):
+        base_path = sys._MEIPASS
+    else:
+        base_path = os.path.dirname(os.path.abspath(__file__))
 
     return os.path.join(base_path, "data", relative_path)
+
+
+def play_wave(relative_path):
+    """Play a .wav from data/ if available; warn and no-op when missing or unplayable."""
+    try:
+        sa.WaveObject.from_wave_file(resource_path(relative_path)).play()
+    except Exception as e:
+        logging.warning("Sound '%s' unavailable (%s); continuing without sound", relative_path, e)
 
 
 class SongPlayer(object):
     def __init__(self):
         super().__init__()
-        self.__wave_obj = sa.WaveObject.from_wave_file(resource_path("intro.wav"))
-        self.__final = sa.WaveObject.from_wave_file(resource_path("final.wav"))
+        self.__wave_obj = self.__load("intro.wav")
+        self.__final = self.__load("final.wav")
         self.__play_obj = None
+        self.__repeat_wave_obj = None
         self.__repeating = False
         self.__repeat_thread = None
 
+    @staticmethod
+    def __load(relative_path):
+        try:
+            return sa.WaveObject.from_wave_file(resource_path(relative_path))
+        except Exception as e:
+            logging.warning("Audio file '%s' unavailable (%s); continuing without sound", relative_path, e)
+            return None
+
     def play(self, repeat=False):
+        self.stop()
+        wave_obj = self.__wave_obj
+        if wave_obj is None:
+            return
         self.__repeating = repeat
-        self.__play_obj = self.__wave_obj.play()
+        self.__repeat_wave_obj = wave_obj
+        self.__play_obj = wave_obj.play()
         if repeat:
-            self.__repeat_thread = Thread(target=self.__repeat)
+            self.__repeat_thread = Thread(target=self.__repeat, daemon=True)
             self.__repeat_thread.start()
 
     def final(self, repeat=False):
+        self.stop()
+        wave_obj = self.__final
+        if wave_obj is None:
+            return
         self.__repeating = repeat
-        self.__play_obj = self.__final.play()
+        self.__repeat_wave_obj = wave_obj
+        self.__play_obj = wave_obj.play()
         if repeat:
-            self.__repeat_thread = Thread(target=self.__repeat)
+            self.__repeat_thread = Thread(target=self.__repeat, daemon=True)
             self.__repeat_thread.start()
 
     def stop(self):
         self.__repeating = False
-        self.__play_obj.stop()
+        play_obj = self.__play_obj
+        self.__play_obj = None
+        if play_obj is not None:
+            try:
+                play_obj.stop()
+            except Exception as e:
+                logging.warning("Error stopping audio (%s)", e)
+        thread = self.__repeat_thread
+        self.__repeat_thread = None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=1.0)
 
     def __repeat(self):
-        while True:
-            self.__play_obj.wait_done()
-            if not self.__repeating:
+        while self.__repeating:
+            play_obj = self.__play_obj
+            if play_obj is None:
                 break
-            self.__play_obj = self.__wave_obj.play()
+            try:
+                play_obj.wait_done()
+            except Exception:
+                break
+            if not self.__repeating or self.__repeat_wave_obj is None:
+                break
+            try:
+                self.__play_obj = self.__repeat_wave_obj.play()
+            except Exception:
+                break
 
 
 class CompoundObject(object):

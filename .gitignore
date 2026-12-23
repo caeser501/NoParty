@@ -1,5 +1,8 @@
 build/**
 jparty/__pycache__/**
 latest.log
+crash_dump.log
 dist**
 .idea/**
+data/
+.venv/

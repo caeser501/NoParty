@@ -21,7 +21,6 @@ class Application(tornado.web.Application):
     def __init__(self, controller):
         handlers = [
             (r"/", WelcomeHandler),
-            (r"/play", BuzzerHandler),
             (r"/buzzersocket", BuzzerSocketHandler),
         ]
         settings = dict(
@@ -41,14 +40,7 @@ class WelcomeHandler(tornado.web.RequestHandler):
         self.render("index.html", messages=BuzzerSocketHandler.cache)
 
 
-class BuzzerHandler(tornado.web.RequestHandler):
-    def post(self):
-        if not self.get_cookie("test"):
-            self.set_cookie("test", "test_val")
-            logging.info("set cookie")
-        else:
-            logging.info(f"cookie: {self.get_cookie('test')}")
-        self.render("play.html", messages=BuzzerSocketHandler.cache)
+
 
 
 class BuzzerSocketHandler(tornado.websocket.WebSocketHandler):

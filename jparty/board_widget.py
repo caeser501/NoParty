@@ -3,13 +3,12 @@ from PyQt6.QtGui import QPalette
 from PyQt6.QtCore import QTimer
 import random
 import itertools
-import simpleaudio as sa
 from functools import partial
 
 from jparty.game import Board
 from jparty.style import MyLabel, CARDPAL, JBLUE, DARKBLUE
 from jparty.constants import CATEGORY_REVEAL_TIME, QUESTION_REVEAL_TIME, BEFORE_REVEAL_WAIT_TIME
-from jparty.utils import resource_path
+from jparty.utils import play_wave
 
 
 class CardLabel(QWidget):
@@ -139,7 +138,7 @@ class BoardWidget(QWidget):
     def load_round(self, round):
         gl = self.grid_layout
 
-        sa.WaveObject.from_wave_file(resource_path("board_fill.wav")).play()
+        play_wave("board_fill.wav")
 
         category_delay = BEFORE_REVEAL_WAIT_TIME + 8 * QUESTION_REVEAL_TIME
 
