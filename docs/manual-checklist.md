@@ -34,7 +34,7 @@ audio_video_reveal or spotify).
 ## 2. Buzzer phones — LAN join
 
 - [ ] Lock the phone while the buzzer page is open (HTTPS/Pangolin) — Expected: the page requests a screen wake lock so the screen stays awake where supported; if the phone still locks or drops the socket, unlocking auto-reconnects the same device (and re-binds mid-game) without re-entering details.
-- [ ] Join flow — Expected: typing the room code / name auto-loads the team list after a short pause (or on leaving the field); picking a team auto-joins without an extra Join click.
+- [ ] Join flow — Expected: typing the room code auto-loads the team list (even before entering a name); fill in a name, pick a team and press Join once. The list refreshes when the tab regains focus (e.g. host added a team).
 - [ ] On the player display lobby, read the room code, QR code, join URL and team list. — Expected: room code matches the host moderator panel header; QR encodes the shown join URL; session name and teams are listed.
 - [ ] Scan the QR (or type the URL) on a phone. — Expected: buzzer page loads inside a few seconds with the room code pre-filled (`/?room=ABCD`).
 - [ ] Submit a wrong room code. — Expected: an error is shown (`bad_room`); no team list is presented.
@@ -79,17 +79,17 @@ audio_video_reveal or spotify).
 - [ ] `spotify` — Expected: select the clue, then press **Open in Spotify app** in the moderator panel — it opens the link directly in the Spotify desktop app (a `spotify:` URI with the track id/timestamp; falls back to the web link if the handler is missing). The game flow is not blocked.
 - [ ] Non-audio media file missing from a session. — Expected: session load fails with the validator error naming the missing file (contrast with the audio case above).
 
-## 6. Read-confirm, buzzing and pause-on-buzz
+## 6. Buzzing, wrong answers and pause-on-buzz
 
-- [ ] Open a clue from the host board. — Expected: display switches to the question stage; the clue text is visible while the host reads it; moderator panel shows category, value, type, question and answer, with "Question read" enabled and ✓Correct/✗Wrong disabled; scoreboard visible on both windows.
-- [ ] Buzz from a phone before pressing "Question read". — Expected: the question disappears on the player display (status shows the early buzzer), moderator status reports "<device> buzzed before the reading was confirmed"; other phones are too late; judging stays disabled.
-- [ ] Press "Question read" (normal path, no early buzz). — Expected: button flips to "Question read ✓" and disables; status prompts to open buzzers. With an early buzz held, the question reappears on the player display and that team gets the floor.
-- [ ] Press "Open buzzers", then buzz with two phones on different teams almost together. — Expected: button flips to "Close buzzers"; first phone wins (accepted, device named in the moderator panel), the other is rejected `too_late`; a second phone on the winning team is also rejected.
+- [ ] Open a clue from the host board. — Expected: display switches to the question stage with the clue text visible immediately (there is no “Question read” button/step); moderator panel shows category, value, type, question and answer, with ✓Correct/✗Wrong disabled; scoreboard visible on both windows.
+- [ ] Press "Open buzzers", then buzz with two phones on different teams almost together. — Expected: button flips to "Close buzzers"; first phone wins (accepted, team/device named in the moderator panel), the other is rejected `too_late`; a second phone on the winning team is also rejected while the floor is held.
 - [ ] Close buzzers, then buzz. — Expected: buzz rejected with reason `closed` on the phone; no winner is recorded.
 - [ ] Try to open buzzers with no clue live, after answering, or after a winner. — Expected: moderator note explains buzzers can only open while a clue waits for a buzz; state unchanged.
-- [ ] Buzz during a playing video/audio clue (and during pixel/zoom if applicable). — Expected: all question media on the display pauses at the buzz moment (pause-on-buzz); progress does not advance while the winner is being judged.
-- [ ] Judge ✓ Correct. — Expected: winning team gains the clue value on host and display scoreboards; answer revealed on the display; winning team's phones get positive feedback; clue status says to close the clue.
-- [ ] Judge ✗ Wrong on another clue. — Expected: buzzing team loses the clue value; answer revealed; phones of that team get negative feedback.
+- [ ] Buzz during a playing video/audio clip (and during pixel/zoom effects). — Expected: all question media/effects pause at the buzz moment immediately (pause-on-buzz); progress does not advance while the answer is judged.
+- [ ] Judge ✓ Correct. — Expected: winning team gains the clue value on host and display scoreboards; answer is revealed on the display (and an `audio_video_reveal` video plays); winning team's phones get positive feedback; clue status says to close the clue.
+- [ ] Judge ✗ Wrong. — Expected: buzzing team loses the clue value; the answer is **not** revealed on the display or sent to phones; that team is locked out and the buzzers reopen for the other teams so they can still buzz. Once all teams have answered wrong (or on a boost clue) the buzzers close and the clue stays open.
+- [ ] After a wrong answer, try buzzing from the same team, then from another team. — Expected: same team ignored/locked; another team's buzz wins the floor; judging correctly then reveals the answer.
+- [ ] Press "Show answer" on the moderator panel while a clue is open. — Expected: the answer appears on the player display (and an unrevealed `audio_video_reveal` video plays); "Show answer" then disables.
 - [ ] "Close clue" (with and without judging). — Expected: returns to the board on both windows; the clue tile is spent/marked played; no score change when closed unjudged.
 - [ ] Open a clue, then use the media Pause/Resume while it is buzz-paused. — Expected: pause state flips cleanly and playback resumes from where it stopped (see also §10).
 
@@ -100,9 +100,9 @@ audio_video_reveal or spotify).
 - [ ] Try to open buzzers before the wager. — Expected: blocked with the note "Waiting for the boost wager before buzzers can open."
 - [ ] Submit wagers of 0 and 1000 from the captain; also try −1 and 1001. — Expected: 0 and 1000 are accepted (`wager_accepted`, moderator shows the wager); out-of-range values are rejected/not accepted.
 - [ ] Have a non-captain attempt a wager (e.g. stale/replayed prompt). — Expected: rejected (`not_captain`); game state unchanged.
-- [ ] After the wager, open buzzers and buzz from a different team, then from the boost team. — Expected: other team rejected `locked`; boost team's first buzz wins.
-- [ ] Judge the boost correctly, then wrongly (two boost clues). — Expected: score changes by the **wager**, not the clue value, in both cases.
-- [ ] Cancel boost before any buzz (after assigning, and after wagering). — Expected: assignment/wager cleared, captain's open prompt is closed (`prompt_closed`), clue becomes a normal clue any team can buzz on.
+- [ ] After the wager, check what happens without buzzing again. — Expected: the assigned team immediately gets the floor (moderator shows them answering/buzzed, no extra phone buzz is needed); other teams cannot buzz; buzzers stay closed.
+- [ ] Judge the boost correctly, then wrongly (two boost clues). — Expected: score changes by the **wager**, not the clue value, in both cases; wrong does not reveal the answer; use "Show answer"/"Close clue" to finish.
+- [ ] Cancel boost before the wager (after assigning). — Expected: assignment cleared, captain's open prompt is closed (`prompt_closed`), clue becomes a normal clue any team can buzz on. Cancel is unavailable once the wager gave the team the floor.
 - [ ] Assign a boost to a team with no captain online. — Expected: moderator stays in "waiting for wager" with no prompt delivered anywhere and no crash; appointing a captain in the panel (§9) unblocks it (re-assign if needed).
 
 ## 8. Final Jeopardy — review, winner and tie

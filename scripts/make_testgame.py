@@ -325,10 +325,9 @@ def make_boards():
     b1_cats = [
         ("Text & Basics", [
             text(
-                "Read this clue aloud. It is visible while you read; if a phone "
-                "buzzes before you press 'Question read', the clue disappears "
-                "until you press it.",
-                "The read-confirm rule",
+                "This is a plain text clue. It stays visible on the display; "
+                "the first buzz pauses any media/effects immediately.",
+                "A plain text clue",
             ),
             text(
                 "Wrong answers lose the clue's value. A team on 0 misses this "
@@ -409,7 +408,7 @@ def make_boards():
             video("Watch the clip. What words are shown in the video?",
                   "TEST VIDEO CLIP"),
             video(
-                "Start this video, then buzz: the video must pause at that "
+                "Watch the clip, then buzz: media pauses immediately at that "
                 "frame until judged or resumed.",
                 "TEST VIDEO CLIP",
             ),
@@ -432,14 +431,16 @@ def make_boards():
         ]),
         ("Spotify & Controls", [
             spotify(
-                "Spotify test: press 'Open in Spotify' on the moderator panel. "
-                "It opens the link on the host laptop (timestamp t=15).",
+                "Spotify test: press 'Open in Spotify app' on the moderator "
+                "panel (opens the link on the host laptop at t=15). Buzz on "
+                "this question pauses/resumes the OS media player (Spotify).",
                 "Manual Spotify playback",
                 "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?t=15",
             ),
             spotify(
-                "Second Spotify link (timestamp 30s). Open it manually and "
-                "control playback yourself.",
+                "Second Spotify link (timestamp 30s). Press 'Open in Spotify "
+                "app' and control playback manually; buzzing pauses and "
+                "judging resumes Spotify.",
                 "Manual Spotify playback",
                 "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?t=30",
             ),
@@ -454,8 +455,10 @@ def make_boards():
                 "Red and violet",
             ),
             text(
-                "Close this clue without judging: no score should change.",
-                "No score change",
+                "Wrong answer test: buzz, answer wrong — the answer stays "
+                "hidden and the other teams can buzz again. Use 'Show answer' "
+                "or Close clue to end it.",
+                "No score change on close",
             ),
         ]),
     ]

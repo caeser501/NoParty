@@ -1,12 +1,9 @@
 """Player-facing question stage.
 
 Shows the category, value, boost badge, the shared question media widget
-(:attr:`Game.media`) and the question text. The question is visible while the
-host reads it; if a phone buzzes before the host confirms the reading
-(``Game.read_confirmed``), the question hides on the player display until the
-host presses "Question read" (or the held buzz is released). The media and
-category are visible straight away. After judging, the answer and a
-correct/wrong banner are shown.
+(:attr:`Game.media`) and the question text. The question is visible from the
+moment the clue opens; any buzz pauses media/effects immediately. After
+judging, the answer and a correct/wrong banner are shown.
 """
 
 from __future__ import annotations
@@ -16,8 +13,6 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from jparty import theme
 from jparty.style import MyLabel
-
-HIDDEN_TEXT = "Buzz locked in — question hidden!"
 
 
 class QuestionWidget(QWidget):
@@ -84,10 +79,9 @@ class QuestionWidget(QWidget):
         # ---- game signals ------------------------------------------------
         game.question_selected.connect(self._on_question_selected)
         game.question_closed.connect(self._on_question_closed)
-        game.read_confirmed_changed.connect(self.refresh)
-        game.pending_buzz_changed.connect(self.refresh)
         game.buzz_winner.connect(lambda *_: self.refresh())
         game.answer_resolved.connect(self._on_answer_resolved)
+        game.answer_revealed_changed.connect(self.refresh)
         game.boost_assigned.connect(lambda *_: self.refresh())
         game.boost_wagered.connect(lambda *_: self.refresh())
         game.boost_cancelled.connect(lambda *_: self.refresh())
@@ -157,16 +151,11 @@ class QuestionWidget(QWidget):
         else:
             self.boost_badge.hide()
 
-        # The question is visible while the host reads it. If a phone buzzes
-        # before the host confirms the reading, the question disappears on
-        # the player display until "Question read" is pressed.
-        if not g.read_confirmed and g.pending_buzz is not None:
-            self.question_label.setText(HIDDEN_TEXT)
-        else:
-            self.question_label.setText(q.question)
+        # the question is always visible while the clue is open
+        self.question_label.setText(q.question)
 
-        # answer appears once judged
-        if g.answered and self._last_correct is not None:
+        # the answer only appears after a correct answer or a host reveal
+        if g.answer_revealed:
             self.answer_label.setText(f"Answer: {q.answer}")
         else:
             self.answer_label.setText("")
@@ -174,13 +163,16 @@ class QuestionWidget(QWidget):
         # status line
         status = ""
         result = None
-        if g.answered and self._last_correct is not None:
-            status = "✓ Correct!" if self._last_correct else "✗ Wrong"
-            result = "correct" if self._last_correct else "wrong"
+        if g.last_judgment is True and g.answered:
+            status = "✓ Correct!"
+            result = "correct"
+        elif g.last_judgment is False:
+            status = "✗ Wrong"
+            if g.awaiting_rebuzz:
+                status += " — other teams can still buzz!"
+            result = "wrong"
         elif g.buzz_team_id is not None:
             status = f"🔔 {g.team_name(g.buzz_team_id)} buzzed!"
-        elif g.pending_buzz is not None:
-            status = f"🔔 {getattr(g.pending_buzz, 'name', 'A player')} buzzed!"
         elif q.boost and not g._boost_cancelled:
             if g.boost_team_id is None:
                 status = "BOOST — waiting for the host to assign this clue"
@@ -191,8 +183,6 @@ class QuestionWidget(QWidget):
                     f"BOOST — {g.team_name(g.boost_team_id)} "
                     f"wagers {g.active_wager}"
                 )
-        elif not g.read_confirmed:
-            status = "Listen to the host — buzz when you know it!"
         self.status_label.setText(status)
         self._set_result_property(result)
 

@@ -43,6 +43,8 @@
         teamsLoaded: false,     // team list fetched for the current room code
         teamsRoom: null,        // room code the loaded team list belongs to
         pendingRoom: null,      // room code awaiting a get_teams response
+        joining: false,         // a join request is in flight
+        lastPongAt: 0,          // timestamp of last server pong
         wagerPrompt: null,      // {min, max} while a wager prompt is open
         fjPrompt: null,         // {max_wager} while FJ submission is open
         lastJoin: null          // last join message, for re-binding on reconnect
@@ -196,13 +198,10 @@
         }
     }
 
-    function reconnectNow(reassert) {
+    function reconnectNow() {
         if (state.kicked) return;
         var ws = state.ws;
-        if (ws && ws.readyState === WebSocket.OPEN) {
-            if (reassert && state.joined && state.lastJoin) send(state.lastJoin);
-            return;
-        }
+        if (ws && ws.readyState === WebSocket.OPEN) return;
         if (ws && ws.readyState === WebSocket.CONNECTING) return;
         if (reconnectTimer !== null) {
             clearTimeout(reconnectTimer);
@@ -214,7 +213,20 @@
 
     function resumeConnection() {
         requestWakeLock();
-        reconnectNow(true);
+        var ws = state.ws;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            if (Date.now() - state.lastPongAt > 45000) {
+                // Socket may be half-open after a lock/sleep: force a clean
+                // reconnect (drafts survive via prompt replay + keepDraft).
+                try { ws.close(); } catch (e) {}
+                reconnectAttempts = 0;
+                reconnectNow();
+            } else {
+                send({ type: "ping" });
+            }
+            return;
+        }
+        reconnectNow();
     }
 
     function scheduleReconnect() {
@@ -242,6 +254,7 @@
 
         ws.onopen = function () {
             state.connected = true;
+            state.lastPongAt = Date.now();
             reconnectAttempts = 0;
             setConnectionUI("connected");
             // After an unexpected drop, re-bind this device (the server
@@ -249,7 +262,7 @@
             if (state.joined && state.lastJoin) {
                 send(state.lastJoin);
             } else {
-                scheduleJoinCheck(0);
+                scheduleTeamsFetch(0);
             }
         };
 
@@ -269,6 +282,8 @@
             state.connected = false;
             state.buzzOpen = false;
             state.ws = null;
+            state.pendingRoom = null;
+            state.joining = false;
             if (state.kicked) {
                 setConnectionUI("dead");
                 return;
@@ -290,7 +305,10 @@
             case "teams":
                 // Ignore responses for a room the user already edited away.
                 if (!state.pendingRoom) break;
-                if (msg.room_code && msg.room_code.toUpperCase() !== state.pendingRoom) {
+                if (
+                    msg.room_code &&
+                    String(msg.room_code).toUpperCase() !== state.pendingRoom
+                ) {
                     break;
                 }
                 state.teamsRoom = state.pendingRoom;
@@ -306,14 +324,17 @@
             case "joined":
                 state.kicked = false;
                 state.joined = true;
+                state.joining = false;
+                state.lastPongAt = Date.now();
                 state.teamId = msg.team ? msg.team.id : null;
                 state.teamName = msg.team ? msg.team.name : "";
                 state.captain = !!msg.captain;
                 state.buzzOpen = !!msg.buzz_open;
-                // Drop any stale prompt state from before a reconnect; the
-                // server replays an actually-open prompt right after joined.
-                state.wagerPrompt = null;
-                state.fjPrompt = null;
+                // Keep drafts only if the server says that same prompt is
+                // still open; otherwise drop stale prompt state.
+                var prompt = msg.prompt || null;
+                if (prompt !== "wager") state.wagerPrompt = null;
+                if (prompt !== "fj") state.fjPrompt = null;
                 if (msg.token) {
                     setDeviceToken(msg.token);
                 }
@@ -329,6 +350,10 @@
                     showPage("waiting");
                 }
                 refreshCurrentPage();
+                break;
+
+            case "pong":
+                state.lastPongAt = Date.now();
                 break;
 
             case "game_started":
@@ -383,7 +408,9 @@
                 if (msg.correct) {
                     showToast("Correct! " + (msg.answer || ""), "success");
                 } else {
-                    showToast("Not quite — " + (msg.answer || ""), "error");
+                    // Never reveal the answer after a wrong attempt — other
+                    // teams may still buzz.
+                    showToast("Not quite" + (msg.answer ? " — " + msg.answer : ""), "error");
                 }
                 break;
 
@@ -411,10 +438,16 @@
                 state.kicked = true;
                 state.connected = false;
                 state.joined = false;
+                state.joining = false;
                 state.lastJoin = null;
+                state.teamId = null;
+                state.teamName = "";
+                state.captain = false;
                 state.buzzOpen = false;
                 state.wagerPrompt = null;
                 state.fjPrompt = null;
+                state.pendingRoom = null;
+                els.sessionLabel.textContent = "";
                 sleepGuardClearToken();
                 if (reconnectTimer !== null) {
                     clearTimeout(reconnectTimer);
@@ -450,8 +483,9 @@
         var code = msg.code || "";
         var message = msg.message || "Something went wrong.";
         if (code === "bad_room" || code === "bad_team" || code === "bad_name") {
+            state.joining = false;
             if (code === "bad_room" || code === "bad_team") {
-                // Drop the cached team list so the next Join re-fetches it.
+                // Drop the cached team list so the next fetch gets fresh data.
                 resetTeamSelect();
                 if (state.joined) {
                     // Team removed / room changed while we were in the game:
@@ -552,6 +586,8 @@
     }
 
     function sendJoin(room, name, teamId) {
+        if (state.joining) return true;
+        state.joining = true;
         var ok = send({
             type: "join",
             room_code: room,
@@ -560,6 +596,7 @@
             token: ensureDeviceToken()
         });
         if (!ok) {
+            state.joining = false;
             showJoinError("Not connected to the server yet — try again.");
             return false;
         }
@@ -574,25 +611,20 @@
         return true;
     }
 
-    function scheduleJoinCheck(delay) {
+    function scheduleTeamsFetch(delay) {
         clearTimeout(joinCheckTimer);
         joinCheckTimer = setTimeout(function () {
             if (state.joined || document.body.dataset.page !== "join") return;
             var room = currentRoom();
-            var name = currentName();
             if (!room) return;
-            if (!state.teamsLoaded || state.teamsRoom !== room) {
-                requestTeams(room);
-                return;
-            }
-            if (name && els.teamSelect.value) {
-                handleJoinSubmit(null);
-            }
+            if (state.teamsLoaded && state.teamsRoom === room) return;
+            requestTeams(room);
         }, delay);
     }
 
     function handleJoinSubmit(event) {
         if (event) event.preventDefault();
+        if (state.joining) return;
         hideJoinError();
         hideErrorBanner();
 
@@ -600,15 +632,17 @@
         var name = currentName();
 
         if (!room) { showJoinError("Please enter the room code."); return; }
-        if (!name) { showJoinError("Please enter your name."); return; }
 
         if (!state.teamsLoaded || state.teamsRoom !== room) {
-            // First step: validate the room by fetching its team list.
+            // Fetch the team list first; the player still confirms with Join.
             if (!requestTeams(room)) {
                 showJoinError("Not connected to the server yet — try again.");
+            } else if (name) {
+                showJoinError("Loading teams — pick a team, then press Join.");
             }
             return;
         }
+        if (!name) { showJoinError("Please enter your name."); return; }
 
         var teamId = els.teamSelect.value;
         if (!teamId) { showJoinError("Please pick a team."); return; }
@@ -619,7 +653,7 @@
     function handleRoomCodeInput() {
         resetTeamSelect();
         hideJoinError();
-        scheduleJoinCheck(600);
+        scheduleTeamsFetch(500);
     }
 
     // ----------------------------------------------------------- buzz button
@@ -760,7 +794,6 @@
         if (state.joined || document.body.dataset.page !== "join") return;
         var room = currentRoom();
         if (!room) return;
-        if (state.teamsLoaded && state.teamsRoom === room) return;
         requestTeams(room);
     }
 
@@ -768,10 +801,15 @@
         state.kicked = false;
         state.joined = false;
         state.connected = false;
+        state.joining = false;
+        state.teamId = null;
+        state.teamName = "";
+        state.captain = false;
         state.lastJoin = null;
         state.buzzOpen = false;
         state.wagerPrompt = null;
         state.fjPrompt = null;
+        els.sessionLabel.textContent = "";
         sleepGuardClearToken();
         if (reconnectTimer !== null) {
             clearTimeout(reconnectTimer);
@@ -800,10 +838,8 @@
 
         els.joinForm.addEventListener("submit", handleJoinSubmit);
         els.roomCode.addEventListener("input", handleRoomCodeInput);
-        els.roomCode.addEventListener("blur", function () { scheduleJoinCheck(0); });
-        els.playerName.addEventListener("input", function () { scheduleJoinCheck(700); });
-        els.playerName.addEventListener("blur", function () { scheduleJoinCheck(0); });
-        els.teamSelect.addEventListener("change", function () { scheduleJoinCheck(0); });
+        els.roomCode.addEventListener("blur", function () { scheduleTeamsFetch(0); });
+        els.playerName.addEventListener("blur", function () { scheduleTeamsFetch(0); });
         els.rejoinButton.addEventListener("click", rejoinAfterKick);
         els.buzzButton.addEventListener("click", doBuzz);
         els.wagerForm.addEventListener("submit", handleWagerSubmit);
@@ -821,14 +857,21 @@
         });
         heartbeatTimer = setInterval(function () {
             if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-                send({ type: "ping" });
+                if (Date.now() - state.lastPongAt > 60000) {
+                    // Half-open/dead socket: force a clean reconnect.
+                    try { state.ws.close(); } catch (e) {}
+                    reconnectAttempts = 0;
+                    scheduleReconnect();
+                } else {
+                    send({ type: "ping" });
+                }
             }
         }, 20000);
 
         showPage("join");
         connect();
         requestWakeLock();
-        if (roomParam) scheduleJoinCheck(300);
+        if (roomParam) scheduleTeamsFetch(300);
     }
 
     if (document.readyState === "loading") {

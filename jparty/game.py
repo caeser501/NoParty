@@ -16,11 +16,7 @@ Clue flow (moderator-driven — there is no "player in control" logic):
    Its media loads and starts; the buzzers open for every team; the question
    is visible on the player display while the host reads it.
 2. A buzz pauses all media/effects (buzz rule 2.3) and marks the winning
-   team. A buzz that arrives *before* the host confirms the reading
-   (:meth:`Game.confirm_read`, the ``read_confirmed`` flag) hides the
-   question on the player display and is held; the host's "Question read"
-   confirms the reading, makes the question visible again and hands the
-   floor to the held buzzer.
+   team; there is no read-confirmation step.
 3. The host judges correct/wrong (:meth:`Game.resolve_answer`):
    ``+value`` / ``-value`` (negative scoring), or ``±wager`` for a resolved
    boost question.
@@ -30,8 +26,8 @@ Boost questions (replaces the Daily Double):
 1. The moderator assigns the clue to a team (:meth:`Game.assign_boost`).
 2. That team's captain wagers a flat 0–1000 on their phone
    (:meth:`jparty.controller.BuzzerController.prompt_wager`).
-3. Once the wager is accepted only that team may buzz; correct = ``+wager``,
-   wrong = ``-wager``.
+3. As soon as the wager is accepted that team has the floor — no extra buzz
+   is needed; correct = ``+wager``, wrong = ``-wager``.
 
 Final Jeopardy:
 
@@ -77,7 +73,7 @@ class Game(QObject):
     # ---- signals for the display / moderator layers ----------------------
     phase_changed = pyqtSignal(str)          # Phase value
     question_selected = pyqtSignal(object, object)  # (Question, Board|None)
-    read_confirmed_changed = pyqtSignal()    # player display may reveal text
+    answer_revealed_changed = pyqtSignal()   # host revealed the answer
     buzz_winner = pyqtSignal(str, str)       # (team_id, device_name)
     answer_resolved = pyqtSignal(bool, object)  # (correct, Question)
     question_closed = pyqtSignal()           # back to the board view
@@ -91,7 +87,6 @@ class Game(QObject):
     fj_submissions_changed = pyqtSignal()    # a captain submitted / team removed
     fj_judged = pyqtSignal(bool, str)        # (correct, team_id)
     buzz_released = pyqtSignal()             # floor freed (kicked/removed buzzer)
-    pending_buzz_changed = pyqtSignal()      # pre-read buzz held/released
     game_finished = pyqtSignal(object)       # dict(winners, tie, standings)
     moderator_note = pyqtSignal(str)         # transient status line
     session_changed = pyqtSignal(object)     # Session (loaded in the lobby)
@@ -117,13 +112,15 @@ class Game(QObject):
 
         # current clue
         self.current_question = None
-        self.read_confirmed = False
         self.buzz_team_id: str | None = None
         self.buzz_device_name: str | None = None
         self.buzz_device_id: str | None = None
-        self.pending_buzz = None          # Device that buzzed pre-confirmation
         self.answered = False
         self._media_paused_by_buzz = False
+        self.locked_out_team_ids: set[str] = set()
+        self.awaiting_rebuzz = False
+        self.last_judgment: bool | None = None
+        self.answer_revealed = False
 
         # boost state
         self.boost_team_id: str | None = None
@@ -257,9 +254,11 @@ class Game(QObject):
 
         question._played = True  # consumed the moment it is picked
         self.current_question = question
-        self.read_confirmed = False
         self.answered = False
-        self.pending_buzz = None
+        self.locked_out_team_ids = set()
+        self.awaiting_rebuzz = False
+        self.last_judgment = None
+        self.answer_revealed = False
 
         try:
             self.media.load(question, self.session)
@@ -281,22 +280,6 @@ class Game(QObject):
         self.question_selected.emit(question, board)
         return True
 
-    def confirm_read(self):
-        """Host confirms the question has been read aloud."""
-        if self.current_question is None or self.phase is not Phase.PLAYING:
-            return
-        if self.read_confirmed:
-            return
-        self.read_confirmed = True
-        self.read_confirmed_changed.emit()
-        if self.pending_buzz is not None:
-            # Someone buzzed before the reading was confirmed — hand them the
-            # floor as soon as the host confirms the reading.
-            device = self.pending_buzz
-            self.pending_buzz = None
-            self.pending_buzz_changed.emit()
-            self._start_answering(device)
-
     def cancel_boost(self):
         """Abandon the boost wager prompt; the clue continues as a normal one."""
         if not self.is_boost or self._boost_cancelled:
@@ -307,15 +290,8 @@ class Game(QObject):
         self.controller.close_prompts()
         self.boost_team_id = None
         self.active_wager = None
-        # The clue becomes a normal clue: drop any pre-read buzz that the old
-        # boost team was holding so everyone starts level.
-        had_pending = self.pending_buzz is not None
-        self.pending_buzz = None
         self._boost_cancelled = True
         self.controller.open_buzzers()
-        if had_pending:
-            self.pending_buzz_changed.emit()
-            self._resume_buzz_paused_media()
         self.boost_cancelled.emit()
         self.moderator_note.emit("Boost cancelled — clue plays for everyone.")
 
@@ -329,7 +305,6 @@ class Game(QObject):
             return
         if self.answered:
             return
-        self.answered = True
 
         question = self.current_question
         team_id = self.buzz_team_id
@@ -338,22 +313,64 @@ class Game(QObject):
         else:
             delta = question.value
         self.scores[team_id] = self.scores.get(team_id, 0) + (delta if correct else -delta)
+        self.last_judgment = bool(correct)
+        self.buzz_team_id = None
+        self.buzz_device_name = None
+        self.buzz_device_id = None
 
-        self.controller.send_answer_result(team_id, correct, question.answer)
-        try:
-            self.media.reveal()  # audio_video_reveal: video appears now
-        except Exception:
-            logger.exception("media reveal failed")
-        self._resume_buzz_paused_media()
-        play_wave("applause.wav" if correct else "stumped.wav")
+        if correct:
+            self.answered = True
+            self.awaiting_rebuzz = False
+            self.answer_revealed = True
+            self.controller.send_answer_result(team_id, True, question.answer)
+            try:
+                self.media.reveal()  # audio_video_reveal: video appears now
+            except Exception:
+                logger.exception("media reveal failed")
+            self._resume_buzz_paused_media()
+            play_wave("applause.wav")
+            self.answer_resolved.emit(True, question)
+            self.scores_changed.emit()
+            self.answer_revealed_changed.emit()
+        else:
+            # Wrong: never reveal the answer yet — other teams may still buzz.
+            self.controller.send_answer_result(team_id, False, "")
+            self._resume_buzz_paused_media()
+            play_wave("stumped.wav")
+            self.locked_out_team_ids.add(team_id)
+            is_boost = question.boost and not self._boost_cancelled
+            all_ids = {t.id for t in self.session.teams}
+            remaining = set() if is_boost else (all_ids - self.locked_out_team_ids)
+            if remaining:
+                self.answered = False
+                self.awaiting_rebuzz = True
+                if remaining == all_ids:
+                    self.controller.open_buzzers()
+                else:
+                    self.controller.open_buzzers(allowed_team_ids=remaining)
+            else:
+                self.answered = True
+                self.awaiting_rebuzz = False
+                self.controller.close_buzzers()
+            self.answer_resolved.emit(False, question)
+            self.scores_changed.emit()
 
-        self.answer_resolved.emit(correct, question)
-        self.scores_changed.emit()
         if self.active_wager is not None:
             self.moderator_note.emit(
                 f"Boost resolved: {self.team_name(team_id)} "
                 f"{'gained' if correct else 'lost'} {abs(delta)}."
             )
+
+    def reveal_answer(self):
+        """Moderator action: show the answer on the player display."""
+        if self.current_question is None or self.answer_revealed:
+            return
+        self.answer_revealed = True
+        try:
+            self.media.reveal()
+        except Exception:
+            logger.exception("media reveal failed")
+        self.answer_revealed_changed.emit()
 
     def close_question(self):
         """Leave the clue view and return to the board."""
@@ -389,19 +406,18 @@ class Game(QObject):
 
     def _teardown_question(self):
         self.current_question = None
-        self.read_confirmed = False
         self.buzz_team_id = None
         self.buzz_device_name = None
         self.buzz_device_id = None
-        had_pending = self.pending_buzz is not None
-        self.pending_buzz = None
-        if had_pending:
-            self.pending_buzz_changed.emit()
         self.answered = False
         self.boost_team_id = None
         self.active_wager = None
         self._boost_cancelled = False
         self._media_paused_by_buzz = False
+        self.locked_out_team_ids = set()
+        self.awaiting_rebuzz = False
+        self.last_judgment = None
+        self.answer_revealed = False
         try:
             self.media.clear()
         except Exception:
@@ -429,11 +445,10 @@ class Game(QObject):
             if self.fj_review_index >= 0 and idx <= self.fj_review_index:
                 self.fj_review_index -= 1
 
+        locked_was = team_id in self.locked_out_team_ids
+        self.locked_out_team_ids.discard(team_id)
         was_buzz = self.buzz_team_id == team_id
         was_boost = self.boost_team_id == team_id
-        was_pending = (
-            self.pending_buzz is not None and self.pending_buzz.team_id == team_id
-        )
         if was_buzz:
             self.buzz_team_id = None
             self.buzz_device_name = None
@@ -442,25 +457,20 @@ class Game(QObject):
             self.controller.close_prompts()
             self.boost_team_id = None
             self.active_wager = None
-        if was_pending:
-            self.pending_buzz = None
-            self.pending_buzz_changed.emit()
-            if not was_buzz:
-                self._resume_buzz_paused_media()
 
         if (
             self.phase is Phase.PLAYING
             and self.current_question is not None
             and not self.answered
             and self.buzz_team_id is None
-            and (was_buzz or was_boost or was_pending)
+            and (was_buzz or was_boost or locked_was)
         ):
             if was_buzz:
                 self._resume_buzz_paused_media()
             self._reopen_buzzers_for_current_question()
         if was_boost:
             self.boost_cancelled.emit()
-        if was_buzz or was_pending:
+        if was_buzz:
             self.buzz_released.emit()
         if (
             self.phase is Phase.FINAL
@@ -486,8 +496,15 @@ class Game(QObject):
                 # Boost unassigned/unwagered: stay closed until assigned or
                 # cancelled.
                 self.controller.close_buzzers()
-        else:
+            return
+        all_ids = {t.id for t in self.session.teams}
+        remaining = all_ids - self.locked_out_team_ids
+        if not remaining:
+            self.controller.close_buzzers()
+        elif remaining == all_ids:
             self.controller.open_buzzers()
+        else:
+            self.controller.open_buzzers(allowed_team_ids=remaining)
 
     def _pause_media_for_buzz(self):
         """Freeze media/effects at the first buzz (idempotent)."""
@@ -515,23 +532,11 @@ class Game(QObject):
             logger.exception("could not resume media")
 
     def handle_device_kicked(self, device_id: str | None):
-        """Release a held/winning buzz when the host kicks that device."""
+        """Release an active buzz when the host kicks that device."""
         if not device_id or self.phase is not Phase.PLAYING:
             return
         if self.current_question is None or self.answered:
             return
-        if self.pending_buzz is not None and getattr(
-            self.pending_buzz, "id", None
-        ) == device_id:
-            self.pending_buzz = None
-            self.pending_buzz_changed.emit()
-            self._resume_buzz_paused_media()
-            if self.buzz_team_id is None:
-                self.controller.clear_buzz_winner()
-                self.moderator_note.emit(
-                    "Held buzz released — the kicked device is out."
-                )
-                self.buzz_released.emit()
         if self.buzz_device_id == device_id and self.buzz_team_id is not None:
             self.buzz_team_id = None
             self.buzz_device_name = None
@@ -634,28 +639,12 @@ class Game(QObject):
             return
         if self.buzz_team_id is not None or self.answered:
             return  # already resolved (controller gates too)
-        if self.pending_buzz is not None:
-            return  # first pre-read buzz already held
+        if device.team_id in self.locked_out_team_ids:
+            return  # answered wrong on this clue already
         question = self.current_question
         if question.boost and not self._boost_cancelled:
-            # While a boost is assigned only the wager-accepted team may buzz.
-            if (
-                self.boost_team_id is None
-                or self.active_wager is None
-                or device.team_id != self.boost_team_id
-            ):
-                return
-        if not self.read_confirmed:
-            # Hold the buzz until the host confirms the reading — the question
-            # is hidden on the player display while the buzz is held, and
-            # media/effects freeze immediately (buzz rule 2.3).
-            self._pause_media_for_buzz()
-            self.pending_buzz = device
-            self.pending_buzz_changed.emit()
-            self.moderator_note.emit(
-                f"{device.name} buzzed before the reading was confirmed — "
-                "press 'Question read' to continue."
-            )
+            # A boost question never accepts a phone buzz: the assigned team
+            # gets the floor directly when its captain's wager is accepted.
             return
         self._start_answering(device)
 
@@ -663,6 +652,8 @@ class Game(QObject):
         self.buzz_team_id = device.team_id
         self.buzz_device_name = device.name
         self.buzz_device_id = getattr(device, "id", None)
+        self.awaiting_rebuzz = False
+        self.last_judgment = None
         self._pause_media_for_buzz()
         self.controller.close_buzzers()
         self.buzz_winner.emit(device.team_id, device.name)
@@ -693,11 +684,13 @@ class Game(QObject):
             return
         self.active_wager = int(amount)
         self.controller.close_prompts()
-        # Only the assigned team may buzz from now on.
-        self.controller.open_buzzers(allowed_team_ids={self.boost_team_id})
         self.boost_wagered.emit(self.active_wager)
+        # The assigned team gets the floor as soon as the captain has wagered;
+        # they do not need to buzz again.
+        self._start_answering(device)
         self.moderator_note.emit(
-            f"{self.team_name(self.boost_team_id)} wagers {self.active_wager}."
+            f"{self.team_name(self.boost_team_id)} wagers "
+            f"{self.active_wager} — they have the floor."
         )
 
     def _on_fj_answer(self, device, wager: int, answer: str):

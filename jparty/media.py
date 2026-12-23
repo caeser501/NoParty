@@ -21,6 +21,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import subprocess
+import sys
 from urllib.parse import parse_qs, urlparse
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
@@ -78,6 +81,39 @@ def spotify_uri(url: str) -> str:
     return url
 
 
+def send_media_play_pause() -> bool:
+    """Send the OS media Play/Pause key (pauses/resumes Spotify et al.).
+
+    Used for Spotify questions where playback happens in the desktop app
+    rather than inside QtMultimedia. Best-effort: Windows media key, macOS
+    Spotify AppleScript, or ``playerctl`` on Linux.
+    """
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            vk_media_play_pause = 0xB3
+            keyeventf_keyup = 0x0002
+            user32.keybd_event(vk_media_play_pause, 0, 0, 0)
+            user32.keybd_event(vk_media_play_pause, 0, keyeventf_keyup, 0)
+            return True
+        if sys.platform == "darwin":
+            subprocess.run(
+                ["osascript", "-e", 'tell application "Spotify" to playpause'],
+                check=False, timeout=2,
+            )
+            return True
+        if shutil.which("playerctl"):
+            subprocess.run(
+                ["playerctl", "play-pause"], check=False, timeout=2
+            )
+            return True
+    except Exception:
+        logger.warning("could not send OS media play/pause", exc_info=True)
+    return False
+
+
 class QuestionMediaWidget(QWidget):
     """Displays the media belonging to one question.
 
@@ -125,6 +161,10 @@ class QuestionMediaWidget(QWidget):
         self._player_broken = False
         self._want_playing = False  # intended playback state (survives loading)
         self._resume_playback = False  # a paused playback should continue
+        # Spotify (external app playback): remember whether the host opened
+        # the link and whether buzz/manual pause sent the OS pause key.
+        self._spotify_started = False
+        self._spotify_paused = False
         # (also set in __init__ above; kept in sync after clear())
 
         # effect state (pixel_image / zoom_image)
@@ -214,6 +254,8 @@ class QuestionMediaWidget(QWidget):
             player.setSource(QUrl.fromLocalFile(str(path)))
             player.play()
         elif qtype == "spotify":
+            self._spotify_started = False
+            self._spotify_paused = False
             self._spotify_label.setText(
                 "🎵  This question is a Spotify track.\n"
                 "The host will play it manually."
@@ -247,6 +289,8 @@ class QuestionMediaWidget(QWidget):
         self._want_playing = False
         self._resume_playback = False
         self._video_revealed = False
+        self._spotify_started = False
+        self._spotify_paused = False
 
     # ------------------------------------------------------------------
     # transport (the single hook for buzz rule 2.3 and the moderator panel)
@@ -259,6 +303,13 @@ class QuestionMediaWidget(QWidget):
     def pause(self) -> None:
         """Freeze media and effects at their current state."""
         if self._paused:
+            return
+        if self._question is not None and self._question.type == "spotify":
+            if not self._spotify_started:
+                return
+            self._paused = True
+            if not self._spotify_paused and send_media_play_pause():
+                self._spotify_paused = True
             return
         self._paused = True
         if self._timer.isActive():
@@ -286,6 +337,12 @@ class QuestionMediaWidget(QWidget):
         """Continue from the frozen state (never restart finished media)."""
         if not self._paused:
             return
+        if self._question is not None and self._question.type == "spotify":
+            self._paused = False
+            if self._spotify_paused:
+                send_media_play_pause()
+                self._spotify_paused = False
+            return
         self._paused = False
         if self._effect_running:
             self._timer.start()
@@ -308,6 +365,7 @@ class QuestionMediaWidget(QWidget):
         self._paused = False
         self._want_playing = False
         self._resume_playback = False
+        self._spotify_paused = False
         self._timer.stop()
         self._effect_running = False
         self._effect_elapsed = 0.0
@@ -582,6 +640,12 @@ class QuestionMediaWidget(QWidget):
         if self._question is None or not self._question.url:
             return
         url = self._question.url
+        # Opening the link (again) resumes playback if we had paused Spotify.
+        if self._spotify_paused:
+            send_media_play_pause()
+            self._spotify_paused = False
+            self._paused = False
+        self._spotify_started = True
         uri = spotify_uri(url)
         opened = QDesktopServices.openUrl(QUrl(uri))
         if not opened and uri != url:

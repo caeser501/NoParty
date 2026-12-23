@@ -568,6 +568,14 @@ class BuzzerController(QObject):
         old_ws = device.ws
         device.ws = ws
 
+        # Work out any open prompt for this device before replying so joined
+        # carries the authoritative prompt state and the client can keep drafts.
+        prompt = None
+        if device.captain and not device.kicked:
+            if self._wager_team_id == team_id:
+                prompt = "wager"
+            elif self._fj_open and team_id not in self._fj_submitted:
+                prompt = "fj"
         self._send(ws, {
             "type": "joined",
             "token": device.token,
@@ -576,22 +584,22 @@ class BuzzerController(QObject):
             "captain": device.captain,
             "buzz_open": self.buzz_open,
             "game_started": self._game_started_name,
+            "prompt": prompt,
         })
         # Replay any open prompt so late joiners / reconnecting captains get it.
-        if device.captain and not device.kicked:
-            if self._wager_team_id == team_id:
-                lo, hi = self._wager_range
-                self._send(ws, {
-                    "type": "prompt_wager",
-                    "min": lo,
-                    "max": hi,
-                    "question": self._wager_label,
-                })
-            elif self._fj_open and team_id not in self._fj_submitted:
-                self._send(ws, {
-                    "type": "prompt_fj",
-                    "max_wager": self._fj_cap_for(device),
-                })
+        if prompt == "wager":
+            lo, hi = self._wager_range
+            self._send(ws, {
+                "type": "prompt_wager",
+                "min": lo,
+                "max": hi,
+                "question": self._wager_label,
+            })
+        elif prompt == "fj":
+            self._send(ws, {
+                "type": "prompt_fj",
+                "max_wager": self._fj_cap_for(device),
+            })
         self._events.put(("join", {"device": self._snapshot(device), "rebound": rebound}))
         logger.info("device joined: %s (%s) team=%s", name, device.id[:8], team_id)
         if old_ws is not None and old_ws is not ws:

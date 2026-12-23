@@ -2,7 +2,7 @@
 
 One dockable widget that gives the host everything needed to run a game:
 
-* clue flow — ``Question read``, judge correct/wrong, close clue, skip board;
+* clue flow - judge correct/wrong, close clue, skip board;
 * boost flow — assign the current boost clue to a team / cancel it;
 * Final Jeopardy — start submissions, start the ascending-score review,
   judge each team, advance to the next team;
@@ -150,12 +150,13 @@ class ModeratorPanel(QWidget):
         clue_lay.addWidget(self._clue_status)
 
         clue_btn_row = QHBoxLayout()
-        self._read_btn = QPushButton("Question read")
-        self._read_btn.clicked.connect(self._on_read_clicked)
-        clue_btn_row.addWidget(self._read_btn)
         self._close_btn = QPushButton("Close clue")
         self._close_btn.clicked.connect(self._on_close_clue)
         clue_btn_row.addWidget(self._close_btn)
+        self._reveal_btn = QPushButton("Show answer")
+        self._reveal_btn.setToolTip("Reveal the answer on the player display")
+        self._reveal_btn.clicked.connect(self._on_reveal_answer)
+        clue_btn_row.addWidget(self._reveal_btn)
         clue_btn_row.addStretch(1)
         clue_lay.addLayout(clue_btn_row)
 
@@ -210,11 +211,11 @@ class ModeratorPanel(QWidget):
         self._start_final_btn = QPushButton("Start Final Jeopardy")
         self._start_final_btn.clicked.connect(self._on_start_final)
         fj_row.addWidget(self._start_final_btn)
-        self._start_review_btn = QPushButton("Start review")
-        self._start_review_btn.clicked.connect(self._on_start_review)
-        fj_row.addWidget(self._start_review_btn)
         fj_row.addStretch(1)
         fj_lay.addLayout(fj_row)
+        self._start_review_btn = QPushButton("Start review")
+        self._start_review_btn.clicked.connect(self._on_start_review)
+        fj_lay.addWidget(self._start_review_btn)
 
         fj_judge_row = QHBoxLayout()
         self._fj_correct_btn = QPushButton("✓ Correct")
@@ -305,8 +306,6 @@ class ModeratorPanel(QWidget):
         g.session_changed.connect(self._refresh)
         g.teams_changed.connect(self._refresh)
         g.question_selected.connect(self._on_question_selected)
-        g.read_confirmed_changed.connect(self._refresh)
-        g.pending_buzz_changed.connect(self._refresh)
         g.buzz_winner.connect(self._refresh)
         g.buzz_released.connect(self._refresh)
         g.answer_resolved.connect(self._refresh)
@@ -357,12 +356,12 @@ class ModeratorPanel(QWidget):
     # button handlers
     # ------------------------------------------------------------------
 
-    def _on_read_clicked(self):
-        self.game.confirm_read()
-        self._refresh()
-
     def _judge_clue(self, correct: bool):
         self.game.resolve_answer(correct)
+        self._refresh()
+
+    def _on_reveal_answer(self):
+        self.game.reveal_answer()
         self._refresh()
 
     def _on_close_clue(self):
@@ -617,16 +616,11 @@ class ModeratorPanel(QWidget):
             self._answer_label.setText(f"Answer: {q.answer}")
             self._clue_status.setText(self._clue_status_text(g, q))
 
-        self._read_btn.setEnabled(
-            playing and q is not None and not g.read_confirmed
-        )
-        self._read_btn.setText(
-            "Question read ✓" if g.read_confirmed else "Question read"
-        )
         can_judge = q is not None and g.buzz_team_id is not None and not g.answered
         self._correct_btn.setEnabled(can_judge)
         self._wrong_btn.setEnabled(can_judge)
         self._close_btn.setEnabled(q is not None)
+        self._reveal_btn.setEnabled(q is not None and not g.answer_revealed)
 
         is_boost = (
             q is not None and q.boost and playing and not g._boost_cancelled
@@ -647,6 +641,20 @@ class ModeratorPanel(QWidget):
             )
 
     def _clue_status_text(self, g, q) -> str:
+        if g.last_judgment is True:
+            return "Correct! Press “Close clue” to go back to the board."
+        if g.last_judgment is False:
+            if g.awaiting_rebuzz:
+                return (
+                    "Wrong answer — other teams can still buzz."
+                    if self.controller.buzz_open
+                    else "Wrong answer — press “Open buzzers” for other teams."
+                )
+            if g.answer_revealed:
+                return "Wrong answer — answer revealed. Press “Close clue”."
+            return "Wrong answer — press “Show answer” or “Close clue”."
+        if g.answer_revealed:
+            return "Answer revealed — press “Close clue” to go back to the board."
         if g.answered:
             return "Answer judged — press “Close clue” to go back to the board."
         if g.buzz_team_id is not None:
@@ -657,28 +665,16 @@ class ModeratorPanel(QWidget):
             if g.active_wager is not None:
                 text += f" Boost wager: {g.active_wager}."
             return text
-        if g.pending_buzz is not None:
-            return (
-                f"{g.pending_buzz.name} buzzed before the reading was confirmed "
-                "— press “Question read” to continue."
-            )
         if q.boost and not g._boost_cancelled:
             if g.boost_team_id is None:
-                return "BOOST — assign the clue to a team so its captain can wager."
+                return "BOOST - assign the clue to a team so its captain can wager."
             name = g.team_name(g.boost_team_id)
             if g.active_wager is None:
-                return f"BOOST assigned to {name} — waiting for the captain's wager…"
-            return (
-                f"BOOST wager {g.active_wager} by {name} — "
-                "only that team can buzz."
-            )
-        if not g.read_confirmed:
-            if g.pending_buzz is None:
-                return (
-                    "Reading not confirmed — the clue is visible; an early buzz "
-                    "hides it until you press “Question read”."
-                )
-        return "Buzzers open — waiting for a buzz."
+                return f"BOOST assigned to {name} - waiting for the captain's wager."
+            return f"BOOST wager {g.active_wager} by {name} - they have the floor."
+        if self.controller.buzz_open:
+            return "Buzzers open — waiting for a buzz."
+        return "Buzzers closed — press Open buzzers when ready."
 
     def _populate_boost_combo(self):
         current = self._boost_combo.currentData()
@@ -770,10 +766,11 @@ class ModeratorPanel(QWidget):
         )
         q = g.current_question
         is_spotify = q is not None and getattr(q, "type", None) == "spotify"
-        has_media = q is not None and g.media.has_media and not is_spotify
-        self._pause_btn.setEnabled(has_media)
-        self._stop_btn.setEnabled(has_media)
-        self._replay_btn.setEnabled(has_media)
+        media_controls = q is not None and g.media.has_media
+        has_transport = media_controls and not is_spotify
+        self._pause_btn.setEnabled(media_controls)
+        self._stop_btn.setEnabled(has_transport)
+        self._replay_btn.setEnabled(has_transport)
         self._spotify_btn.setEnabled(is_spotify)
         self._pause_btn.setText(
             "Resume media" if g.media.paused else "Pause media"

@@ -19,7 +19,7 @@ from jparty.final_display import FinalDisplay
 from jparty.game import Game, Phase
 from jparty.main_display import DisplayWindow, HostWindow
 from jparty.media import QuestionMediaWidget, spotify_uri
-from jparty.question_widget import HIDDEN_TEXT, QuestionWidget
+from jparty.question_widget import QuestionWidget
 from jparty.scoreboard import ScoreBoard
 from jparty.session import (
     FinalJeopardy,
@@ -80,31 +80,25 @@ def env(qapp, monkeypatch):
 
 
 class TestQuestionWidget:
-    def test_question_visible_until_early_buzz_hides_it(self, env):
+    def test_question_visible_and_buzz_pauses_media(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
         do_play(game)
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
-        # visible while the host reads the question aloud
         assert widget.question_label.text() == q.question
         assert q.boost is False
         assert widget.category_label.text() != ""
         assert widget.value_label.text() == f"${q.value}"
 
-        # an early buzz hides the question until the host confirms the read
         game.handle_event("buzz", {"device": make_device()})
-        assert game.pending_buzz is not None
-        assert widget.question_label.text() == HIDDEN_TEXT
-        assert q.question not in widget.question_label.text()
-        assert media.paused is True
-
-        game.confirm_read()
-        assert widget.question_label.text() == q.question
         assert game.buzz_team_id == TEAM_A
+        assert widget.question_label.text() == q.question
+        assert "buzzed" in widget.status_label.text()
+        assert media.paused is True
         widget.deleteLater()
 
-    def test_boost_early_buzz_hides_and_cancel_shows_question(self, env):
+    def test_boost_wager_assigns_floor_without_second_buzz(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
         board_idx = next(
@@ -118,17 +112,16 @@ class TestQuestionWidget:
         game.assign_boost(TEAM_B)
         bob = make_device("Bob", TEAM_B, captain=True)
         game.handle_event("wager", {"device": bob, "amount": 100})
-        game.handle_event("buzz", {"device": bob})  # held before read confirm
-        assert game.pending_buzz is not None
-        assert widget.question_label.text() == HIDDEN_TEXT
+        # the boost team has the floor immediately after wagering
+        assert game.buzz_team_id == TEAM_B
         assert media.paused is True
-        game.cancel_boost()
-        assert game.pending_buzz is None
         assert widget.question_label.text() == q.question
-        assert media.paused is False
+        assert game.team_name(TEAM_B) in widget.status_label.text()
+        game.resolve_answer(True)
+        assert game.scores[TEAM_B] == 100
         widget.deleteLater()
 
-    def test_kick_clears_early_buzz_and_shows_question_again(self, env):
+    def test_kick_releases_active_buzz_and_resumes_media(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
         do_play(game)
@@ -136,10 +129,11 @@ class TestQuestionWidget:
         game.select_clue(q)
         alice = make_device("Alice", TEAM_A)
         game.handle_event("buzz", {"device": alice})
-        assert widget.question_label.text() == HIDDEN_TEXT
+        assert game.buzz_team_id == TEAM_A
+        assert widget.question_label.text() == q.question
         assert media.paused is True
         game.handle_device_kicked(alice.id)
-        assert game.read_confirmed is False
+        assert game.buzz_team_id is None
         assert widget.question_label.text() == q.question
         assert media.paused is False
         widget.deleteLater()
@@ -150,7 +144,6 @@ class TestQuestionWidget:
         do_play(game)
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
-        game.confirm_read()
         game.handle_event("buzz", {"device": make_device()})
         assert game.buzz_team_id == TEAM_A
         assert "buzzed" in widget.status_label.text()
@@ -158,8 +151,12 @@ class TestQuestionWidget:
 
         game.resolve_answer(False)
         assert "Wrong" in widget.status_label.text()
-        assert q.answer in widget.answer_label.text()
+        assert widget.answer_label.text() == ""  # no reveal on a wrong answer
         assert widget.status_label.property("result") == "wrong"
+        assert game.awaiting_rebuzz is True
+        # host can reveal the answer explicitly
+        game.reveal_answer()
+        assert q.answer in widget.answer_label.text()
         widget.deleteLater()
 
     def test_boost_badge(self, env):
@@ -217,7 +214,6 @@ class TestScoreBoard:
 
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
-        game.confirm_read()
         game.handle_event("buzz", {"device": make_device(team_id=TEAM_A)})
         assert board._cards[TEAM_A].property("highlight") is True
         assert board._cards[TEAM_B].property("highlight") is False
@@ -377,8 +373,6 @@ class TestWindows:
         assert win.current_page == "question"
         assert win.question_widget.question_label.text() == q.question
         game.handle_event("buzz", {"device": make_device()})
-        assert win.question_widget.question_label.text() == HIDDEN_TEXT
-        game.confirm_read()
         assert win.question_widget.question_label.text() == q.question
         assert game.buzz_team_id == TEAM_A
 
@@ -548,6 +542,70 @@ class TestSpotifyUri:
         )
         assert spotify_uri("spotify:track:XYZ") == "spotify:track:XYZ"
         assert spotify_uri("https://example.com/track/A") == "https://example.com/track/A"
+
+
+class TestSpotifyPlayback:
+    def _spotify_question(self, tmp_path):
+        session = Session(
+            path=tmp_path,
+            name="s",
+            schema_version=1,
+            teams=[],
+            boards=[],
+            final_jeopardy=FinalJeopardy("", "", ""),
+        )
+        q = Question(
+            id="sp",
+            type="spotify",
+            question="q",
+            answer="a",
+            url="https://open.spotify.com/track/ABC?t=15",
+        )
+        return session, q
+
+    def test_pause_and_resume_use_os_media_key_only_when_started(
+        self, qapp, tmp_path, monkeypatch
+    ):
+        from jparty import media as media_mod
+
+        toggles = []
+        monkeypatch.setattr(
+            media_mod, "send_media_play_pause",
+            lambda: toggles.append(True) or True,
+        )
+        opened = []
+        monkeypatch.setattr(
+            media_mod.QDesktopServices, "openUrl",
+            staticmethod(lambda url: opened.append(url.toString()) or True),
+        )
+        session, q = self._spotify_question(tmp_path)
+        media = QuestionMediaWidget()
+        media.load(q, session)
+        assert media.has_media
+
+        # before the host opens the link we don't blindly toggle the OS player
+        media.pause()
+        assert toggles == []
+        assert media.paused is False
+
+        media.open_spotify()
+        assert opened and opened[0].startswith("spotify:track:ABC")
+        assert media._spotify_started is True
+
+        media.pause()
+        assert media.paused is True
+        assert len(toggles) == 1
+        media.resume()
+        assert media.paused is False
+        assert len(toggles) == 2
+
+        # opening the link again while paused also resumes playback
+        media.pause()
+        assert len(toggles) == 3
+        media.open_spotify()
+        assert media.paused is False
+        assert len(toggles) == 4
+        media.deleteLater()
 
 
 class TestMediaStateMachine:

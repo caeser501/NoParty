@@ -27,8 +27,8 @@
             {
               "id": "b1c1q1",
               "type": "text",
-              "question": "Read this clue aloud. It is visible while you read; if a phone buzzes before you press 'Question read', the clue disappears until you press it.",
-              "answer": "The read-confirm rule",
+              "question": "This is a plain text clue. It stays visible on the display; the first buzz pauses any media/effects immediately.",
+              "answer": "A plain text clue",
               "boost": false
             },
             {
@@ -179,7 +179,7 @@
             {
               "id": "b1c4q2",
               "type": "video",
-              "question": "Start this video, then buzz: the video must pause at that frame until judged or resumed.",
+              "question": "Watch the clip, then buzz: media pauses immediately at that frame until judged or resumed.",
               "answer": "TEST VIDEO CLIP",
               "boost": false,
               "video": "media/video_clip.mp4"
@@ -218,7 +218,7 @@
             {
               "id": "b1c5q1",
               "type": "spotify",
-              "question": "Spotify test: press 'Open in Spotify' on the moderator panel. It opens the link on the host laptop (timestamp t=15).",
+              "question": "Spotify test: press 'Open in Spotify app' on the moderator panel (opens the link on the host laptop at t=15). Buzz on this question pauses/resumes the OS media player (Spotify).",
               "answer": "Manual Spotify playback",
               "boost": false,
               "url": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?t=15"
@@ -226,7 +226,7 @@
             {
               "id": "b1c5q2",
               "type": "spotify",
-              "question": "Second Spotify link (timestamp 30s). Open it manually and control playback yourself.",
+              "question": "Second Spotify link (timestamp 30s). Press 'Open in Spotify app' and control playback manually; buzzing pauses and judging resumes Spotify.",
               "answer": "Manual Spotify playback",
               "boost": false,
               "url": "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?t=30"
@@ -249,8 +249,8 @@
             {
               "id": "b1c5q5",
               "type": "text",
-              "question": "Close this clue without judging: no score should change.",
-              "answer": "No score change",
+              "question": "Wrong answer test: buzz, answer wrong — the answer stays hidden and the other teams can buzz again. Use 'Show answer' or Close clue to end it.",
+              "answer": "No score change on close",
               "boost": false
             }
           ]

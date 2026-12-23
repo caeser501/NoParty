@@ -128,7 +128,6 @@ def play(env):
 class TestInitialState:
     def test_controls_disabled_in_lobby(self, env):
         game, controller, media, panel = env
-        assert not panel._read_btn.isEnabled()
         assert not panel._correct_btn.isEnabled()
         assert not panel._wrong_btn.isEnabled()
         assert not panel._close_btn.isEnabled()
@@ -174,24 +173,21 @@ class TestBuzzerToggle:
 
 
 class TestClueControls:
-    def test_question_read_button_confirms(self, env):
+    def test_clue_controls_have_no_question_read_button(self, env):
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         assert game.select_clue(q)
         panel._refresh()
-        assert panel._read_btn.isEnabled()
+        assert not hasattr(panel, "_read_btn")
         assert q.question in panel._clue_text.text()
         assert q.answer in panel._answer_label.text()
-        panel._on_read_clicked()
-        assert game.read_confirmed is True
-        assert panel._read_btn.text() == "Question read ✓"
-        assert not panel._read_btn.isEnabled()
+        assert not panel._correct_btn.isEnabled()
+        assert not panel._wrong_btn.isEnabled()
 
     def test_judging_buttons_enabled_only_after_buzz(self, env):
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         game.select_clue(q)
-        game.confirm_read()
         panel._refresh()
         assert not panel._correct_btn.isEnabled()
         game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
@@ -202,6 +198,23 @@ class TestClueControls:
         assert game.scores["quokkas"] == q.value
         assert not panel._correct_btn.isEnabled()
         assert game.current_question is q
+
+    def test_wrong_answer_reopens_buzzers_and_hides_answer(self, env):
+        game, controller, media, panel = play(env)
+        q = non_boost_text_clue(game.session)
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
+        panel._refresh()
+        panel._judge_clue(False)
+        assert game.current_question is q
+        assert game.awaiting_rebuzz is True
+        assert game.answer_revealed is False
+        assert controller.buzz_open is True
+        assert panel._reveal_btn.isEnabled()
+        assert not panel._correct_btn.isEnabled()
+        panel._on_reveal_answer()
+        assert game.answer_revealed is True
+        assert not panel._reveal_btn.isEnabled()
 
     def test_close_clue_returns_to_board(self, env):
         game, controller, media, panel = play(env)
@@ -255,6 +268,18 @@ class TestBoostControls:
         assert not panel._boost_assign_btn.isEnabled()
         assert panel._boost_cancel_btn.isEnabled()
 
+        # canceling before the wager reopens the clue for everyone
+        panel._on_cancel_boost()
+        assert game.boost_team_id is None
+        assert controller.buzz_open is True
+
+    def test_wager_gives_boost_team_floor_and_disables_cancel(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(boost_clue(game.session))
+        panel._refresh()
+        target_id = game.session.teams[1].id
+        panel._boost_combo.setCurrentIndex(1)
+        panel._on_assign_boost()
         game.handle_event(
             "wager",
             {
@@ -264,11 +289,10 @@ class TestBoostControls:
         )
         panel._refresh()
         assert game.active_wager == 300
-        assert panel._boost_cancel_btn.isEnabled()
-
-        panel._on_cancel_boost()
-        assert game.boost_team_id is None
-        assert controller.buzz_open is True
+        assert game.buzz_team_id == target_id
+        # the boost team already has the floor: no second buzz, no cancel
+        assert not panel._boost_cancel_btn.isEnabled()
+        assert panel._correct_btn.isEnabled()
 
 
 # --------------------------------------------------------------------------
