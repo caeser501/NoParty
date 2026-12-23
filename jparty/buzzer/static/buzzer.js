@@ -26,7 +26,7 @@
         wagerChips: $("wager-chips"), wagerForm: $("wager-form"),
         fjForm: $("fj-form"), fjWagerInput: $("fj-wager-input"), fjAnswerInput: $("fj-answer-input"),
         fjMaxLabel: $("fj-max-label"), fjError: $("fj-error"),
-        kickedReason: $("kicked-reason"),
+        kickedReason: $("kicked-reason"), rejoinButton: $("rejoin-button"),
         toast: $("toast")
     };
 
@@ -51,6 +51,10 @@
     var reconnectAttempts = 0;
     var reconnectTimer = null;
     var toastTimer = null;
+    var errorBannerTimer = null;
+    var joinCheckTimer = null;
+    var heartbeatTimer = null;
+    var wakeLock = null;
     var lastBuzzAt = 0;
     var BUZZ_DEBOUNCE_MS = 300;
 
@@ -99,6 +103,8 @@
     function showErrorBanner(message) {
         els.errorBanner.textContent = message;
         els.errorBanner.classList.remove("hidden");
+        clearTimeout(errorBannerTimer);
+        errorBannerTimer = setTimeout(hideErrorBanner, 4000);
     }
 
     function hideErrorBanner() {
@@ -172,6 +178,45 @@
         return false;
     }
 
+    function sleepGuardClearToken() {
+        document.cookie = "noparty_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax";
+    }
+
+    function requestWakeLock() {
+        // Ask the browser to keep the screen awake (works on HTTPS / localhost).
+        try {
+            if (!navigator.wakeLock || document.visibilityState !== "visible") return;
+            if (wakeLock) return;
+            navigator.wakeLock.request("screen").then(function (lock) {
+                wakeLock = lock;
+                lock.addEventListener("release", function () { wakeLock = null; });
+            }).catch(function () {});
+        } catch (e) {
+            // Wake Lock not available (e.g. plain HTTP LAN page).
+        }
+    }
+
+    function reconnectNow(reassert) {
+        if (state.kicked) return;
+        var ws = state.ws;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            if (reassert && state.joined && state.lastJoin) send(state.lastJoin);
+            return;
+        }
+        if (ws && ws.readyState === WebSocket.CONNECTING) return;
+        if (reconnectTimer !== null) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        reconnectAttempts = 0;
+        connect();
+    }
+
+    function resumeConnection() {
+        requestWakeLock();
+        reconnectNow(true);
+    }
+
     function scheduleReconnect() {
         if (state.kicked || reconnectTimer !== null) return;
         var delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000); // 1s,2s,4s,…,30s
@@ -203,6 +248,8 @@
             // re-binds by token instead of creating a duplicate).
             if (state.joined && state.lastJoin) {
                 send(state.lastJoin);
+            } else {
+                scheduleJoinCheck(0);
             }
         };
 
@@ -217,8 +264,11 @@
         };
 
         ws.onclose = function () {
+            // Ignore close events from a socket superseded by a newer connect.
+            if (state.ws !== ws) return;
             state.connected = false;
             state.buzzOpen = false;
+            state.ws = null;
             if (state.kicked) {
                 setConnectionUI("dead");
                 return;
@@ -240,6 +290,9 @@
             case "teams":
                 // Ignore responses for a room the user already edited away.
                 if (!state.pendingRoom) break;
+                if (msg.room_code && msg.room_code.toUpperCase() !== state.pendingRoom) {
+                    break;
+                }
                 state.teamsRoom = state.pendingRoom;
                 state.pendingRoom = null;
                 state.teamsLoaded = true;
@@ -251,11 +304,16 @@
                 break;
 
             case "joined":
+                state.kicked = false;
                 state.joined = true;
                 state.teamId = msg.team ? msg.team.id : null;
                 state.teamName = msg.team ? msg.team.name : "";
                 state.captain = !!msg.captain;
                 state.buzzOpen = !!msg.buzz_open;
+                // Drop any stale prompt state from before a reconnect; the
+                // server replays an actually-open prompt right after joined.
+                state.wagerPrompt = null;
+                state.fjPrompt = null;
                 if (msg.token) {
                     setDeviceToken(msg.token);
                 }
@@ -263,13 +321,14 @@
                     if (msg.token) state.lastJoin.token = msg.token;
                     if (state.teamId) state.lastJoin.team_id = state.teamId;
                 }
-                refreshCurrentPage();
+                requestWakeLock();
                 if (msg.game_started) {
                     els.sessionLabel.textContent = "— " + msg.game_started;
                     showPage("buzz");
                 } else {
                     showPage("waiting");
                 }
+                refreshCurrentPage();
                 break;
 
             case "game_started":
@@ -353,8 +412,10 @@
                 state.connected = false;
                 state.joined = false;
                 state.lastJoin = null;
-                // Forget the kicked token so the browser can join fresh.
-                document.cookie = "noparty_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax";
+                state.buzzOpen = false;
+                state.wagerPrompt = null;
+                state.fjPrompt = null;
+                sleepGuardClearToken();
                 if (reconnectTimer !== null) {
                     clearTimeout(reconnectTimer);
                     reconnectTimer = null;
@@ -377,22 +438,44 @@
         if (page === "wager" || page === "fj") showPage("buzz");
     }
 
+    function resetTeamSelect() {
+        els.teamSelect.innerHTML = '<option value="" disabled selected>Pick a team</option>';
+        els.teamSelect.disabled = true;
+        state.teamsLoaded = false;
+        state.teamsRoom = null;
+        state.pendingRoom = null;
+    }
+
     function handleServerError(msg) {
         var code = msg.code || "";
         var message = msg.message || "Something went wrong.";
         if (code === "bad_room" || code === "bad_team" || code === "bad_name") {
             if (code === "bad_room" || code === "bad_team") {
                 // Drop the cached team list so the next Join re-fetches it.
-                state.teamsLoaded = false;
-                state.teamsRoom = null;
-                state.pendingRoom = null;
-                els.teamSelect.innerHTML = '<option value="" disabled selected>Pick a team</option>';
-                els.teamSelect.disabled = true;
+                resetTeamSelect();
+                if (state.joined) {
+                    // Team removed / room changed while we were in the game:
+                    // fall back to the join page instead of stranding the phone.
+                    state.joined = false;
+                    state.lastJoin = null;
+                    state.teamId = null;
+                    state.teamName = "";
+                    state.captain = false;
+                    state.buzzOpen = false;
+                    state.wagerPrompt = null;
+                    state.fjPrompt = null;
+                    els.sessionLabel.textContent = "";
+                    showPage("join");
+                }
             }
             showJoinError(message);
+            if (code === "bad_team") {
+                // The room is still valid — refresh teams (e.g. host added one).
+                var room = currentRoom();
+                if (room) requestTeams(room);
+            }
         } else {
             showErrorBanner(message);
-            setTimeout(hideErrorBanner, 4000);
             if (code === "no_prompt" || code === "not_captain" || code === "duplicate") {
                 leavePromptPage();
             }
@@ -449,30 +532,26 @@
         if (!kept) els.teamSelect.value = "";
     }
 
-    function handleJoinSubmit(event) {
-        event.preventDefault();
-        hideJoinError();
-        hideErrorBanner();
+    function currentRoom() {
+        return (els.roomCode.value || "").trim().toUpperCase();
+    }
 
-        var room = (els.roomCode.value || "").trim().toUpperCase();
-        var name = (els.playerName.value || "").trim();
+    function currentName() {
+        return (els.playerName.value || "").trim();
+    }
 
-        if (!room) { showJoinError("Please enter the room code."); return; }
-        if (!name) { showJoinError("Please enter your name."); return; }
-
-        if (!state.teamsLoaded || state.teamsRoom !== room) {
-            // First step: validate the room by fetching its team list.
-            state.pendingRoom = room;
-            if (!send({ type: "get_teams", room_code: room })) {
-                state.pendingRoom = null;
-                showJoinError("Not connected to the server yet — try again.");
-            }
-            return;
+    function requestTeams(room) {
+        if (!room) return false;
+        if (state.pendingRoom === room) return true;
+        state.pendingRoom = room;
+        if (!send({ type: "get_teams", room_code: room })) {
+            state.pendingRoom = null;
+            return false;
         }
+        return true;
+    }
 
-        var teamId = els.teamSelect.value;
-        if (!teamId) { showJoinError("Please pick a team."); return; }
-
+    function sendJoin(room, name, teamId) {
         var ok = send({
             type: "join",
             room_code: room,
@@ -482,25 +561,65 @@
         });
         if (!ok) {
             showJoinError("Not connected to the server yet — try again.");
-        } else {
-            state.lastJoin = {
-                type: "join",
-                room_code: room,
-                name: name,
-                team_id: teamId,
-                token: getDeviceToken()
-            };
+            return false;
         }
+        state.lastJoin = {
+            type: "join",
+            room_code: room,
+            name: name,
+            team_id: teamId,
+            token: getDeviceToken()
+        };
+        requestWakeLock();
+        return true;
+    }
+
+    function scheduleJoinCheck(delay) {
+        clearTimeout(joinCheckTimer);
+        joinCheckTimer = setTimeout(function () {
+            if (state.joined || document.body.dataset.page !== "join") return;
+            var room = currentRoom();
+            var name = currentName();
+            if (!room) return;
+            if (!state.teamsLoaded || state.teamsRoom !== room) {
+                requestTeams(room);
+                return;
+            }
+            if (name && els.teamSelect.value) {
+                handleJoinSubmit(null);
+            }
+        }, delay);
+    }
+
+    function handleJoinSubmit(event) {
+        if (event) event.preventDefault();
+        hideJoinError();
+        hideErrorBanner();
+
+        var room = currentRoom();
+        var name = currentName();
+
+        if (!room) { showJoinError("Please enter the room code."); return; }
+        if (!name) { showJoinError("Please enter your name."); return; }
+
+        if (!state.teamsLoaded || state.teamsRoom !== room) {
+            // First step: validate the room by fetching its team list.
+            if (!requestTeams(room)) {
+                showJoinError("Not connected to the server yet — try again.");
+            }
+            return;
+        }
+
+        var teamId = els.teamSelect.value;
+        if (!teamId) { showJoinError("Please pick a team."); return; }
+        sendJoin(room, name, teamId);
     }
 
     // Room code changed → team list must be fetched again.
     function handleRoomCodeInput() {
-        state.teamsLoaded = false;
-        state.teamsRoom = null;
-        state.pendingRoom = null;
-        els.teamSelect.innerHTML = '<option value="" disabled selected>Pick a team</option>';
-        els.teamSelect.disabled = true;
+        resetTeamSelect();
         hideJoinError();
+        scheduleJoinCheck(600);
     }
 
     // ----------------------------------------------------------- buzz button
@@ -639,10 +758,35 @@
 
     function refreshTeamsIfOnJoin() {
         if (state.joined || document.body.dataset.page !== "join") return;
-        var room = (els.roomCode.value || "").trim().toUpperCase();
+        var room = currentRoom();
         if (!room) return;
-        state.pendingRoom = room;
-        send({ type: "get_teams", room_code: room });
+        if (state.teamsLoaded && state.teamsRoom === room) return;
+        requestTeams(room);
+    }
+
+    function rejoinAfterKick() {
+        state.kicked = false;
+        state.joined = false;
+        state.connected = false;
+        state.lastJoin = null;
+        state.buzzOpen = false;
+        state.wagerPrompt = null;
+        state.fjPrompt = null;
+        sleepGuardClearToken();
+        if (reconnectTimer !== null) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        try {
+            if (state.ws) state.ws.close();
+        } catch (e) {}
+        state.ws = null;
+        reconnectAttempts = 0;
+        resetTeamSelect();
+        hideJoinError();
+        showPage("join");
+        connect();
+        requestWakeLock();
     }
 
     // --------------------------------------------------------------- init
@@ -656,15 +800,35 @@
 
         els.joinForm.addEventListener("submit", handleJoinSubmit);
         els.roomCode.addEventListener("input", handleRoomCodeInput);
+        els.roomCode.addEventListener("blur", function () { scheduleJoinCheck(0); });
+        els.playerName.addEventListener("input", function () { scheduleJoinCheck(700); });
+        els.playerName.addEventListener("blur", function () { scheduleJoinCheck(0); });
+        els.teamSelect.addEventListener("change", function () { scheduleJoinCheck(0); });
+        els.rejoinButton.addEventListener("click", rejoinAfterKick);
         els.buzzButton.addEventListener("click", doBuzz);
         els.wagerForm.addEventListener("submit", handleWagerSubmit);
         els.wagerChips.addEventListener("click", handleWagerChip);
         els.fjForm.addEventListener("submit", handleFJSubmit);
         document.addEventListener("keydown", handleBuzzKeydown);
-        window.addEventListener("focus", refreshTeamsIfOnJoin);
+        document.addEventListener("pointerdown", requestWakeLock);
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible") resumeConnection();
+        });
+        window.addEventListener("pageshow", resumeConnection);
+        window.addEventListener("focus", function () {
+            requestWakeLock();
+            refreshTeamsIfOnJoin();
+        });
+        heartbeatTimer = setInterval(function () {
+            if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+                send({ type: "ping" });
+            }
+        }, 20000);
 
         showPage("join");
         connect();
+        requestWakeLock();
+        if (roomParam) scheduleJoinCheck(300);
     }
 
     if (document.readyState === "loading") {

@@ -92,15 +92,16 @@ class ModeratorPanel(QWidget):
         header = QHBoxLayout()
         self._title_label = _bold(QLabel(f"Moderator — {self.session.name}"))
         self._title_label.setStyleSheet("font-size: 16px;")
-        header.addWidget(self._title_label)
-        header.addStretch(1)
-        self._board_label = QLabel()
-        header.addWidget(self._board_label)
+        self._title_label.setWordWrap(True)
+        header.addWidget(self._title_label, 1)
         self._room_label = _bold(QLabel(f"Room: {self.controller.room_code}"))
         self._room_label.setStyleSheet("font-size: 15px;")
         header.addSpacing(12)
         header.addWidget(self._room_label)
         root.addLayout(header)
+        self._board_label = QLabel()
+        self._board_label.setWordWrap(True)
+        root.addWidget(self._board_label)
 
         self._note_label = QLabel("")
         self._note_label.setWordWrap(True)
@@ -109,18 +110,12 @@ class ModeratorPanel(QWidget):
         )
         root.addWidget(self._note_label)
 
-        # ---- two columns -------------------------------------------------
-        columns = QHBoxLayout()
-        columns.setSpacing(12)
-        root.addLayout(columns, 1)
-
-        left = QVBoxLayout()
-        left.setSpacing(8)
-        columns.addLayout(left, 3)
-
-        right = QVBoxLayout()
-        right.setSpacing(8)
-        columns.addLayout(right, 2)
+        # ---- single-column body (the host wraps this in a scroll area) ---
+        body = QVBoxLayout()
+        body.setSpacing(8)
+        root.addLayout(body, 1)
+        left = body
+        right = body
 
         # ================= LEFT: clue + final ============================
         clue_group = QGroupBox("Current clue")
@@ -158,17 +153,21 @@ class ModeratorPanel(QWidget):
         self._read_btn = QPushButton("Question read")
         self._read_btn.clicked.connect(self._on_read_clicked)
         clue_btn_row.addWidget(self._read_btn)
-        self._correct_btn = QPushButton("✓ Correct")
-        self._correct_btn.clicked.connect(lambda: self._judge_clue(True))
-        clue_btn_row.addWidget(self._correct_btn)
-        self._wrong_btn = QPushButton("✗ Wrong")
-        self._wrong_btn.clicked.connect(lambda: self._judge_clue(False))
-        clue_btn_row.addWidget(self._wrong_btn)
         self._close_btn = QPushButton("Close clue")
         self._close_btn.clicked.connect(self._on_close_clue)
         clue_btn_row.addWidget(self._close_btn)
         clue_btn_row.addStretch(1)
         clue_lay.addLayout(clue_btn_row)
+
+        judge_row = QHBoxLayout()
+        self._correct_btn = QPushButton("✓ Correct")
+        self._correct_btn.clicked.connect(lambda: self._judge_clue(True))
+        judge_row.addWidget(self._correct_btn)
+        self._wrong_btn = QPushButton("✗ Wrong")
+        self._wrong_btn.clicked.connect(lambda: self._judge_clue(False))
+        judge_row.addWidget(self._wrong_btn)
+        judge_row.addStretch(1)
+        clue_lay.addLayout(judge_row)
 
         boost_row = QHBoxLayout()
         self._boost_label = QLabel("Boost team:")
@@ -178,19 +177,22 @@ class ModeratorPanel(QWidget):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         boost_row.addWidget(self._boost_combo, 1)
+        clue_lay.addLayout(boost_row)
+        boost_btn_row = QHBoxLayout()
         self._boost_assign_btn = QPushButton("Assign boost")
         self._boost_assign_btn.clicked.connect(self._on_assign_boost)
-        boost_row.addWidget(self._boost_assign_btn)
+        boost_btn_row.addWidget(self._boost_assign_btn)
         self._boost_cancel_btn = QPushButton("Cancel boost")
         self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
-        boost_row.addWidget(self._boost_cancel_btn)
+        boost_btn_row.addWidget(self._boost_cancel_btn)
+        boost_btn_row.addStretch(1)
+        clue_lay.addLayout(boost_btn_row)
         self._boost_row_widgets = (
             self._boost_label,
             self._boost_combo,
             self._boost_assign_btn,
             self._boost_cancel_btn,
         )
-        clue_lay.addLayout(boost_row)
 
         left.addWidget(clue_group)
 
@@ -237,23 +239,22 @@ class ModeratorPanel(QWidget):
         self._reset_btn.clicked.connect(self._on_reset)
         game_row.addWidget(self._reset_btn)
         game_row.addStretch(1)
-        left.addLayout(game_row)
-        left.addStretch(1)
 
-        # ================= RIGHT: buzzers, media, teams ==================
+        # ================= buzzers, media, teams =========================
         controls_row = QHBoxLayout()
         self._buzzer_btn = QPushButton("Open buzzers")
         self._buzzer_btn.clicked.connect(self._on_toggle_buzzers)
         controls_row.addWidget(self._buzzer_btn)
+        self._pause_btn = QPushButton("Pause media")
+        self._pause_btn.clicked.connect(self._on_pause_resume)
+        controls_row.addWidget(self._pause_btn)
+        self._stop_btn = QPushButton("Stop")
+        self._stop_btn.clicked.connect(self.game.stop_media)
+        controls_row.addWidget(self._stop_btn)
+        controls_row.addStretch(1)
         right.addLayout(controls_row)
 
         media_row = QHBoxLayout()
-        self._pause_btn = QPushButton("Pause media")
-        self._pause_btn.clicked.connect(self._on_pause_resume)
-        media_row.addWidget(self._pause_btn)
-        self._stop_btn = QPushButton("Stop")
-        self._stop_btn.clicked.connect(self.game.stop_media)
-        media_row.addWidget(self._stop_btn)
         self._replay_btn = QPushButton("Replay media")
         self._replay_btn.setToolTip("Replay this video/audio/effect from the start")
         self._replay_btn.clicked.connect(self.game.restart_media)
@@ -264,6 +265,7 @@ class ModeratorPanel(QWidget):
         )
         self._spotify_btn.clicked.connect(self.game.open_spotify)
         media_row.addWidget(self._spotify_btn)
+        media_row.addStretch(1)
         right.addLayout(media_row)
 
         teams_header = QHBoxLayout()
@@ -277,15 +279,14 @@ class ModeratorPanel(QWidget):
         teams_header.addStretch(1)
         right.addLayout(teams_header)
 
-        self._teams_scroll = QScrollArea()
-        self._teams_scroll.setWidgetResizable(True)
-        self._teams_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # The host window's scroll area handles vertical scrolling, so the
+        # team cards live directly in the body (no clipped inner scroll view).
         self._teams_container = QWidget()
         self._teams_layout = QVBoxLayout(self._teams_container)
         self._teams_layout.setContentsMargins(0, 0, 0, 0)
         self._teams_layout.setSpacing(6)
-        self._teams_scroll.setWidget(self._teams_container)
-        right.addWidget(self._teams_scroll, 1)
+        self._teams_scroll = self._teams_container
+        right.addWidget(self._teams_container)
 
         add_row = QHBoxLayout()
         self._add_team_edit = QLineEdit()
@@ -296,6 +297,7 @@ class ModeratorPanel(QWidget):
         self._add_team_btn.clicked.connect(self._on_add_team)
         add_row.addWidget(self._add_team_btn)
         right.addLayout(add_row)
+        right.addLayout(game_row)
 
     def _connect_signals(self):
         g = self.game
@@ -857,28 +859,32 @@ class ModeratorPanel(QWidget):
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setSpacing(4)
 
-        row = QHBoxLayout()
+        top_row = QHBoxLayout()
         name_lbl = _bold(QLabel(team.name))
+        name_lbl.setWordWrap(True)
         name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        row.addWidget(name_lbl, 1)
+        top_row.addWidget(name_lbl, 1)
         score = self.game.scores.get(team.id, 0)
         score_lbl = _bold(QLabel(f"{score:,}"))
-        row.addWidget(score_lbl)
-        row.addSpacing(6)
+        score_lbl.setStyleSheet("font-size: 20px;")
+        top_row.addWidget(score_lbl)
+        lay.addLayout(top_row)
 
-        minus_btn = QPushButton("−")
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(4)
+        minus_btn = QPushButton("-")
         minus_btn.setToolTip("Deduct the adjustment amount")
         minus_btn.clicked.connect(
             lambda _=False, tid=team.id: self._adjust_score(tid, -1)
         )
-        row.addWidget(minus_btn)
+        btn_row.addWidget(minus_btn)
 
         plus_btn = QPushButton("+")
         plus_btn.setToolTip("Add the adjustment amount")
         plus_btn.clicked.connect(
             lambda _=False, tid=team.id: self._adjust_score(tid, 1)
         )
-        row.addWidget(plus_btn)
+        btn_row.addWidget(plus_btn)
         self._delta_buttons.extend([(minus_btn, -1), (plus_btn, 1)])
 
         minus_btn.setEnabled(can_adjust)
@@ -889,20 +895,22 @@ class ModeratorPanel(QWidget):
         rename_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_rename_team(tid)
         )
-        row.addWidget(rename_btn)
+        btn_row.addWidget(rename_btn)
         remove_btn = QPushButton("Remove")
         remove_btn.setEnabled(can_edit_roster)
         remove_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_remove_team(tid)
         )
-        row.addWidget(remove_btn)
-        lay.addLayout(row)
+        btn_row.addWidget(remove_btn)
+        btn_row.addStretch(1)
+        lay.addLayout(btn_row)
 
         if devices:
             for dev in devices:
                 lay.addLayout(self._make_device_row(dev, compact=False))
         else:
             empty = QLabel("No phones connected yet.")
+            empty.setWordWrap(True)
             empty.setStyleSheet("color: #8f86b8; font-style: italic;")
             lay.addWidget(empty)
         return card
@@ -916,11 +924,11 @@ class ModeratorPanel(QWidget):
             + ("  ★ captain" if device.captain else "")
         )
         status_lbl.setToolTip("online" if online else "offline")
+        status_lbl.setWordWrap(True)
         status_lbl.setStyleSheet(
             "color: #7be08a;" if online else "color: #8f86b8;"
         )
-        row.addWidget(status_lbl)
-        row.addStretch(1)
+        row.addWidget(status_lbl, 1)
 
         if compact:
             combo = QComboBox()

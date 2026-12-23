@@ -13,7 +13,8 @@ panel.
 ## Join flow (client -> server)
 
 1. `{"type": "get_teams", "room_code": "ABCD"}`
-   -> `{"type": "teams", "teams": [{"id": "alpha", "name": "Team Alpha"}, ...]}`
+   -> `{"type": "teams", "room_code": "ABCD",
+       "teams": [{"id": "alpha", "name": "Team Alpha"}, ...]}`
    or `{"type": "error", "code": "bad_room", "message": "..."}`
 
    The room code is shown by the host (welcome screen + QR). The join URL may
@@ -21,15 +22,22 @@ panel.
 
 2. `{"type": "join", "room_code": "ABCD", "name": "Alice", "team_id": "alpha"}`
    -> `{"type": "joined", "token": "...", "device": {"id": "...", "name": "Alice"},
-       "team": {"id": "alpha", "name": "Team Alpha"}, "captain": false}`
+       "team": {"id": "alpha", "name": "Team Alpha"}, "captain": false,
+       "buzz_open": false, "game_started": null | "Game Night 2026"}`
    or `{"type": "error", "code": "bad_room" | "bad_team" | "bad_name", "message": "..."}`
 
    If the request carries a known token, the existing device is re-bound:
    its name and team are updated to whatever the join message says (a device
    may switch teams by re-joining with a different `team_id`), and any
-   previous socket for that device is closed. A join carrying a **kicked**
-   token is rejected with `{"type": "kicked", "reason": ...}` and the kick
-   persists for the lifetime of the server process.
+   previous socket for that device is closed. `buzz_open` / `game_started`
+   let late joiners and reconnecting phones land on the right page; if an
+   open wager or FJ prompt belongs to the joining captain it is replayed right
+   after `joined`.
+
+   A **kicked** device is removed from the registry: its old token is no
+   longer known, so a join with it starts a fresh device (the browser clears
+   the cookie on `kicked` and offers a "Join again" button). Kicking is not a
+   permanent ban.
 
 ## Client -> server (after join)
 
@@ -40,6 +48,8 @@ panel.
   Jeopardy; **captain devices only**, only while FJ submission is open.
   `0 <= wager <= max_wager` announced in the prompt.
 - `{"type": "detach"}` — polite disconnect (device removal).
+- `{"type": "ping"}` — keepalive heartbeats from the browser; server replies
+  `{"type": "pong"}`.
 
 ## Server -> client (unsolicited)
 
@@ -70,7 +80,8 @@ panel.
 - `{"type": "captain_changed", "captain": true|false}` — host set/removed
   captain status for this device.
 - `{"type": "kicked", "reason": "..."}` — host removed this device; the client
-  must stop reconnecting and show the reason.
+  stops reconnecting, clears its stored token and shows the reason with a
+  "Join again" button.
 - `{"type": "error", "code": "...", "message": "..."}` — catch-all for invalid
   messages (e.g. `wager` from a non-captain: code `not_captain`).
 

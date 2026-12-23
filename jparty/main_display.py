@@ -168,7 +168,7 @@ class HostWindow(QMainWindow):
         self.game = game
         self.controller = controller if controller is not None else game.controller
         self.setWindowTitle("NoParty — Host")
-        self.setMinimumSize(1100, 700)
+        self.setMinimumSize(900, 600)
         self.resize(1500, 950)
         self._board_ref = None
 
@@ -190,6 +190,7 @@ class HostWindow(QMainWindow):
         board_lay.setSpacing(4)
         self.header_label = QLabel("")
         self.header_label.setObjectName("boardTitle")
+        self.header_label.setWordWrap(True)
         board_lay.addWidget(self.header_label)
         self.board_widget = BoardWidget(game, host=True)
         board_lay.addWidget(self.board_widget, 1)
@@ -202,7 +203,7 @@ class HostWindow(QMainWindow):
         self.moderator = ModeratorPanel(game, self.controller)
         scroll = QScrollArea(self.splitter)
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setWidget(self.moderator)
         self.panel_scroll = scroll
 
@@ -210,7 +211,7 @@ class HostWindow(QMainWindow):
         self.splitter.addWidget(scroll)
         self.splitter.setStretchFactor(0, 3)
         self.splitter.setStretchFactor(1, 2)
-        self.splitter.setSizes([920, 580])
+        self.splitter.setSizes([820, 560])
 
         game.phase_changed.connect(lambda *_: self.sync())
         game.session_changed.connect(lambda *_: self.sync())

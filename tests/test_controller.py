@@ -136,6 +136,7 @@ class TestHandshake:
                 )
                 resp = await recv(ws)
                 assert resp["type"] == "teams"
+                assert resp["room_code"] == harness.controller.room_code
                 assert [t["id"] for t in resp["teams"]] == [
                     "quokkas",
                     "snackpack",
@@ -551,7 +552,7 @@ class TestDeviceLifecycle:
 
         run(scenario())
 
-    def test_kicked_device_cannot_rejoin_with_token(self, harness):
+    def test_kicked_device_can_rejoin_fresh(self, harness):
         async def scenario():
             room = harness.controller.room_code
             ws = await connect(harness)
@@ -562,25 +563,16 @@ class TestDeviceLifecycle:
             assert kicked["type"] == "kicked"
             ws.close()
             await asyncio.sleep(0.05)
+            assert info["token"] not in harness.controller.devices
 
             ws2 = await connect(harness)
             try:
+                # Even a stale token starts a clean new device instead of
+                # locking the phone out of the lobby forever.
                 resp = await join(ws2, room, "quokkas", "Alice", token=info["token"])
-                assert resp["type"] == "kicked"
-                # a fresh join without the kicked token works
-                await ws2.write_message(
-                    json.dumps(
-                        {
-                            "type": "join",
-                            "room_code": room,
-                            "team_id": "quokkas",
-                            "name": "Alice",
-                        }
-                    )
-                )
-                resp = await recv(ws2)
                 assert resp["type"] == "joined"
                 assert resp["token"] != info["token"]
+                assert dev.kicked is True
             finally:
                 ws2.close()
 

@@ -33,6 +33,8 @@ audio_video_reveal or spotify).
 
 ## 2. Buzzer phones — LAN join
 
+- [ ] Lock the phone while the buzzer page is open (HTTPS/Pangolin) — Expected: the page requests a screen wake lock so the screen stays awake where supported; if the phone still locks or drops the socket, unlocking auto-reconnects the same device (and re-binds mid-game) without re-entering details.
+- [ ] Join flow — Expected: typing the room code / name auto-loads the team list after a short pause (or on leaving the field); picking a team auto-joins without an extra Join click.
 - [ ] On the player display lobby, read the room code, QR code, join URL and team list. — Expected: room code matches the host moderator panel header; QR encodes the shown join URL; session name and teams are listed.
 - [ ] Scan the QR (or type the URL) on a phone. — Expected: buzzer page loads inside a few seconds with the room code pre-filled (`/?room=ABCD`).
 - [ ] Submit a wrong room code. — Expected: an error is shown (`bad_room`); no team list is presented.
@@ -123,7 +125,8 @@ audio_video_reveal or spotify).
 - [ ] Rename a team, then cancel the rename dialog (and try an empty name). — Expected: cancel/empty changes nothing; confirming updates the panel, scoreboards and display lobby everywhere.
 - [ ] Make a phone captain, then make a second phone on the same team captain. — Expected: ★/captain state moves; exactly one captain per team; captain-only prompts (boost/FJ) now go to the new captain only.
 - [ ] Toggle captain off, and try "Make captain" on an offline device. — Expected: toggle clears captaincy; captain button is disabled while the device is offline.
-- [ ] Kick an online phone, then have it reload/rejoin without restarting the app. — Expected: phone shows the kicked reason and stops reconnecting; rejoin with the same token is rejected (`kicked`) for the life of the server process; other phones unaffected; device disappears from team cards.
+- [ ] Kick an online phone, then press "Join again" on its kicked screen (or reload). — Expected: phone shows the kicked reason; "Join again" clears its old token and opens the join form; it can rejoin with a fresh device (old kicked device stays disconnected and gone from team cards). Other phones unaffected.
+- [ ] Kick a phone then kill/reopen its tab without "Join again". — Expected: reload also starts fresh and can join (kicked devices are removed from the registry, not permanently banned).
 - [ ] Kick/detach a captain's phone. — Expected: captaincy does **not** auto-transfer; boost/FJ prompts for that team pause until a new captain is appointed.
 - [ ] Create a stray (join a phone, then switch the loaded session to one lacking its team, or remove its team). — Expected: an "Unassigned phones" card appears; "Move to…" reassigns it and the phone receives `team_changed`.
 - [ ] Remove a team (confirm, then cancel on a second attempt). — Expected: cancel keeps the team; confirm removes it from panel/scoreboards/lobby and disconnects its phones.

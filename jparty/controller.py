@@ -372,6 +372,10 @@ class BuzzerController(QObject):
             device.kicked = True
             device.captain = False
             ws, device.ws = device.ws, None
+            # Forget the kicked device so the phone can join again fresh
+            # (the browser also clears its token; old tokens start a new device).
+            if self.devices.get(device.token) is device:
+                del self.devices[device.token]
         if ws is not None:
             self._send_and_close(ws, {"type": "kicked", "reason": "Removed by host"})
 
@@ -494,6 +498,8 @@ class BuzzerController(QObject):
                     self._on_fj_answer(ws, msg)
                 elif mtype == "detach":
                     self._on_detach(ws)
+                elif mtype == "ping":
+                    self._send(ws, {"type": "pong"})
                 else:
                     self._send(ws, {"type": "error", "code": "unknown_type",
                                     "message": f"unknown message type {mtype!r}"})
@@ -518,8 +524,11 @@ class BuzzerController(QObject):
             self._send(ws, {"type": "error", "code": "bad_room",
                             "message": "Wrong room code. Check the host screen."})
             return
-        self._send(ws, {"type": "teams",
-                        "teams": [self.teams[k] for k in self.teams]})
+        self._send(ws, {
+            "type": "teams",
+            "room_code": msg.get("room_code", "").upper(),
+            "teams": [self.teams[k] for k in self.teams],
+        })
 
     def _on_join(self, ws, msg):
         if msg.get("room_code", "").upper() != self.room_code:
@@ -540,10 +549,11 @@ class BuzzerController(QObject):
         token = str(msg.get("token") or "")
         device = self.devices.get(token) if token and len(token) == 32 else None
         rebound = False
+        # A kicked device is removed from the registry (and a stale kicked
+        # reference is ignored), so the phone can always join again fresh.
+        if device is not None and device.kicked:
+            device = None
         if device is not None:
-            if device.kicked:
-                self._send(ws, {"type": "kicked", "reason": "Removed by host"})
-                return
             # rebind: update name/team, but keep captaincy when not changing team
             device.name = name
             if device.team_id != team_id:
