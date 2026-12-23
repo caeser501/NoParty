@@ -503,9 +503,8 @@ class Game(QObject):
         remaining = all_ids - self.locked_out_team_ids
         if not remaining:
             self.controller.close_buzzers()
-            if self.awaiting_rebuzz:
-                self.awaiting_rebuzz = False
-                self.answered = True
+            self.awaiting_rebuzz = False
+            self.answered = True
         elif remaining == all_ids:
             self.controller.open_buzzers()
         else:
