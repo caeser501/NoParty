@@ -197,6 +197,19 @@ class TestBoardAdvanceClicks:
         assert ui.host.board_widget._board.id == "board-2"
         assert ui.host.advance_bar.isHidden()
 
+    def test_skipped_last_board_banner_starts_final(self, ui):
+        ui.game.start_game([ui.game.session.boards[0]])
+        ui.qapp.processEvents()
+        ui.game.skip_board()
+        ui.qapp.processEvents()
+        assert ui.game.current_board is None
+        assert ui.host.advance_bar.isVisibleTo(ui.host)
+        assert ui.host.advance_btn.text() == "Start Final Jeopardy"
+        _click(ui.host.advance_btn, ui.qapp)
+        assert ui.game.phase is Phase.FINAL
+        assert ui.display.current_page == "final"
+        assert not ui.host.advance_bar.isVisibleTo(ui.host)
+
     def test_last_board_prompt_starts_final_jeopardy_from_same_button(self, ui):
         # run a one-board game so board 1 is the last board
         ui.game.start_game([ui.game.session.boards[0]])

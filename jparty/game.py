@@ -196,6 +196,7 @@ class Game(QObject):
         self.scores = {}
         self.board_order = []
         self.board_index = 0
+        self.board_pending_advance = False
         self.fj_submissions = {}
         self.fj_order = []
         self.fj_review_index = -1
@@ -203,6 +204,7 @@ class Game(QObject):
         self._review_started = False
         self.controller.set_teams(session.teams)
         self.session_changed.emit(session)
+        self.board_pending_changed.emit()
         self.teams_changed.emit()
         self.scores_changed.emit()
         return True
@@ -281,6 +283,11 @@ class Game(QObject):
     def select_clue(self, question) -> bool:
         """Show ``question`` on the displays and open the buzzers."""
         if self.phase is not Phase.PLAYING:
+            return False
+        if self.board_pending_advance:
+            self.moderator_note.emit(
+                "Board complete - advance before picking another clue."
+            )
             return False
         if getattr(question, "_played", False):
             self.moderator_note.emit("That clue has already been played.")
@@ -483,6 +490,8 @@ class Game(QObject):
         """Host action: advance to the next board, or start Final Jeopardy
         from the same control after the last board."""
         if self.phase is not Phase.PLAYING:
+            return
+        if self.current_question is not None:
             return
         if self.board_pending_advance:
             board = self.current_board
@@ -972,7 +981,11 @@ class Game(QObject):
         self._teardown_question()
         self._clear_join_screen()
         if self.board_pending_advance:
+            pending_board = self.current_board
             self.board_pending_advance = False
+            self.board_index += 1
+            if pending_board is not None:
+                self.board_finished.emit(pending_board)
             self.board_pending_changed.emit()
         if had_question:
             self.question_closed.emit()

@@ -286,7 +286,7 @@ class HostWindow(QMainWindow):
     def _refresh_advance(self):
         g = self.game
         info = None
-        if g.phase is Phase.PLAYING and g.board_order:
+        if g.phase is Phase.PLAYING and g.board_order and g.current_question is None:
             board = g.current_board
             if g.board_pending_advance:
                 name = board.name if board is not None else "Board"
@@ -302,7 +302,7 @@ class HostWindow(QMainWindow):
         label, text, icon = info
         self.advance_label.setText(label)
         self.advance_btn.setText(text)
-        self.advance_btn.setIcon(get_icon(icon))
+        self.advance_btn.setIcon(get_icon(icon, "#1a1427"))
         self.advance_bar.show()
 
     def _refresh_header(self):

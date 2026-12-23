@@ -702,6 +702,81 @@ class TestBoardProgression:
         assert game.phase is Phase.FINAL
         assert controller.calls_of("prompt_fj")
 
+    def test_board_pending_signal_guards_and_skip_while_pending(self, env):
+        game, controller, media = env
+        start(env)
+        changed = []
+        finished = []
+        notes = []
+        game.board_pending_changed.connect(lambda: changed.append(True))
+        game.board_finished.connect(lambda board: finished.append(board.id))
+        game.moderator_note.connect(notes.append)
+        board = game.session.boards[0]
+        clues = [q for c in board.categories for q in c.questions]
+        for q in clues[:-1]:
+            q._played = True
+        game.select_clue(clues[-1])
+        game.close_question()
+        assert game.board_pending_advance is True
+        assert changed and finished == []
+        # picking a next-board clue while the board is waiting is rejected
+        next_clue = game.session.boards[1].categories[0].questions[0]
+        assert game.select_clue(next_clue) is False
+        assert game.current_question is None
+        assert next_clue._played is False
+        assert any("advance" in n for n in notes)
+        # skipping while pending finishes the board exactly once
+        game.skip_board()
+        assert finished == ["board-1"]
+        assert game.board_index == 1
+        assert game.board_pending_advance is False
+        # continuing with nothing pending mid-game is a no-op
+        changed.clear()
+        game.continue_after_board()
+        assert game.board_index == 1
+        assert finished == ["board-1"]
+        assert changed == []
+
+    def test_continue_ignored_while_question_open_and_early_final_emits_finished(self, env):
+        game, controller, media = env
+        assert game.start_game([game.session.boards[0]])
+        finished = []
+        game.board_finished.connect(lambda board: finished.append(board.id))
+        board = game.session.boards[0]
+        clues = [q for c in board.categories for q in c.questions]
+        for q in clues[:-1]:
+            q._played = True
+        game.select_clue(clues[-1])
+        # while a clue is open, continue_after_board must not advance/start Final
+        game.board_pending_advance = True
+        game.continue_after_board()
+        assert game.phase is Phase.PLAYING
+        assert game.current_question is clues[-1]
+        assert game.board_pending_advance is True
+        game.board_pending_advance = False
+        game.close_question()
+        assert game.board_pending_advance is True
+        # early sidebar Start Final from a pending last board reports finished once
+        game.start_final()
+        assert game.phase is Phase.FINAL
+        assert game.board_pending_advance is False
+        assert finished == ["board-1"]
+        assert game.board_index == 1
+
+    def test_reset_and_load_session_clear_pending_advance(self, env):
+        game, controller, media = env
+        start(env)
+        game.board_pending_advance = True
+        game.reset()
+        assert game.board_pending_advance is False
+        assert game.board_order == []
+        changed = []
+        game.board_pending_changed.connect(lambda: changed.append(True))
+        game.board_pending_advance = True  # stale flag (e.g. internal state)
+        assert game.load_session(game.session)
+        assert game.board_pending_advance is False
+        assert changed == [True]
+
     def test_skip_board_advances(self, env):
         game, controller, media = env
         start(env)
