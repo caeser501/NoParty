@@ -467,6 +467,15 @@ class ModeratorPanel(QWidget):
                     self._refresh()
                     return
                 allowed = {g.boost_team_id}
+            else:
+                all_ids = {t.id for t in self.session.teams}
+                remaining = all_ids - g.locked_out_team_ids
+                if not remaining:
+                    g.moderator_note.emit("No teams are left to buzz on this clue.")
+                    self._refresh()
+                    return
+                if remaining != all_ids:
+                    allowed = remaining
             self.controller.open_buzzers(allowed)
         self._refresh()
 
@@ -498,6 +507,7 @@ class ModeratorPanel(QWidget):
             self.game.scores.setdefault(team_id, 0)
         self.game.teams_changed.emit()
         self.game.scores_changed.emit()
+        self.game.refresh_buzzers_after_roster_change()
         self._add_team_edit.clear()
         self._refresh()
 
@@ -671,7 +681,12 @@ class ModeratorPanel(QWidget):
             name = g.team_name(g.boost_team_id)
             if g.active_wager is None:
                 return f"BOOST assigned to {name} - waiting for the captain's wager."
-            return f"BOOST wager {g.active_wager} by {name} - they have the floor."
+            if g.buzz_team_id is not None:
+                return f"BOOST wager {g.active_wager} by {name} - they have the floor."
+            return (
+                f"BOOST wager {g.active_wager} by {name} — answering phone "
+                "removed; press Cancel boost or Close clue."
+            )
         if self.controller.buzz_open:
             return "Buzzers open — waiting for a buzz."
         return "Buzzers closed — press Open buzzers when ready."

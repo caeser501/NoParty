@@ -214,7 +214,25 @@ class TestClueControls:
         assert not panel._correct_btn.isEnabled()
         panel._on_reveal_answer()
         assert game.answer_revealed is True
+        assert game.answered is True
+        assert controller.buzz_open is False
         assert not panel._reveal_btn.isEnabled()
+
+    def test_manual_reopen_buzzers_excludes_locked_out_team(self, env):
+        game, controller, media, panel = play(env)
+        q = non_boost_text_clue(game.session)
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
+        panel._refresh()
+        panel._judge_clue(False)
+        assert game.awaiting_rebuzz is True
+        assert controller.buzz_open is True
+        # close then reopen manually: wrong team must stay locked out
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is False
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is True
+        assert controller.allowed_team_ids == {"snackpack", "narwhals"}
 
     def test_close_clue_returns_to_board(self, env):
         game, controller, media, panel = play(env)

@@ -266,6 +266,9 @@ class QuestionMediaWidget(QWidget):
 
     def clear(self) -> None:
         """Tear down the current question's media."""
+        if self._spotify_paused:
+            send_media_play_pause()
+            self._spotify_paused = False
         self._timer.stop()
         self._effect_running = False
         self._effect_elapsed = 0.0
@@ -362,10 +365,15 @@ class QuestionMediaWidget(QWidget):
 
     def stop(self) -> None:
         """Stop playback and reset effects to their initial frame."""
+        if self._spotify_paused:
+            # Don't leave the external Spotify player stuck paused when the
+            # clue is torn down / stopped.
+            send_media_play_pause()
+            self._spotify_paused = False
         self._paused = False
         self._want_playing = False
         self._resume_playback = False
-        self._spotify_paused = False
+        self._spotify_started = False
         self._timer.stop()
         self._effect_running = False
         self._effect_elapsed = 0.0
@@ -640,16 +648,18 @@ class QuestionMediaWidget(QWidget):
         if self._question is None or not self._question.url:
             return
         url = self._question.url
+        uri = spotify_uri(url)
+        opened = QDesktopServices.openUrl(QUrl(uri))
+        if not opened and uri != url:
+            opened = QDesktopServices.openUrl(QUrl(url))
+        if not opened:
+            return
         # Opening the link (again) resumes playback if we had paused Spotify.
         if self._spotify_paused:
             send_media_play_pause()
             self._spotify_paused = False
             self._paused = False
         self._spotify_started = True
-        uri = spotify_uri(url)
-        opened = QDesktopServices.openUrl(QUrl(uri))
-        if not opened and uri != url:
-            QDesktopServices.openUrl(QUrl(url))
 
     def _show_message(self, text: str):
         """Show a plain text placeholder in the media surface area."""

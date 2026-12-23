@@ -91,9 +91,11 @@ panel.
   team are equivalent (the first buzzer's device lights up, the team answers).
 - Buzzes are only accepted when the moderator has the buzzer open AND a
   question is live AND the team is allowed to buzz (normal board question:
-  any team; boost question: only the assigned team).
+  any team not locked out after a wrong answer; boost question: no buzz is
+  used — after the captain's wager the assigned team has the floor directly).
 - A buzz pauses all question media on the display (host-side rule 2.3);
-  the client does not need to do anything.
+  the client does not need to do anything. On a wrong answer the answer is
+  never sent in `answer_result`; buzzers reopen for the remaining teams.
 
 ## Captaincy
 

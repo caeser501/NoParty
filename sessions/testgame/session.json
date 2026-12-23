@@ -56,7 +56,7 @@
             {
               "id": "b1c1q5",
               "type": "image",
-              "question": "BOOST image clue: assign it, wait for the captain's wager, then only that team buzzes. How many stripes?",
+              "question": "BOOST image clue: assign it; after the captain's wager that team has the floor automatically. How many stripes?",
               "answer": "Seven",
               "boost": true,
               "image": "media/image_rainbow.png"
@@ -204,7 +204,7 @@
             {
               "id": "b1c4q5",
               "type": "audio_video_reveal",
-              "question": "BOOST audio→video reveal: assign, wager, buzz, judge. The answer video reveals after judging.",
+              "question": "BOOST audio-video reveal: assign, wager (that team gets the floor), judge. The answer video reveals after judging or Show answer.",
               "answer": "MYSTERY SHOW",
               "boost": true,
               "audio": "media/mystery_audio.wav",
@@ -358,7 +358,7 @@
             {
               "id": "b2c3q1",
               "type": "text",
-              "question": "BOOST (x1.5): assign to a team; its captain wagers 0-1000 and only that team can answer.",
+              "question": "BOOST (x1.5): assign to a team; its captain wagers 0-1000 and that team gets the floor automatically (no buzz).",
               "answer": "Boost",
               "boost": true
             },
@@ -583,7 +583,7 @@
             {
               "id": "b3c3q1",
               "type": "text",
-              "question": "BOOST (x2): assign it, wait for the captain's wager, and only that team may buzz.",
+              "question": "BOOST (x2): assign it, wait for the captain's wager, then that team has the floor automatically.",
               "answer": "Boost",
               "boost": true
             },

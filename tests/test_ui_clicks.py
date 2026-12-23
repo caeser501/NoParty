@@ -168,6 +168,8 @@ class TestJudgingClicks:
         assert ui.panel._reveal_btn.isEnabled()
         _click(ui.panel._reveal_btn, ui.qapp)
         assert ui.game.answer_revealed is True
+        assert ui.game.answered is True
+        assert ui.controller.buzz_open is False  # revealing ends the clue
         assert q.answer in ui.display.question_widget.answer_label.text()
         assert not ui.panel._reveal_btn.isEnabled()
 
@@ -277,6 +279,8 @@ class TestMediaAndBoostClicks:
         assert ui.display.question_widget.answer_label.text() == ""
         ui.game.handle_event("buzz", {"device": _device(team_b, "Bob")})
         ui.qapp.processEvents()
+        assert ui.game.buzz_team_id == team_b
+        assert ui.panel._correct_btn.isEnabled()
         _click(ui.panel._correct_btn, ui.qapp)
         assert q.answer in ui.display.question_widget.answer_label.text()
         _click(ui.panel._close_btn, ui.qapp)

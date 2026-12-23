@@ -410,7 +410,7 @@
                 } else {
                     // Never reveal the answer after a wrong attempt — other
                     // teams may still buzz.
-                    showToast("Not quite" + (msg.answer ? " — " + msg.answer : ""), "error");
+                    showToast("Not quite", "error");
                 }
                 break;
 

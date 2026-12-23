@@ -362,10 +362,17 @@ class Game(QObject):
             )
 
     def reveal_answer(self):
-        """Moderator action: show the answer on the player display."""
+        """Moderator action: reveal the answer and end the clue answering."""
         if self.current_question is None or self.answer_revealed:
             return
         self.answer_revealed = True
+        self.answered = True
+        self.awaiting_rebuzz = False
+        self.buzz_team_id = None
+        self.buzz_device_name = None
+        self.buzz_device_id = None
+        self.controller.close_buzzers()
+        self._resume_buzz_paused_media()
         try:
             self.media.reveal()
         except Exception:
@@ -463,7 +470,7 @@ class Game(QObject):
             and self.current_question is not None
             and not self.answered
             and self.buzz_team_id is None
-            and (was_buzz or was_boost or locked_was)
+            and (was_buzz or was_boost or locked_was or self.awaiting_rebuzz)
         ):
             if was_buzz:
                 self._resume_buzz_paused_media()
@@ -488,23 +495,32 @@ class Game(QObject):
         if q is None:
             return
         if q.boost and not self._boost_cancelled:
-            if self.boost_team_id is not None and self.active_wager is not None:
-                self.controller.open_buzzers(
-                    allowed_team_ids={self.boost_team_id}
-                )
-            else:
-                # Boost unassigned/unwagered: stay closed until assigned or
-                # cancelled.
-                self.controller.close_buzzers()
+            # A boost never uses phone buzzers: the assigned team gets the
+            # floor directly when its captain wagers.
+            self.controller.close_buzzers()
             return
         all_ids = {t.id for t in self.session.teams}
         remaining = all_ids - self.locked_out_team_ids
         if not remaining:
             self.controller.close_buzzers()
+            if self.awaiting_rebuzz:
+                self.awaiting_rebuzz = False
+                self.answered = True
         elif remaining == all_ids:
             self.controller.open_buzzers()
         else:
             self.controller.open_buzzers(allowed_team_ids=remaining)
+
+    def refresh_buzzers_after_roster_change(self):
+        """Recompute the allowed buzzers after a team was added/removed."""
+        if (
+            self.phase is Phase.PLAYING
+            and self.current_question is not None
+            and not self.answered
+            and self.buzz_team_id is None
+            and (self.awaiting_rebuzz or len(self.locked_out_team_ids) > 0)
+        ):
+            self._reopen_buzzers_for_current_question()
 
     def _pause_media_for_buzz(self):
         """Freeze media/effects at the first buzz (idempotent)."""
@@ -538,14 +554,25 @@ class Game(QObject):
         if self.current_question is None or self.answered:
             return
         if self.buzz_device_id == device_id and self.buzz_team_id is not None:
+            was_boost_floor = (
+                self.current_question is not None
+                and self.current_question.boost
+                and not self._boost_cancelled
+            )
             self.buzz_team_id = None
             self.buzz_device_name = None
             self.buzz_device_id = None
             self._resume_buzz_paused_media()
             self._reopen_buzzers_for_current_question()
-            self.moderator_note.emit(
-                "Buzzer released — another team can buzz now."
-            )
+            if was_boost_floor:
+                self.moderator_note.emit(
+                    "Boost answering phone was removed — press Cancel boost "
+                    "or Close clue."
+                )
+            else:
+                self.moderator_note.emit(
+                    "Buzzer released — another team can buzz now."
+                )
             self.buzz_released.emit()
 
     # ------------------------------------------------------------------

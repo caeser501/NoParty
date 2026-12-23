@@ -414,6 +414,56 @@ class TestAnswering:
         assert game.answer_revealed is False
         assert all(game.scores[t] == -q.value for t in (TEAM_A, TEAM_B, TEAM_C))
 
+    def test_reveal_answer_ends_rebuzz_and_blocks_further_buzzes(self, env):
+        game, controller, media = start(env)
+        q = self._buzzed(env)
+        game.resolve_answer(False)
+        assert game.awaiting_rebuzz is True
+        assert controller.buzz_open is True
+        game.reveal_answer()
+        assert game.answer_revealed is True
+        assert game.answered is True
+        assert game.awaiting_rebuzz is False
+        assert controller.buzz_open is False
+        game.handle_event("buzz", {"device": device("Bob", TEAM_B)})
+        assert game.buzz_team_id is None
+        assert game.scores[TEAM_B] == 0
+
+    def test_roster_changes_mid_rebuzz_reconcile_buzzers(self, env):
+        from jparty.session import Team
+
+        game, controller, media = start(env)
+        self._buzzed(env)
+        game.resolve_answer(False)
+        assert controller.allowed_team_ids == {TEAM_B, TEAM_C}
+        game.session.teams.append(Team(id="delta", name="Delta"))
+        game.refresh_buzzers_after_roster_change()
+        assert controller.allowed_team_ids == {TEAM_B, TEAM_C, "delta"}
+        # removing all remaining eligible teams ends the waiting state
+        for tid in (TEAM_B, TEAM_C, "delta"):
+            game.session.teams[:] = [t for t in game.session.teams if t.id != tid]
+            game.forget_team(tid)
+        assert controller.buzz_open is False
+        assert game.awaiting_rebuzz is False
+        assert game.answered is True
+
+    def test_kicking_boost_answering_phone_closes_buzzers_and_allows_cancel(self, env):
+        game, controller, media = start(env)
+        game.select_clue(boost_clue(game))
+        game.assign_boost(TEAM_B)
+        bob = device("Bob", TEAM_B, captain=True)
+        game.handle_event("wager", {"device": bob, "amount": 200})
+        assert game.buzz_team_id == TEAM_B
+        game.handle_device_kicked(bob.id)
+        assert game.buzz_team_id is None
+        assert game.boost_team_id == TEAM_B
+        assert game.active_wager == 200
+        assert controller.buzz_open is False
+        game.cancel_boost()
+        assert game.boost_team_id is None
+        assert game.active_wager is None
+        assert controller.buzz_open is True
+
     def test_boost_wrong_does_not_reopen_or_reveal_video(self, env):
         game, controller, media = env
         start(env)

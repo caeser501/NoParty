@@ -343,8 +343,8 @@ def make_boards():
             ),
             img("How many coloured stripes are in this image?", "Seven"),
             img(
-                "BOOST image clue: assign it, wait for the captain's wager, "
-                "then only that team buzzes. How many stripes?",
+                "BOOST image clue: assign it; after the captain's wager that "
+                "team has the floor automatically. How many stripes?",
                 "Seven",
                 boost=True,
             ),
@@ -423,8 +423,9 @@ def make_boards():
                 "MYSTERY SHOW",
             ),
             reveal(
-                "BOOST audio→video reveal: assign, wager, buzz, judge. The "
-                "answer video reveals after judging.",
+                "BOOST audio-video reveal: assign, wager (that team gets the "
+                "floor), judge. The answer video reveals after judging or Show "
+                "answer.",
                 "MYSTERY SHOW",
                 boost=True,
             ),
@@ -491,8 +492,8 @@ def make_boards():
         ]),
         ("Boost Bench", [
             text(
-                "BOOST (x1.5): assign to a team; its captain wagers 0-1000 and "
-                "only that team can answer.",
+                "BOOST (x1.5): assign to a team; its captain wagers 0-1000 "
+                "and that team gets the floor automatically (no buzz).",
                 "Boost",
                 boost=True,
             ),
@@ -562,8 +563,8 @@ def make_boards():
         ]),
         ("Boost Zone", [
             text(
-                "BOOST (x2): assign it, wait for the captain's wager, and only "
-                "that team may buzz.",
+                "BOOST (x2): assign it, wait for the captain's wager, then "
+                "that team has the floor automatically.",
                 "Boost",
                 boost=True,
             ),
