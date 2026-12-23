@@ -556,7 +556,8 @@ class TestMediaStateMachine:
         fake = FakeMediaPlayer()
         media._player = fake
         media.load(q, session)
-        assert ("play" not in fake.calls) and fake.state == fake.PlaybackState.StoppedState
+        assert "play" not in fake.calls
+        assert fake.state == fake.PlaybackState.StoppedState
         assert not media._image_label.isHidden()
         assert "unavailable" in media._image_label.text()
         # the video is still revealed (and the placeholder hidden) on resolve

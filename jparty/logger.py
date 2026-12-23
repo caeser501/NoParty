@@ -53,9 +53,9 @@ def show_exception_box(log_msg):
     """
     if (
         QApplication.instance() is not None
-        # Headless tests run with QT_QPA_PLATFORM=offscreen; never block them
-        # on a modal crash dialog.
-        and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
+        # Headless tests run with QT_QPA_PLATFORM=offscreen/minimal; never
+        # block them on a modal crash dialog.
+        and os.environ.get("QT_QPA_PLATFORM", "") not in ("offscreen", "minimal")
     ):
         button = QMessageBox.critical(
             None,
@@ -83,7 +83,7 @@ Platform: {platform.platform()}
 
             mailto("me@stuartthomas.us", "NoParty Error Report", message)
     else:
-        log.debug("No QApplication instance available.")
+        log.debug("No modal crash dialog available (no QApplication/headless).")
 
 
 class UncaughtHook(QObject):

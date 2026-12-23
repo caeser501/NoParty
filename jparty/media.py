@@ -117,7 +117,7 @@ class QuestionMediaWidget(QWidget):
         if qtype in ("image", "pixel_image", "zoom_image"):
             pixmap = self._load_image(question)
             if pixmap is None:
-                self._show_unavailable("image unavailable")
+                self._show_message("image unavailable")
                 return
             self._full_pixmap = pixmap
             self._image_label.show()
@@ -133,7 +133,7 @@ class QuestionMediaWidget(QWidget):
         elif qtype in ("video", "audio_video_reveal"):
             player = self._ensure_player()
             if player is None:
-                self._show_unavailable("video unavailable")
+                self._show_message("video unavailable")
                 return
             if qtype == "audio_video_reveal":
                 # play the question audio now; the video is revealed on
@@ -154,7 +154,7 @@ class QuestionMediaWidget(QWidget):
             else:
                 path = question.media_path(session, "video")
                 if path is None or not os.path.isfile(str(path)):
-                    self._show_unavailable("video file missing")
+                    self._show_message("video file missing")
                     return
                 self._video_widget.show()
                 player.setVideoOutput(self._video_widget)
@@ -164,13 +164,13 @@ class QuestionMediaWidget(QWidget):
         elif qtype == "audio":
             player = self._ensure_player()
             if player is None:
-                self._show_unavailable("audio unavailable")
+                self._show_message("audio unavailable")
                 return
             path = question.media_path(session, "audio")
             if path is None or not os.path.isfile(str(path)):
                 # audio is optional by design: warn, show a placeholder
                 logger.warning("audio file missing for question %s", question.id)
-                self._show_unavailable("♪ audio unavailable")
+                self._show_message("♪ audio unavailable")
                 return
             self._show_message("♪ playing audio…")
             self._want_playing = True
@@ -360,6 +360,14 @@ class QuestionMediaWidget(QWidget):
         ):
             self._want_playing = False
             self._resume_playback = False
+            if (
+                status == QMediaPlayer.MediaStatus.EndOfMedia
+                and self._image_label.isVisible()
+                and self._image_label.text().startswith("♪")
+            ):
+                # drop the "playing audio…" placeholder once playback ends
+                self._image_label.clear()
+                self._image_label.hide()
 
     @property
     def has_media(self) -> bool:
@@ -512,13 +520,7 @@ class QuestionMediaWidget(QWidget):
             return
         QDesktopServices.openUrl(QUrl(self._question.url))
 
-    def _show_unavailable(self, text: str):
-        self._set_message(text)
-
     def _show_message(self, text: str):
-        self._set_message(text)
-
-    def _set_message(self, text: str):
-        """Show a plain text message in the image surface area."""
+        """Show a plain text placeholder in the media surface area."""
         self._image_label.setText(text)
         self._image_label.show()
