@@ -170,6 +170,49 @@ class TestLobbyAndBoardClicks:
         )
 
 
+class TestBoardAdvanceClicks:
+    def _complete_board_with_last_clue(self, ui, board, *, click_close=True):
+        clues = [q for c in board.categories for q in c.questions]
+        for q in clues[:-1]:
+            q._played = True
+        last = clues[-1]
+        card = _card_for(ui.host, last)
+        _click(card, ui.qapp)
+        assert ui.game.current_question is last
+        if click_close:
+            _click(ui.panel._close_btn, ui.qapp)
+        return last
+
+    def test_board_complete_shows_next_board_prompt_and_click_advances(self, ui):
+        _start_game_by_click(ui)
+        board = ui.game.current_board
+        self._complete_board_with_last_clue(ui, board)
+        assert ui.game.board_pending_advance is True
+        assert ui.game.board_index == 0
+        assert ui.host.advance_bar.isVisibleTo(ui.host)
+        assert ui.host.advance_btn.text() == "Next board"
+        _click(ui.host.advance_btn, ui.qapp)
+        assert ui.game.board_index == 1
+        assert ui.game.current_board.id == "board-2"
+        assert ui.host.board_widget._board.id == "board-2"
+        assert ui.host.advance_bar.isHidden()
+
+    def test_last_board_prompt_starts_final_jeopardy_from_same_button(self, ui):
+        # run a one-board game so board 1 is the last board
+        ui.game.start_game([ui.game.session.boards[0]])
+        ui.qapp.processEvents()
+        board = ui.game.current_board
+        self._complete_board_with_last_clue(ui, board)
+        assert ui.game.board_pending_advance is True
+        assert ui.game.phase is Phase.PLAYING
+        assert ui.host.advance_bar.isVisibleTo(ui.host)
+        assert ui.host.advance_btn.text() == "Start Final Jeopardy"
+        _click(ui.host.advance_btn, ui.qapp)
+        assert ui.game.phase is Phase.FINAL
+        assert ui.display.current_page == "final"
+        assert not ui.host.advance_bar.isVisibleTo(ui.host)
+
+
 class TestJudgingClicks:
     def test_wrong_answer_keeps_answer_hidden_then_show_answer_click(self, ui):
         _start_game_by_click(ui)

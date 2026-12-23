@@ -9,11 +9,14 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
+    QPushButton,
     QScrollArea,
     QSplitter,
     QStackedWidget,
@@ -24,6 +27,7 @@ from PyQt6.QtWidgets import (
 from jparty.board_widget import BoardWidget
 from jparty.final_display import FinalDisplay
 from jparty.game import Phase
+from jparty.icons import get_icon
 from jparty.moderator import ModeratorPanel
 from jparty.question_widget import QuestionWidget
 from jparty.scoreboard import ScoreBoard
@@ -206,6 +210,24 @@ class HostWindow(QMainWindow):
         self.header_label.setObjectName("boardTitle")
         self.header_label.setWordWrap(True)
         board_lay.addWidget(self.header_label)
+
+        # Board-complete / Final-Jeopardy advance banner (host-driven).
+        self.advance_bar = QFrame()
+        self.advance_bar.setObjectName("advanceBar")
+        adv_lay = QHBoxLayout(self.advance_bar)
+        adv_lay.setContentsMargins(12, 8, 12, 8)
+        self.advance_label = QLabel("")
+        self.advance_label.setObjectName("advanceLabel")
+        adv_lay.addWidget(self.advance_label, 1)
+        self.advance_btn = QPushButton("Next board")
+        self.advance_btn.setObjectName("primaryButton")
+        self.advance_btn.setIcon(get_icon("next"))
+        self.advance_btn.setIconSize(QSize(16, 16))
+        self.advance_btn.clicked.connect(self.game.continue_after_board)
+        adv_lay.addWidget(self.advance_btn)
+        self.advance_bar.hide()
+        board_lay.addWidget(self.advance_bar)
+
         self.board_widget = BoardWidget(game, host=True)
         board_lay.addWidget(self.board_widget, 1)
         self.scoreboard = ScoreBoard(game)
@@ -233,6 +255,7 @@ class HostWindow(QMainWindow):
         game.question_selected.connect(lambda *_: self._sync_board())
         game.question_closed.connect(self._on_question_closed)
         game.board_finished.connect(lambda *_: self.sync())
+        game.board_pending_changed.connect(self._on_board_pending)
         game.scores_changed.connect(lambda *_: self._refresh_header())
         game.fj_review_team.connect(lambda *_: self._refresh_header())
         game.game_finished.connect(lambda *_: self._refresh_header())
@@ -254,6 +277,33 @@ class HostWindow(QMainWindow):
             self.stack.setCurrentWidget(self.board_page)
             self._sync_board()
         self._refresh_header()
+        self._refresh_advance()
+
+    def _on_board_pending(self):
+        self._refresh_header()
+        self._refresh_advance()
+
+    def _refresh_advance(self):
+        g = self.game
+        info = None
+        if g.phase is Phase.PLAYING and g.board_order:
+            board = g.current_board
+            if g.board_pending_advance:
+                name = board.name if board is not None else "Board"
+                if g.board_index + 1 >= len(g.board_order):
+                    info = (f"{name} complete — last board!", "Start Final Jeopardy", "play")
+                else:
+                    info = (f"{name} complete", "Next board", "next")
+            elif board is None and g.board_index >= len(g.board_order):
+                info = ("All boards played", "Start Final Jeopardy", "play")
+        if info is None:
+            self.advance_bar.hide()
+            return
+        label, text, icon = info
+        self.advance_label.setText(label)
+        self.advance_btn.setText(text)
+        self.advance_btn.setIcon(get_icon(icon))
+        self.advance_bar.show()
 
     def _refresh_header(self):
         g = self.game

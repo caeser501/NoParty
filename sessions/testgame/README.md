@@ -62,7 +62,11 @@ directly on it:
   captain wager; the team has the floor immediately, but the clue (and its
   media) stay hidden on the player display until the host presses **Reveal
   question** in the clicked clue tile.
-- **Question controls live in the clicked clue tile:** Reveal question, Pause /
+- **Board advance is host-driven:** after the last clue on a board closes, a
+  host banner offers **Next board** (or **Start Final Jeopardy** on the last
+  board, in the same place). **Skip board…** still advances directly; after
+  skipping the last board the same banner starts Final Jeopardy.
+- **Question controls live in the clicked clue tile:** Reveal, Pause /
   Resume, Replay, Spotify, Correct / Wrong, Show answer and Close appear there
   contextually (the sidebar still has the global controls, and **Show join QR**
   swaps the player display back to the lobby QR between clues).

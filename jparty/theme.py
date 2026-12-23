@@ -204,6 +204,16 @@ QPushButton:disabled {{
     color: #665e8f;
     border-color: {PANEL};
 }}
+QFrame#advanceBar {{
+    background: {PANEL_2};
+    border: 2px solid {ACCENT};
+    border-radius: 10px;
+}}
+QLabel#advanceLabel {{
+    color: {ACCENT};
+    font-size: 17px;
+    font-weight: 800;
+}}
 QFrame#clueTileControls {{
     background: #1a1235;
     border: 1px solid {ACCENT_2};

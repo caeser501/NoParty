@@ -83,7 +83,8 @@ class Game(QObject):
     answer_resolved = pyqtSignal(bool, object)  # (correct, Question)
     question_closed = pyqtSignal()           # back to the board view
     scores_changed = pyqtSignal()
-    board_finished = pyqtSignal(object)      # Board
+    board_finished = pyqtSignal(object)      # Board (after host advances)
+    board_pending_changed = pyqtSignal()     # board complete, awaiting host advance
     boost_assigned = pyqtSignal(str)         # team_id
     boost_wagered = pyqtSignal(int)
     boost_cancelled = pyqtSignal()
@@ -114,6 +115,7 @@ class Game(QObject):
         # board progression
         self.board_order: list = []
         self.board_index = 0
+        self.board_pending_advance = False
 
         # current clue
         self.current_question = None
@@ -226,6 +228,7 @@ class Game(QObject):
         self.scores = {team.id: 0 for team in self.session.teams}
         self.board_order = board_order
         self.board_index = 0
+        self.board_pending_advance = False
         self.fj_submissions = {}
         self.fj_order = []
         self.fj_review_index = -1
@@ -234,6 +237,7 @@ class Game(QObject):
         self.controller.set_teams(self.session.teams)
         self.controller.game_started(self.session.name)
         self._set_phase(Phase.PLAYING)
+        self.board_pending_changed.emit()
         self.scores_changed.emit()
         self.moderator_note.emit(
             f"Board {self.board_index + 1}/{len(board_order)}: "
@@ -251,6 +255,7 @@ class Game(QObject):
         self.scores = {}
         self.board_order = []
         self.board_index = 0
+        self.board_pending_advance = False
         self.boost_team_id = None
         self.active_wager = None
         self.fj_submissions = {}
@@ -261,6 +266,7 @@ class Game(QObject):
         self.controller.close_buzzers()
         self.controller.close_prompts()
         self.controller.game_reset()
+        self.board_pending_changed.emit()
         self._set_phase(Phase.LOBBY)
         self.scores_changed.emit()
 
@@ -456,7 +462,45 @@ class Game(QObject):
         self._teardown_question()
         self.question_closed.emit()
         if board is not None and board.complete():
-            self._finish_board(board)
+            self._mark_board_complete(board)
+
+    def _mark_board_complete(self, board):
+        """Board is done: wait for the host to press Next board / Start Final."""
+        if self.board_pending_advance:
+            return
+        self.board_pending_advance = True
+        if self.board_index + 1 >= len(self.board_order):
+            self.moderator_note.emit(
+                "Board complete — press Start Final Jeopardy when ready."
+            )
+        else:
+            self.moderator_note.emit(
+                f"{board.name} complete — press Next board when ready."
+            )
+        self.board_pending_changed.emit()
+
+    def continue_after_board(self):
+        """Host action: advance to the next board, or start Final Jeopardy
+        from the same control after the last board."""
+        if self.phase is not Phase.PLAYING:
+            return
+        if self.board_pending_advance:
+            board = self.current_board
+            self.board_pending_advance = False
+            self.board_index += 1
+            self.board_finished.emit(board)
+            if self.board_index < len(self.board_order):
+                self.moderator_note.emit(
+                    f"Board {self.board_index + 1}/{len(self.board_order)}: "
+                    f"{self.board_order[self.board_index].name} - pick a clue."
+                )
+                self.board_pending_changed.emit()
+                return
+            self.board_pending_changed.emit()
+            self.start_final()
+            return
+        if self.board_order and self.board_index >= len(self.board_order):
+            self.start_final()
 
     def skip_board(self):
         """Moderator ends the current board early (remaining clues stay unplayed)."""
@@ -468,6 +512,7 @@ class Game(QObject):
         self._clear_join_screen()
         if had_question:
             self.question_closed.emit()
+        self.board_pending_advance = False
         self._finish_board(board)
 
     def _finish_board(self, board):
@@ -479,7 +524,8 @@ class Game(QObject):
                 f"{self.board_order[self.board_index].name} — pick a clue."
             )
         else:
-            self.moderator_note.emit("All boards played — Final Jeopardy is ready.")
+            self.moderator_note.emit("All boards played - Final Jeopardy is ready.")
+        self.board_pending_changed.emit()
 
     def toggle_join_screen(self, force: bool | None = None):
         """Show/hide the join QR screen on the player display (board view)."""
@@ -925,6 +971,9 @@ class Game(QObject):
         had_question = self.current_question is not None
         self._teardown_question()
         self._clear_join_screen()
+        if self.board_pending_advance:
+            self.board_pending_advance = False
+            self.board_pending_changed.emit()
         if had_question:
             self.question_closed.emit()
         caps = {team.id: self.fj_cap_for(team.id) for team in self.session.teams}

@@ -657,22 +657,50 @@ class TestBoardProgression:
         assert media.cleared >= 1
         assert game.board_index == 0
 
-    def test_completing_board_advances_to_next(self, env):
+    def test_completing_board_waits_for_host_then_advances(self, env):
         game, controller, media = env
         start(env)
         finished = []
         game.board_finished.connect(lambda board: finished.append(board.id))
         board = game.session.boards[0]
-        for category in board.categories:
-            for q in category.questions:
-                if q.boost:
-                    q._played = True  # skip boost clues for this progression test
-                    continue
-                assert game.select_clue(q)
-                game.close_question()
+        clues = [q for c in board.categories for q in c.questions]
+        for q in clues[:-1]:
+            q._played = True
+        last = clues[-1]
+        assert game.select_clue(last)
+        game.close_question()
+        # completing a board does NOT auto-advance any more
+        assert game.board_pending_advance is True
+        assert finished == []
+        assert game.board_index == 0
+        assert game.current_board is board
+        game.continue_after_board()
+        assert game.board_pending_advance is False
         assert finished == ["board-1"]
         assert game.board_index == 1
         assert game.current_board.id == "board-2"
+
+    def test_completing_last_board_continue_starts_final(self, env):
+        game, controller, media = env
+        assert game.start_game([game.session.boards[0]])
+        finished = []
+        game.board_finished.connect(lambda board: finished.append(board.id))
+        board = game.session.boards[0]
+        clues = [q for c in board.categories for q in c.questions]
+        for q in clues[:-1]:
+            q._played = True
+        game.select_clue(clues[-1])
+        game.close_question()
+        assert game.board_pending_advance is True
+        assert game.phase is Phase.PLAYING
+        assert controller.calls_of("prompt_fj") == []
+        # same advance control triggers Final Jeopardy on the last board
+        game.continue_after_board()
+        assert finished == ["board-1"]
+        assert game.board_index == 1
+        assert game.board_pending_advance is False
+        assert game.phase is Phase.FINAL
+        assert controller.calls_of("prompt_fj")
 
     def test_skip_board_advances(self, env):
         game, controller, media = env
@@ -697,6 +725,9 @@ class TestBoardProgression:
         assert game.board_index == len(boards)
         assert game.current_board is None
         assert any("Final Jeopardy is ready" in n for n in notes)
+        # the same continue action starts Final Jeopardy after a skipped last board
+        game.continue_after_board()
+        assert game.phase is Phase.FINAL
 
     def test_skip_board_ignored_outside_playing(self, env):
         game, controller, media = env
