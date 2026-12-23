@@ -115,6 +115,11 @@ class TestQuestionWidget:
         # the boost team has the floor immediately after wagering
         assert game.buzz_team_id == TEAM_B
         assert media.paused is True
+        # question hidden until the host reveals it after the wager
+        assert game.question_visible is False
+        assert q.question not in widget.question_label.text()
+        game.reveal_boost_question()
+        assert game.question_visible is True
         assert widget.question_label.text() == q.question
         assert game.team_name(TEAM_B) in widget.status_label.text()
         game.resolve_answer(True)

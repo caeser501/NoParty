@@ -204,6 +204,26 @@ QPushButton:disabled {{
     color: #665e8f;
     border-color: {PANEL};
 }}
+QFrame#clueTileControls {{
+    background: #1a1235;
+    border: 1px solid {ACCENT_2};
+    border-radius: 8px;
+}}
+QPushButton#clueTileButton {{
+    padding: 1px 3px;
+    font-size: 12px;
+    border-radius: 5px;
+    background: #46379a;
+    border: 1px solid #6c5ce7;
+}}
+QPushButton#clueTileButton:hover {{
+    background: {ACCENT_2};
+}}
+QPushButton#clueTileButton:disabled {{
+    background: {PANEL};
+    color: #665e8f;
+    border-color: {PANEL};
+}}
 QPushButton#primaryButton {{
     background: {ACCENT};
     color: #1a1427;

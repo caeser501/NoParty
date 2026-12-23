@@ -73,6 +73,9 @@ class Game(QObject):
     # ---- signals for the display / moderator layers ----------------------
     phase_changed = pyqtSignal(str)          # Phase value
     question_selected = pyqtSignal(object, object)  # (Question, Board|None)
+    question_visibility_changed = pyqtSignal()  # boost question shown/hidden
+    join_screen_changed = pyqtSignal()       # host shows/hides the join QR screen
+    media_state_changed = pyqtSignal()       # pause/resume/stop/replay state
     answer_revealed_changed = pyqtSignal()   # host revealed the answer
     buzz_winner = pyqtSignal(str, str)       # (team_id, device_name)
     answer_resolved = pyqtSignal(bool, object)  # (correct, Question)
@@ -121,6 +124,8 @@ class Game(QObject):
         self.awaiting_rebuzz = False
         self.last_judgment: bool | None = None
         self.answer_revealed = False
+        self.boost_question_revealed = False
+        self.join_screen_requested = False
 
         # boost state
         self.boost_team_id: str | None = None
@@ -148,6 +153,20 @@ class Game(QObject):
     def is_boost(self) -> bool:
         return self.current_question is not None and self.current_question.boost
 
+    @property
+    def question_visible(self) -> bool:
+        """Whether the player display should show the clue text/media.
+
+        Boost clues stay hidden until the wager is accepted and the host
+        explicitly reveals the question; normal clues are visible at once.
+        """
+        q = self.current_question
+        if q is None:
+            return False
+        if q.boost and not self._boost_cancelled:
+            return self.boost_question_revealed
+        return True
+
     def team_name(self, team_id: str) -> str:
         for team in self.session.teams:
             if team.id == team_id:
@@ -158,11 +177,17 @@ class Game(QObject):
     # lifecycle
     # ------------------------------------------------------------------
 
+    def _clear_join_screen(self):
+        if self.join_screen_requested:
+            self.join_screen_requested = False
+            self.join_screen_changed.emit()
+
     def load_session(self, session) -> bool:
         """Switch the loaded session while in the lobby."""
         if self.phase is not Phase.LOBBY:
             return False
         self._teardown_question()
+        self._clear_join_screen()
         self.session = session
         self.scores = {}
         self.board_order = []
@@ -186,6 +211,7 @@ class Game(QObject):
             return False
         had_question = self.current_question is not None
         self._teardown_question()
+        self._clear_join_screen()
         if had_question:
             self.question_closed.emit()
         self.controller.close_buzzers()
@@ -217,6 +243,7 @@ class Game(QObject):
         """Back to the lobby (keeps the loaded session)."""
         had_question = self.current_question is not None
         self._teardown_question()
+        self._clear_join_screen()
         if had_question:
             self.question_closed.emit()
         self.scores = {}
@@ -259,9 +286,15 @@ class Game(QObject):
         self.awaiting_rebuzz = False
         self.last_judgment = None
         self.answer_revealed = False
+        self.boost_question_revealed = False
+        self._clear_join_screen()
 
         try:
             self.media.load(question, self.session)
+            if question.boost:
+                # Keep boost media hidden/paused with the clue until the host
+                # reveals it after the captain's wager.
+                self.media.pause()
         except Exception:
             logger.exception("could not load media for %s", question.id)
 
@@ -292,7 +325,12 @@ class Game(QObject):
         self.active_wager = None
         self._boost_cancelled = True
         self.controller.open_buzzers()
+        try:
+            self.media.resume()
+        except Exception:
+            logger.exception("could not resume media")
         self.boost_cancelled.emit()
+        self.question_visibility_changed.emit()
         self.moderator_note.emit("Boost cancelled — clue plays for everyone.")
 
     # ------------------------------------------------------------------
@@ -305,6 +343,8 @@ class Game(QObject):
             return
         if self.answered:
             return
+        if not self.question_visible:
+            return  # boost clue not revealed yet
 
         question = self.current_question
         team_id = self.buzz_team_id
@@ -361,6 +401,24 @@ class Game(QObject):
                 f"{'gained' if correct else 'lost'} {abs(delta)}."
             )
 
+    def reveal_boost_question(self):
+        """Moderator action: show the boost clue after the wager is accepted."""
+        if (
+            self.current_question is None
+            or not self.is_boost
+            or self._boost_cancelled
+            or self.boost_question_revealed
+            or self.active_wager is None
+        ):
+            return
+        self.boost_question_revealed = True
+        try:
+            self.media.resume()
+        except Exception:
+            logger.exception("could not resume media")
+        self.question_visibility_changed.emit()
+        self.media_state_changed.emit()
+
     def reveal_answer(self):
         """Moderator action: reveal the answer and end the clue answering."""
         if self.current_question is None or self.answer_revealed:
@@ -412,6 +470,16 @@ class Game(QObject):
         else:
             self.moderator_note.emit("All boards played — Final Jeopardy is ready.")
 
+    def toggle_join_screen(self, force: bool | None = None):
+        """Show/hide the join QR screen on the player display (not in a clue)."""
+        if self.current_question is not None:
+            return
+        new = (not self.join_screen_requested) if force is None else bool(force)
+        if new == self.join_screen_requested:
+            return
+        self.join_screen_requested = new
+        self.join_screen_changed.emit()
+
     def _teardown_question(self):
         self.current_question = None
         self.buzz_team_id = None
@@ -426,6 +494,7 @@ class Game(QObject):
         self.awaiting_rebuzz = False
         self.last_judgment = None
         self.answer_revealed = False
+        self.boost_question_revealed = False
         try:
             self.media.clear()
         except Exception:
@@ -525,10 +594,18 @@ class Game(QObject):
             and self.current_question is not None
             and not self.answered
             and self.buzz_team_id is None
-            and self.awaiting_rebuzz
+            and (self.awaiting_rebuzz or len(self.locked_out_team_ids) > 0)
             and self.controller.buzz_open
         ):
             self._reopen_buzzers_for_current_question()
+
+    def mark_no_teams_left(self):
+        """End the answer-waiting state when no eligible team remains."""
+        if self.current_question is None:
+            return
+        self.awaiting_rebuzz = False
+        self.answered = True
+        self.question_visibility_changed.emit()
 
     def _pause_media_for_buzz(self):
         """Freeze media/effects at the first buzz (idempotent)."""
@@ -545,6 +622,7 @@ class Game(QObject):
         except Exception:
             self._media_paused_by_buzz = False
             logger.exception("could not pause media on buzz")
+        self.media_state_changed.emit()
 
     def _resume_buzz_paused_media(self):
         if not self._media_paused_by_buzz:
@@ -554,6 +632,7 @@ class Game(QObject):
             self.media.resume()
         except Exception:
             logger.exception("could not resume media")
+        self.media_state_changed.emit()
 
     def handle_device_kicked(self, device_id: str | None):
         """Release an active buzz when the host kicks that device."""
@@ -590,18 +669,22 @@ class Game(QObject):
     def pause_media(self):
         self._media_paused_by_buzz = False
         self.media.pause()
+        self.media_state_changed.emit()
 
     def resume_media(self):
         self._media_paused_by_buzz = False
         self.media.resume()
+        self.media_state_changed.emit()
 
     def restart_media(self):
         self._media_paused_by_buzz = False
         self.media.restart()
+        self.media_state_changed.emit()
 
     def stop_media(self):
         self._media_paused_by_buzz = False
         self.media.stop()
+        self.media_state_changed.emit()
 
     def open_spotify(self):
         """Open the current question's Spotify link (manual playback)."""
@@ -810,6 +893,7 @@ class Game(QObject):
             return
         had_question = self.current_question is not None
         self._teardown_question()
+        self._clear_join_screen()
         if had_question:
             self.question_closed.emit()
         caps = {team.id: self.fj_cap_for(team.id) for team in self.session.teams}
@@ -881,6 +965,7 @@ class Game(QObject):
         self.scores_changed.emit()
 
     def _finish_game(self):
+        self._clear_join_screen()
         self._set_phase(Phase.FINISHED)
         if not self.scores:
             self.game_finished.emit({"winners": [], "tie": False, "standings": []})

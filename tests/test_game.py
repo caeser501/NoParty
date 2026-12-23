@@ -471,6 +471,7 @@ class TestAnswering:
         game.assign_boost(TEAM_B)
         bob = device("Bob", TEAM_B, True)
         game.handle_event("wager", {"device": bob, "amount": 300})
+        game.reveal_boost_question()
         game.resolve_answer(False)
         assert game.scores[TEAM_B] == -300
         assert game.answered is True
@@ -550,7 +551,13 @@ class TestBoost:
         # no extra buzz needed: the boost team is handed the floor directly
         assert game.buzz_team_id == TEAM_B
         assert game.buzz_device_name == "Bob"
+        # ...but the question (and its media) stays hidden/paused until the
+        # host reveals it
+        assert game.question_visible is False
         assert media.paused is True
+        game.reveal_boost_question()
+        assert game.question_visible is True
+        assert media.paused is False
         assert controller.buzz_open is False
         assert wagered == [450]
         assert controller.calls_of("close_prompts")
@@ -591,7 +598,12 @@ class TestBoost:
             "wager",
             {"device": device("Alice", TEAM_A, True), "amount": wagered},
         )
-        # after the wager the boost team already has the floor
+        # after the wager the boost team already has the floor, but the
+        # question stays hidden until the host reveals it
+        assert game.buzz_team_id == TEAM_A
+        assert game.question_visible is False
+        game.reveal_boost_question()
+        assert game.question_visible is True
         game.resolve_answer(correct)
         assert game.scores[TEAM_A] == expected
 

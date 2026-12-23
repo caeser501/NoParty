@@ -652,9 +652,9 @@ class QuestionMediaWidget(QWidget):
         # Resume before opening the link in case the handler restarts playback.
         was_paused = self._spotify_paused
         if was_paused:
-            send_media_play_pause()
-            self._spotify_paused = False
-            self._paused = False
+            if send_media_play_pause():
+                self._spotify_paused = False
+                self._paused = False
         opened = QDesktopServices.openUrl(QUrl(uri))
         if not opened and uri != url:
             opened = QDesktopServices.openUrl(QUrl(url))

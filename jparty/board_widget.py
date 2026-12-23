@@ -11,7 +11,13 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QPalette
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QWidget
+from PyQt6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QPushButton,
+    QSizePolicy,
+    QWidget,
+)
 
 from jparty.audio import play_wave
 from jparty.game import Phase
@@ -24,6 +30,7 @@ class CardLabel(QWidget):
 
     def __init__(self, text="", parent=None):
         super().__init__(parent)
+        self._overlay = None
         self.label = MyLabel(text, self.startFontSize, parent=self)
         self.label.setAutosizeMargins(0.08, 0.05)
         self.setPalette(CARDPAL)
@@ -44,6 +51,23 @@ class CardLabel(QWidget):
 
     def resizeEvent(self, event):
         self.label.setGeometry(self.rect())
+        if self._overlay is not None:
+            self._overlay.setGeometry(self.rect())
+
+    def set_overlay(self, widget):
+        self._overlay = widget
+        if widget is not None:
+            widget.setParent(self)
+            widget.setGeometry(self.rect())
+            widget.show()
+            widget.raise_()
+
+    def clear_overlay(self):
+        widget = self._overlay
+        self._overlay = None
+        if widget is not None:
+            widget.hide()
+            widget.setParent(None)
 
 
 class CategoryCard(CardLabel):
@@ -115,6 +139,92 @@ class QuestionCard(CardLabel):
         super().leaveEvent(event)
 
 
+class ClueTileControls(QFrame):
+    """Question-specific buttons shown inside the clicked clue tile."""
+
+    def __init__(self, game, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self.setObjectName("clueTileControls")
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(4, 4, 4, 4)
+        self.grid.setSpacing(2)
+
+        def make(text, slot):
+            btn = QPushButton(text, self)
+            btn.setObjectName("clueTileButton")
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+            )
+            btn.clicked.connect(slot)
+            return btn
+
+        self.correct_btn = make("✓ Correct", lambda: game.resolve_answer(True))
+        self.wrong_btn = make("✗ Wrong", lambda: game.resolve_answer(False))
+        self.reveal_question_btn = make("Reveal question", game.reveal_boost_question)
+        self.show_answer_btn = make("Show answer", game.reveal_answer)
+        self.pause_btn = make("Pause", self._toggle_pause)
+        self.replay_btn = make("Replay", game.restart_media)
+        self.spotify_btn = make("Spotify", game.open_spotify)
+        self.close_btn = make("Close", game.close_question)
+        self._buttons = [
+            self.correct_btn,
+            self.wrong_btn,
+            self.reveal_question_btn,
+            self.pause_btn,
+            self.replay_btn,
+            self.spotify_btn,
+            self.show_answer_btn,
+            self.close_btn,
+        ]
+        self.hide()
+
+    def _toggle_pause(self):
+        if self.game.media.paused:
+            self.game.resume_media()
+        else:
+            self.game.pause_media()
+
+    def sync(self):
+        g = self.game
+        q = g.current_question
+        if q is None:
+            self.hide()
+            return
+        boost_hidden = bool(
+            q.boost and not g._boost_cancelled and not g.boost_question_revealed
+        )
+        can_judge = bool(
+            g.buzz_team_id is not None
+            and not g.answered
+            and not boost_hidden
+        )
+        reveal_q = bool(
+            q.boost
+            and not g._boost_cancelled
+            and not g.boost_question_revealed
+            and g.active_wager is not None
+        )
+        media_controls = q.type != "text" and not boost_hidden
+        self.correct_btn.setVisible(can_judge)
+        self.wrong_btn.setVisible(can_judge)
+        self.reveal_question_btn.setVisible(reveal_q)
+        self.pause_btn.setVisible(media_controls)
+        self.pause_btn.setText("Resume" if g.media.paused else "Pause")
+        self.replay_btn.setVisible(media_controls and q.type != "spotify")
+        self.spotify_btn.setVisible(q.type == "spotify" and not boost_hidden)
+        self.show_answer_btn.setVisible(not g.answer_revealed and not boost_hidden)
+        self.close_btn.setVisible(True)
+
+        while self.grid.count():
+            self.grid.takeAt(0)
+        shown = [b for b in self._buttons if not b.isHidden()]
+        for i, btn in enumerate(shown):
+            self.grid.addWidget(btn, i // 2, i % 2)
+        self.setVisible(bool(shown))
+
+
 class BoardWidget(QWidget):
     """The 5x5 board. ``load_board`` renders a session board, ``refresh``
     re-reads the played state of each clue, ``clear`` blanks everything."""
@@ -149,7 +259,53 @@ class BoardWidget(QWidget):
         for row in range(BOARD_QUESTIONS + 1):
             self.grid_layout.setRowStretch(row, 1)
 
+        self._controls = None
+        self._control_card = None
+        if self.host:
+            self._controls = ClueTileControls(game, self)
+            for sig in (
+                game.question_selected,
+                game.question_closed,
+                game.answer_resolved,
+                game.answer_revealed_changed,
+                game.question_visibility_changed,
+                game.boost_assigned,
+                game.boost_wagered,
+                game.boost_cancelled,
+                game.buzz_winner,
+                game.buzz_released,
+                game.media_state_changed,
+                game.scores_changed,
+                game.teams_changed,
+                game.phase_changed,
+            ):
+                sig.connect(lambda *_: self._sync_controls())
+
     # ---- interaction -----------------------------------------------------
+
+    def _sync_controls(self):
+        if not self.host or self._controls is None:
+            return
+        q = self.game.current_question
+        card = None
+        if q is not None:
+            for col in self.question_cards:
+                for candidate in col:
+                    if candidate.question is q:
+                        card = candidate
+                        break
+                if card is not None:
+                    break
+        if card is not self._control_card:
+            if self._control_card is not None:
+                self._control_card.clear_overlay()
+            self._control_card = card
+            if card is not None:
+                card.set_overlay(self._controls)
+        if card is not None and self._controls is not None:
+            self._controls.sync()
+        else:
+            self._controls.hide()
 
     def _on_card_clicked(self, question):
         if not self.host or question is None:
@@ -164,6 +320,11 @@ class BoardWidget(QWidget):
 
     def load_board(self, board):
         self._board = board
+        if self.host and self._controls is not None:
+            if self._control_card is not None:
+                self._control_card.clear_overlay()
+                self._control_card = None
+            self._controls.hide()
         if board is None:
             self.clear()
             return
@@ -192,6 +353,7 @@ class BoardWidget(QWidget):
                     else None
                 )
                 self.question_cards[col][row].set_question(q)
+        self._sync_controls()
 
     def clear(self):
         self._board = None
@@ -200,3 +362,8 @@ class BoardWidget(QWidget):
         for col in range(BOARD_CATEGORIES):
             for row in range(BOARD_QUESTIONS):
                 self.question_cards[col][row].set_question(None)
+        if self.host and self._controls is not None:
+            if self._control_card is not None:
+                self._control_card.clear_overlay()
+                self._control_card = None
+            self._controls.hide()

@@ -66,6 +66,7 @@ class DisplayWindow(QMainWindow):
         game.phase_changed.connect(lambda *_: self.sync())
         game.session_changed.connect(lambda *_: self.sync())
         game.teams_changed.connect(lambda *_: self.sync())
+        game.join_screen_changed.connect(self.sync)
         game.question_selected.connect(self._on_question_selected)
         game.question_closed.connect(self._on_question_closed)
         game.board_finished.connect(lambda *_: self.sync())
@@ -94,10 +95,23 @@ class DisplayWindow(QMainWindow):
     def sync(self):
         g = self.game
         phase = g.phase
-        self.scoreboard.setVisible(phase is not Phase.LOBBY and phase is not Phase.FINISHED)
+        join_shown = bool(
+            getattr(g, "join_screen_requested", False)
+            and g.current_question is None
+        )
+        self.scoreboard.setVisible(
+            phase is not Phase.LOBBY
+            and phase is not Phase.FINISHED
+            and not join_shown
+        )
 
         if phase is Phase.LOBBY:
             self._clear_board()
+            self.welcome.refresh()
+            self.stack.setCurrentWidget(self.welcome)
+            return
+        if join_shown:
+            # Host asked to show the join QR again (board view / between clues)
             self.welcome.refresh()
             self.stack.setCurrentWidget(self.welcome)
             return

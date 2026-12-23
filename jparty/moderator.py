@@ -110,6 +110,17 @@ class ModeratorPanel(QWidget):
         )
         root.addWidget(self._note_label)
 
+        qr_row = QHBoxLayout()
+        self._qr_btn = QPushButton("Show join QR")
+        self._qr_btn.setToolTip(
+            "Show the lobby QR code / room code on the player display to let "
+            "phones rejoin (only when no clue is open)"
+        )
+        self._qr_btn.clicked.connect(self._on_toggle_qr)
+        qr_row.addWidget(self._qr_btn)
+        qr_row.addStretch(1)
+        root.addLayout(qr_row)
+
         # ---- single-column body (the host wraps this in a scroll area) ---
         body = QVBoxLayout()
         body.setSpacing(8)
@@ -306,6 +317,9 @@ class ModeratorPanel(QWidget):
         g.session_changed.connect(self._refresh)
         g.teams_changed.connect(self._refresh)
         g.question_selected.connect(self._on_question_selected)
+        g.question_visibility_changed.connect(self._refresh)
+        g.join_screen_changed.connect(self._refresh)
+        g.media_state_changed.connect(self._refresh)
         g.buzz_winner.connect(self._refresh)
         g.buzz_released.connect(self._refresh)
         g.answer_resolved.connect(self._refresh)
@@ -362,6 +376,10 @@ class ModeratorPanel(QWidget):
 
     def _on_reveal_answer(self):
         self.game.reveal_answer()
+        self._refresh()
+
+    def _on_toggle_qr(self):
+        self.game.toggle_join_screen()
         self._refresh()
 
     def _on_close_clue(self):
@@ -476,8 +494,7 @@ class ModeratorPanel(QWidget):
             all_ids = {t.id for t in self.session.teams}
             remaining = all_ids - g.locked_out_team_ids
             if not remaining:
-                g.awaiting_rebuzz = False
-                g.answered = True
+                g.mark_no_teams_left()
                 g.moderator_note.emit("No teams are left to buzz on this clue.")
                 self._refresh()
                 return
@@ -633,7 +650,12 @@ class ModeratorPanel(QWidget):
             self._answer_label.setText(f"Answer: {q.answer}")
             self._clue_status.setText(self._clue_status_text(g, q))
 
-        can_judge = q is not None and g.buzz_team_id is not None and not g.answered
+        can_judge = (
+            q is not None
+            and g.buzz_team_id is not None
+            and not g.answered
+            and (not q.boost or g._boost_cancelled or g.boost_question_revealed)
+        )
         self._correct_btn.setEnabled(can_judge)
         self._wrong_btn.setEnabled(can_judge)
         self._close_btn.setEnabled(q is not None)
@@ -680,6 +702,17 @@ class ModeratorPanel(QWidget):
             if g.last_judgment is None:
                 return "No teams left to answer — press “Show answer” or “Close clue”."
             return "Answer judged — press “Close clue” to go back to the board."
+        if (
+            q.boost
+            and not g._boost_cancelled
+            and g.active_wager is not None
+            and not g.boost_question_revealed
+        ):
+            name = g.team_name(g.boost_team_id) if g.boost_team_id else "Team"
+            return (
+                f"BOOST wager {g.active_wager} by {name} — press "
+                "“Reveal question” in the clue tile."
+            )
         if g.buzz_team_id is not None:
             text = (
                 f"{g.team_name(g.buzz_team_id)} buzzed "
@@ -789,6 +822,10 @@ class ModeratorPanel(QWidget):
 
     def _refresh_controls(self):
         g = self.game
+        self._qr_btn.setEnabled(g.current_question is None)
+        self._qr_btn.setText(
+            "Hide join QR" if g.join_screen_requested else "Show join QR"
+        )
         self._buzzer_btn.setText(
             "Close buzzers" if self.controller.buzz_open else "Open buzzers"
         )

@@ -79,6 +79,7 @@ class QuestionWidget(QWidget):
         # ---- game signals ------------------------------------------------
         game.question_selected.connect(self._on_question_selected)
         game.question_closed.connect(self._on_question_closed)
+        game.question_visibility_changed.connect(self.refresh)
         game.buzz_winner.connect(lambda *_: self.refresh())
         game.answer_resolved.connect(self._on_answer_resolved)
         game.answer_revealed_changed.connect(self.refresh)
@@ -151,8 +152,17 @@ class QuestionWidget(QWidget):
         else:
             self.boost_badge.hide()
 
-        # the question is always visible while the clue is open
-        self.question_label.setText(q.question)
+        # Boost clues stay hidden until the wager is in and the host reveals
+        # the question; all other clues are visible immediately.
+        visible = bool(getattr(g, "question_visible", True))
+        if self.media is not None:
+            self.media.setVisible(visible)
+        if visible:
+            self.question_label.setText(q.question)
+        else:
+            self.question_label.setText(
+                "★ BOOST — question hidden until the host reveals it"
+            )
 
         # the answer only appears after a correct answer or a host reveal
         if g.answer_revealed:

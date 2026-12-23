@@ -310,6 +310,11 @@ class TestBoostControls:
         assert game.buzz_team_id == target_id
         # the boost team already has the floor: no second buzz, no cancel
         assert not panel._boost_cancel_btn.isEnabled()
+        # judging waits for the host to reveal the hidden boost question
+        assert not panel._correct_btn.isEnabled()
+        assert "Reveal question" in panel._clue_status.text()
+        game.reveal_boost_question()
+        panel._refresh()
         assert panel._correct_btn.isEnabled()
 
 
