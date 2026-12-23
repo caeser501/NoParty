@@ -395,6 +395,65 @@ class TestMediaAndBoostClicks:
         assert ui.game.current_question is None
 
 
+    def test_media_boost_reveal_shows_tile_media_controls(self, ui):
+        _start_game_by_click(ui)
+        board = ui.host.board_widget._board
+        bq = next(
+            q
+            for c in board.categories
+            for q in c.questions
+            if q.boost and q.type != "text"
+        )
+        col = next(
+            ci for ci, c in enumerate(board.categories) if bq in c.questions
+        )
+        row = board.categories[col].questions.index(bq)
+        _click(ui.host.board_widget.question_cards[col][row], ui.qapp)
+        controls = ui.host.board_widget._controls
+        # hidden boost: no tile media controls even for a media clue
+        assert not controls.isVisible()
+        target = ui.game.session.teams[1]
+        ui.panel._boost_combo.setCurrentIndex(
+            ui.panel._boost_combo.findData(target.id)
+        )
+        _click(ui.panel._boost_assign_btn, ui.qapp)
+        ui.game.handle_event(
+            "wager",
+            {"device": _device(target.id, "Bob", captain=True), "amount": 100},
+        )
+        ui.qapp.processEvents()
+        assert not controls.isVisible()
+        assert ui.panel._reveal_question_btn.isEnabled()
+        _click(ui.panel._reveal_question_btn, ui.qapp)
+        assert ui.game.question_visible is True
+        assert controls.isVisible()
+        assert controls.pause_btn.isVisible()
+        assert controls.replay_btn.isVisible()
+        assert not controls.spotify_btn.isVisible()
+        _click(ui.panel._close_btn, ui.qapp)
+
+    def test_media_boost_cancel_shows_tile_media_controls(self, ui):
+        _start_game_by_click(ui)
+        board = ui.host.board_widget._board
+        bq = next(
+            q
+            for c in board.categories
+            for q in c.questions
+            if q.boost and q.type != "text"
+        )
+        col = next(
+            ci for ci, c in enumerate(board.categories) if bq in c.questions
+        )
+        row = board.categories[col].questions.index(bq)
+        _click(ui.host.board_widget.question_cards[col][row], ui.qapp)
+        controls = ui.host.board_widget._controls
+        assert not controls.isVisible()
+        _click(ui.panel._boost_cancel_btn, ui.qapp)
+        assert controls.isVisible()
+        assert controls.pause_btn.isVisible()
+        assert controls.replay_btn.isVisible()
+        _click(ui.panel._close_btn, ui.qapp)
+
     def test_full_game_flow_through_ui_clicks(self, ui, monkeypatch):
         monkeypatch.setattr(
             QMessageBox, "question",

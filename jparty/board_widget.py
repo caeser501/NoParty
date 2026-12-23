@@ -195,13 +195,19 @@ class ClueTileControls(QFrame):
         )
         # Text clues and a hidden boost question have no tile controls.
         media_controls = q.type != "text" and not boost_hidden
-        self.pause_btn.setVisible(media_controls)
+        show_pause = media_controls
+        show_replay = media_controls and q.type != "spotify"
+        show_spotify = q.type == "spotify" and not boost_hidden
+        self.pause_btn.setVisible(show_pause)
         paused = g.media.paused
         self.pause_btn.setIcon(get_icon("play" if paused else "pause"))
         self.pause_btn.setToolTip("Resume" if paused else "Pause")
-        self.replay_btn.setVisible(media_controls and q.type != "spotify")
-        self.spotify_btn.setVisible(q.type == "spotify" and not boost_hidden)
-        self.setVisible(self.pause_btn.isVisible() or self.spotify_btn.isVisible())
+        self.replay_btn.setVisible(show_replay)
+        self.spotify_btn.setVisible(show_spotify)
+        # Derive frame visibility from the computed flags: isVisible() is
+        # False whenever an ancestor is hidden (e.g. hidden boost), which
+        # would prevent the frame from reappearing on an in-place reveal.
+        self.setVisible(show_pause or show_replay or show_spotify)
 
 
 class BoardWidget(QWidget):
