@@ -718,7 +718,8 @@ class TestBoardProgression:
         game.select_clue(clues[-1])
         game.close_question()
         assert game.board_pending_advance is True
-        assert changed and finished == []
+        assert changed == [True]
+        assert finished == []
         # picking a next-board clue while the board is waiting is rejected
         next_clue = game.session.boards[1].categories[0].questions[0]
         assert game.select_clue(next_clue) is False
@@ -766,16 +767,31 @@ class TestBoardProgression:
     def test_reset_and_load_session_clear_pending_advance(self, env):
         game, controller, media = env
         start(env)
+        changed = []
+        game.board_pending_changed.connect(lambda: changed.append(True))
         game.board_pending_advance = True
         game.reset()
         assert game.board_pending_advance is False
         assert game.board_order == []
-        changed = []
-        game.board_pending_changed.connect(lambda: changed.append(True))
-        game.board_pending_advance = True  # stale flag (e.g. internal state)
+        assert changed == [True]
+        # otherwise pending cleared in load_session should emit too
+        game.board_pending_advance = True
+        changed.clear()
         assert game.load_session(game.session)
         assert game.board_pending_advance is False
         assert changed == [True]
+
+    def test_skipped_last_board_continue_guard_with_open_question(self, env):
+        game, controller, media = env
+        assert game.start_game([game.session.boards[0]])
+        game.skip_board()
+        assert game.current_board is None
+        # reopen a clue programmatically after skipping the last board
+        clue = first_clue(game)
+        assert game.select_clue(clue)
+        game.continue_after_board()
+        assert game.phase is Phase.PLAYING
+        assert game.current_question is clue
 
     def test_skip_board_advances(self, env):
         game, controller, media = env

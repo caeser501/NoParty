@@ -252,7 +252,7 @@ class HostWindow(QMainWindow):
         game.phase_changed.connect(lambda *_: self.sync())
         game.session_changed.connect(lambda *_: self.sync())
         game.teams_changed.connect(lambda *_: self._refresh_header())
-        game.question_selected.connect(lambda *_: self._sync_board())
+        game.question_selected.connect(self._on_question_selected)
         game.question_closed.connect(self._on_question_closed)
         game.board_finished.connect(lambda *_: self.sync())
         game.board_pending_changed.connect(self._on_board_pending)
@@ -318,9 +318,14 @@ class HostWindow(QMainWindow):
                 parts.append("All boards played — Final Jeopardy is ready")
         self.header_label.setText("   ·   ".join(parts))
 
+    def _on_question_selected(self):
+        self._sync_board()
+        self._refresh_advance()
+
     def _on_question_closed(self):
         self._sync_board()
         self._refresh_header()
+        self._refresh_advance()
 
     def _sync_board(self):
         board = self.game.current_board

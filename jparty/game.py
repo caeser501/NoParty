@@ -983,8 +983,8 @@ class Game(QObject):
         if self.board_pending_advance:
             pending_board = self.current_board
             self.board_pending_advance = False
-            self.board_index += 1
             if pending_board is not None:
+                self.board_index += 1
                 self.board_finished.emit(pending_board)
             self.board_pending_changed.emit()
         if had_question:
