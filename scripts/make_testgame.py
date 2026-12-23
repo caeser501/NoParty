@@ -543,7 +543,7 @@ def make_boards():
             for v in values3
         ]),
         ("Media Remix", [
-            img("Name the colours of the middle stripe.", "Yellow"),
+            img("What colour is the middle stripe?", "Green"),
             pixel(
                 "Pixel reveal (x2): what colour is the big circle?",
                 "Orange",

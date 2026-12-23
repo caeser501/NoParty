@@ -110,8 +110,8 @@ QLabel#teamName {{
     color: {TEXT};
 }}
 QLabel#teamScore {{
-    font-size: 26px;
-    font-weight: 800;
+    font-size: 42px;
+    font-weight: 900;
     color: {TEXT};
 }}
 QLabel#teamScore[negative="true"] {{

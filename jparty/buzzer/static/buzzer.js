@@ -57,6 +57,12 @@
             els.pages[key].classList.toggle("hidden", key !== name);
         });
         document.body.dataset.page = name;
+        if (name === "buzz") {
+            // The HTML button starts disabled; enable it whenever the buzz
+            // page becomes active (game start, after wager/FJ, on reconnect).
+            els.buzzButton.disabled = false;
+            refreshCurrentPage();
+        }
     }
 
     // Refresh whichever "current" page depends on joined/team/captain state.

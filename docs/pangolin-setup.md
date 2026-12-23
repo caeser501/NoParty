@@ -33,9 +33,8 @@ resource works for the buzzer page and the live buzzer socket.
      pangolin up site --id <NEWT_ID> --secret <NEWT_SECRET> --endpoint https://app.pangolin.net
      ```
 
-     On Windows the Newt binary can also be installed as a service; running
-     it once with `--id`/`--secret` writes
-     `%PROGRAMDATA%\newt\newt-client\config.json`.
+     On Windows Newt can also be installed as a service — see the Pangolin
+     docs linked above for the service setup instructions.
 
    - Docker alternative (Linux host — `--network host` lets the connector
      reach `localhost` on the laptop):

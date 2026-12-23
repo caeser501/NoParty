@@ -18,7 +18,7 @@ from jparty.controller import BuzzerController, Device
 from jparty.final_display import FinalDisplay
 from jparty.game import Game, Phase
 from jparty.main_display import DisplayWindow, HostWindow
-from jparty.media import QuestionMediaWidget
+from jparty.media import QuestionMediaWidget, spotify_uri
 from jparty.question_widget import HIDDEN_TEXT, QuestionWidget
 from jparty.scoreboard import ScoreBoard
 from jparty.session import (
@@ -532,6 +532,24 @@ def _audio_video_question(tmp_path):
     return session, q
 
 
+class TestSpotifyUri:
+    def test_converts_web_links_to_app_uri_with_timestamp(self):
+        assert (
+            spotify_uri("https://open.spotify.com/track/ABC123?t=15")
+            == "spotify:track:ABC123#0:15"
+        )
+        assert (
+            spotify_uri("https://open.spotify.com/track/ABC123")
+            == "spotify:track:ABC123"
+        )
+        assert (
+            spotify_uri("https://open.spotify.com/album/ALB9?si=x")
+            == "spotify:album:ALB9"
+        )
+        assert spotify_uri("spotify:track:XYZ") == "spotify:track:XYZ"
+        assert spotify_uri("https://example.com/track/A") == "https://example.com/track/A"
+
+
 class TestMediaStateMachine:
     def test_pause_resume_does_not_restart_stopped_media(self, qapp):
         media = QuestionMediaWidget()
@@ -632,6 +650,8 @@ class TestMediaStateMachine:
         media.restart()
         assert not media._image_label.isHidden()
         assert "playing audio" in media._image_label.text()
+        # restart rewinds cleanly even after EndOfMedia
+        assert fake.calls[-3:] == ["stop", ("setPosition", 0), "play"]
         media.deleteLater()
 
     def test_invalid_audio_media_shows_unavailable(self, qapp):

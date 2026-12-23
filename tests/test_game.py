@@ -196,6 +196,12 @@ class TestLifecycle:
         assert game.phase is Phase.LOBBY
         assert game.current_board is None
 
+    def test_init_registers_session_teams_with_controller(self, session, sounds):
+        controller = FakeController()
+        Game(session, controller, FakeMedia())
+        calls = controller.calls_of("set_teams")
+        assert calls and calls[-1][1] == [t.id for t in session.teams]
+
     def test_start_game_initialises_scores_and_teams(self, env):
         game, controller, media = start(env)
         assert game.phase is Phase.PLAYING

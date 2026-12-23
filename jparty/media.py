@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
+from urllib.parse import parse_qs, urlparse
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QPixmap
@@ -39,6 +40,42 @@ from jparty.session import Question, Session
 logger = logging.getLogger(__name__)
 
 _EFFECT_TICK_MS = 50  # effect animation granularity
+_SPOTIFY_KINDS = {
+    "track", "album", "playlist", "artist", "episode", "show",
+    "audiobook", "user",
+}
+
+
+def spotify_uri(url: str) -> str:
+    """Convert an open.spotify.com web link to a ``spotify:`` app URI.
+
+    Keeps an optional ``?t=<seconds>`` timestamp as ``#0:<seconds>``.
+    Non-Spotify or already-native URIs are returned unchanged.
+    """
+    url = (url or "").strip()
+    if url.startswith("spotify:"):
+        return url
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    if parsed.scheme in ("http", "https") and (
+        host == "open.spotify.com" or host.endswith(".spotify.com")
+    ):
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) >= 2 and parts[0] in _SPOTIFY_KINDS:
+            kind, spotify_id = parts[0], parts[1]
+            uri = f"spotify:{kind}:{spotify_id}"
+            if kind == "user" and len(parts) >= 4 and parts[2] in ("playlist", "collection"):
+                # open.spotify.com/user/<name>/playlist/<id>
+                uri = f"spotify:user:{spotify_id}:playlist:{parts[3]}"
+            t = parse_qs(parsed.query).get("t", [None])[0]
+            if t:
+                try:
+                    secs = max(0, int(t))
+                    uri += f"#0:{secs}"
+                except (TypeError, ValueError):
+                    pass
+            return uri
+    return url
 
 
 class QuestionMediaWidget(QWidget):
@@ -299,7 +336,12 @@ class QuestionMediaWidget(QWidget):
                 self._timer.start()
         if self._player is not None and not self._player_broken:
             try:
+                # stop() guarantees a finished clip rewinds cleanly before
+                # play() (some backends ignore setPosition after EndOfMedia).
+                self._player.stop()
                 self._player.setPosition(0)
+                self._want_playing = True
+                self._resume_playback = False
                 self._player.play()
                 if (
                     self._question is not None
@@ -530,10 +572,20 @@ class QuestionMediaWidget(QWidget):
         return self._player
 
     def open_spotify(self):
-        """Open the current question's Spotify link on the host machine."""
+        """Open the current question's link directly in the Spotify app.
+
+        ``https://open.spotify.com/track/<id>?t=15`` is converted to the
+        ``spotify:track:<id>#0:15`` URI so Windows/macOS launches the desktop
+        app; if the protocol handler is unavailable we fall back to the web
+        link.
+        """
         if self._question is None or not self._question.url:
             return
-        QDesktopServices.openUrl(QUrl(self._question.url))
+        url = self._question.url
+        uri = spotify_uri(url)
+        opened = QDesktopServices.openUrl(QUrl(uri))
+        if not opened and uri != url:
+            QDesktopServices.openUrl(QUrl(url))
 
     def _show_message(self, text: str):
         """Show a plain text placeholder in the media surface area."""

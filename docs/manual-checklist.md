@@ -74,7 +74,7 @@ audio_video_reveal or spotify).
 - [ ] `video` — Expected: clip plays on the display with the clue (sound via host speakers).
 - [ ] `audio` — Expected: clip plays while the clue is live; with a deliberately missing audio file the session still loads (warning only) and the clue runs silently without blocking the game.
 - [ ] `audio_video_reveal` — Expected: audio plays during the clue; the video is revealed only when the answer resolves (judged/closed path), not before.
-- [ ] `spotify` — Expected: the clue/link is stored and reachable for the host to play manually on their own device; the app itself does not embed playback and the game flow is not blocked.
+- [ ] `spotify` — Expected: select the clue, then press **Open in Spotify app** in the moderator panel — it opens the link directly in the Spotify desktop app (a `spotify:` URI with the track id/timestamp; falls back to the web link if the handler is missing). The game flow is not blocked.
 - [ ] Non-audio media file missing from a session. — Expected: session load fails with the validator error naming the missing file (contrast with the audio case above).
 
 ## 6. Read-confirm, buzzing and pause-on-buzz
@@ -134,8 +134,8 @@ audio_video_reveal or spotify).
 - [ ] Set Point adjust to a custom value (e.g. 250) and use +/− on a team during play. — Expected: button labels update to +250/−250; only that team's score changes, identically on host card, host scoreboard and display scoreboard; scores may go negative.
 - [ ] Use extremes (1 and 1,000,000). — Expected: spinbox clamps to its 1–1,000,000 range; adjustments apply exactly.
 - [ ] During lobby/FJ phases, check the adjust controls. — Expected: point-adjust spinbox and +/− buttons are disabled.
-- [ ] On a media clue (video/audio), use Pause → Resume → Stop → Restart. — Expected: Pause freezes playback and flips to "Resume media", Resume continues in place; Stop halts playback; Restart plays the clue media from the beginning.
-- [ ] On a text clue (or with no clue open), check the media buttons. — Expected: Pause/Stop/Restart are all disabled.
+- [ ] On a media clue (video/audio), use Pause → Resume → Stop → Replay media. — Expected: Pause freezes playback and flips to "Resume media", Resume continues in place; Stop halts playback; **Replay media** restarts the clue media from the beginning (even after it ended).
+- [ ] On a text clue (or with no clue open), check the media buttons. — Expected: Pause/Stop/Replay media and Open in Spotify app are all disabled.
 - [ ] Buzz-pause a media clue (§6), then press Resume media. — Expected: playback resumes from the buzz point; no restart or jump to the end.
 - [ ] Toggle "Open buzzers"/"Close buzzers" repeatedly. — Expected: label flips each time and phones receive the matching open/closed state.
 

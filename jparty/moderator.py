@@ -254,11 +254,14 @@ class ModeratorPanel(QWidget):
         self._stop_btn = QPushButton("Stop")
         self._stop_btn.clicked.connect(self.game.stop_media)
         media_row.addWidget(self._stop_btn)
-        self._restart_btn = QPushButton("Restart")
-        self._restart_btn.clicked.connect(self.game.restart_media)
-        media_row.addWidget(self._restart_btn)
-        self._spotify_btn = QPushButton("Open in Spotify")
-        self._spotify_btn.setToolTip("Open this question's link on the host laptop")
+        self._replay_btn = QPushButton("Replay media")
+        self._replay_btn.setToolTip("Replay this video/audio/effect from the start")
+        self._replay_btn.clicked.connect(self.game.restart_media)
+        media_row.addWidget(self._replay_btn)
+        self._spotify_btn = QPushButton("Open in Spotify app")
+        self._spotify_btn.setToolTip(
+            "Open this question's link directly in the Spotify desktop app"
+        )
         self._spotify_btn.clicked.connect(self.game.open_spotify)
         media_row.addWidget(self._spotify_btn)
         right.addLayout(media_row)
@@ -728,7 +731,7 @@ class ModeratorPanel(QWidget):
                 "(up to 1000 when negative)."
             )
         elif phase is Phase.FINAL:
-            if g.fj_review_index < 0:
+            if not getattr(g, "_review_started", False):
                 got = len(g.fj_submissions)
                 text = (
                     f"Submissions open — {got}/{len(self.session.teams)} teams "
@@ -768,7 +771,7 @@ class ModeratorPanel(QWidget):
         has_media = q is not None and g.media.has_media and not is_spotify
         self._pause_btn.setEnabled(has_media)
         self._stop_btn.setEnabled(has_media)
-        self._restart_btn.setEnabled(has_media)
+        self._replay_btn.setEnabled(has_media)
         self._spotify_btn.setEnabled(is_spotify)
         self._pause_btn.setText(
             "Resume media" if g.media.paused else "Pause media"

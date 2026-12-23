@@ -533,8 +533,8 @@
             {
               "id": "b3c2q1",
               "type": "image",
-              "question": "Name the colours of the middle stripe.",
-              "answer": "Yellow",
+              "question": "What colour is the middle stripe?",
+              "answer": "Green",
               "boost": false,
               "image": "media/image_rainbow.png"
             },

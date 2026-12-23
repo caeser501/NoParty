@@ -287,7 +287,7 @@ class TestMediaControls:
         panel._refresh()
         assert panel._pause_btn.isEnabled()
         assert panel._stop_btn.isEnabled()
-        assert panel._restart_btn.isEnabled()
+        assert panel._replay_btn.isEnabled()
         assert not panel._spotify_btn.isEnabled()  # text clue, not Spotify
 
         panel._on_pause_resume()

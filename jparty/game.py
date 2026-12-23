@@ -104,6 +104,9 @@ class Game(QObject):
         self.session = session
         self.controller = controller
         self.media = media
+        # The lobby web page fetches the team list from the controller, so the
+        # initial session's teams must be registered before anyone joins.
+        self.controller.set_teams(self.session.teams)
 
         self.phase = Phase.LOBBY
         self.scores: dict[str, int] = {}

@@ -43,7 +43,7 @@ directly on it:
 | Video & Reveal 100–300 | `video` clip (`video_clip.mp4`); buzz pauses at frame, resume/restart |
 | Video & Reveal 400 | `audio_video_reveal`: audio first, video answer appears after judging |
 | Video & Reveal 500 | **Boost** `audio_video_reveal` |
-| Spotify & Controls 100–200 | `spotify`: press **Open in Spotify** in the moderator panel (links include `t=` timestamps) |
+| Spotify & Controls 100-200 | `spotify`: press **Open in Spotify app** in the moderator panel — opens the `spotify:` URI directly in the desktop app (links include timestamps) |
 | Spotify & Controls 300–500 | Custom point adjust, mixed image, close-without-judging |
 
 ## Timed effects / media notes

@@ -134,7 +134,8 @@ class BuzzerController(QObject):
       ``"leave"``     {"device": Device}
       ``"buzz"``      {"device": DeviceSnapshot, "round": int}
       ``"wager"``     {"device": DeviceSnapshot, "amount": int, "round": int}
-      ``"fj_answer"`` {"device": DeviceSnapshot, "wager": int, "answer": str}
+      ``"fj_answer"`` {"device": DeviceSnapshot, "wager": int, "answer": str,
+                       "round": int}
     """
 
     event = pyqtSignal(str, dict)
@@ -389,6 +390,7 @@ class BuzzerController(QObject):
             self.allowed_team_ids = None
             self._buzz_winner = None
             self._wager_team_id = None
+            self._wager_accepted_round = None
             self._fj_open = False
             self._fj_submitted = set()
             for dev in list(self.devices.values()):
@@ -780,20 +782,25 @@ class BuzzerController(QObject):
                                 "question": self._wager_label,
                             })
             elif kind == "fj_answer":
-                # Free the submission slot so the team can answer again.
-                if team_id is not None:
+                # Free the submission slot only for the current FJ prompt; a
+                # stale dropped submission from an older prompt is ignored.
+                if (
+                    payload.get("round") is not None
+                    and payload.get("round") != self.fj_round
+                ):
+                    return
+                if team_id is not None and self._fj_open:
                     self._fj_submitted.discard(team_id)
-                    if team_id in self.teams and self._fj_open:
-                        for dev in list(self.devices.values()):
-                            if (
-                                dev.team_id == team_id
-                                and dev.captain
-                                and not dev.kicked
-                            ):
-                                self._send(dev, {
-                                    "type": "prompt_fj",
-                                    "max_wager": self._fj_cap_for(dev),
-                                })
+                    for dev in list(self.devices.values()):
+                        if (
+                            dev.team_id == team_id
+                            and dev.captain
+                            and not dev.kicked
+                        ):
+                            self._send(dev, {
+                                "type": "prompt_fj",
+                                "max_wager": self._fj_cap_for(dev),
+                            })
 
     def make_poll_timer(self):
         from PyQt6.QtCore import QTimer
