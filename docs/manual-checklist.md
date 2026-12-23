@@ -98,17 +98,17 @@ audio_video_reveal or spotify).
 
 ## 7. Boosts (hidden question + host reveal)
 
-- [ ] Open a `boost: true` clue. — Expected: moderator meta shows BOOST; boost row (team dropdown + Assign/Cancel) visible; the player display hides the question text/media ("BOOST — question hidden…"); the clicked clue tile on the host board now shows question-specific controls (Close, etc.).
+- [ ] Open a `boost: true` clue. — Expected: moderator meta shows BOOST; boost row (team dropdown + Assign / Reveal question / Cancel) visible under the clue text; the player display hides the question text/media ("BOOST — question hidden…"); the clicked clue tile on the host board shows no shared buttons (only media controls once a media boost is revealed).
 - [ ] Assign the boost to a team that has a captain online. — Expected: only that team's captain phone receives the wager prompt (0–1000); other phones and non-captain phones on that team get nothing; moderator shows "waiting for the captain's wager".
 - [ ] Try to open buzzers before the wager / on any boost clue. — Expected: blocked with an explanation note (boosts don't use buzzers).
 - [ ] Submit wagers of 0 and 1000 from the captain; also try −1 and 1001. — Expected: 0 and 1000 are accepted (`wager_accepted`, moderator shows the wager); out-of-range values are rejected/not accepted.
 - [ ] Have a non-captain attempt a wager (e.g. stale/replayed prompt). — Expected: rejected (`not_captain`); game state unchanged.
-- [ ] After the wager is accepted, check the display and the clicked clue tile. — Expected: the question is **still hidden**; the tile now shows a **Reveal question** button; judging buttons stay disabled until the host clicks it. No extra buzz is required — the assigned team already has the floor.
-- [ ] Click **Reveal question** in the clue tile. — Expected: the boost question (text/media) appears on the player display (boost media resumes), the tile switches to the normal question controls, and ✓Correct/✗Wrong become enabled. The sidebar/moderator status also updates.
+- [ ] After the wager is accepted, check the display and the moderator panel. — Expected: the question is **still hidden**; the **Reveal question** button in the boost row under the clue text becomes enabled; judging buttons stay disabled until the host clicks it. No extra buzz is required — the assigned team already has the floor.
+- [ ] Click **Reveal question** in the moderator panel. — Expected: the boost question (text/media) appears on the player display (boost media resumes; media boost clues now show their tile media controls), the Reveal question button hides, and ✓Correct/✗Wrong become enabled. The moderator status also updates.
 - [ ] Judge the boost correctly, then wrongly (two boost clues). — Expected: score changes by the **wager**, not the clue value, in both cases; correct reveals the answer; wrong keeps the answer hidden and ends the boost; use Show answer/Close clue to finish.
 - [ ] Cancel boost before the wager (after assigning). — Expected: assignment cleared, captain's open prompt is closed (`prompt_closed`), clue becomes a normal visible clue that any team can buzz on. Cancel is unavailable once the wager gave the team the floor.
 - [ ] Assign a boost to a team with no captain online. — Expected: moderator stays in "waiting for wager" with no prompt delivered anywhere and no crash; appointing a captain in the panel (§9) unblocks it (re-assign if needed).
-- [ ] All question-specific controls in the clicked clue tile — Expected: for media clues the tile shows Pause/Resume and Replay (Spotify too, plus the Spotify button); for Spotify the tile shows Pause/Resume + Spotify; Correct/Wrong, Show answer and Close are also available there; buttons appear/disappear contextually without clipping.
+- [ ] Question controls split — Expected: the clicked clue tile only shows media-specific controls: Play/Pause and Replay for media clues, or Play/Pause and the Spotify button for Spotify clues (text clues and hidden boosts show none); Correct/Wrong, Show answer, Close, Reveal question and boost controls (Assign / Reveal question / Cancel) live in the moderator panel under the question text; buttons appear/disappear contextually without clipping.
 
 ## 8. Final Jeopardy — review, winner and tie
 

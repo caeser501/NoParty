@@ -14,6 +14,7 @@ from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QPushButton,
     QSizePolicy,
     QWidget,
@@ -141,51 +142,40 @@ class QuestionCard(CardLabel):
 
 
 class ClueTileControls(QFrame):
-    """Question-specific buttons shown inside the clicked clue tile."""
+    """Media controls shown inside the clicked clue tile (media types only).
+
+    Shared clue controls (Correct/Wrong, Show answer, Close, boost controls)
+    live in the moderator panel under the question text; only transport
+    controls that are specific to media clues belong on the tile itself.
+    """
 
     def __init__(self, game, parent=None):
         super().__init__(parent)
         self.game = game
         self.setObjectName("clueTileControls")
-        self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(4, 4, 4, 4)
-        self.grid.setSpacing(2)
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(4, 4, 4, 4)
+        self.row.setSpacing(6)
 
         def make(icon_name, tooltip, slot):
             btn = QPushButton(self)
             btn.setObjectName("clueTileButton")
             btn.setIcon(get_icon(icon_name))
             btn.setIconSize(QSize(16, 16))
+            btn.setFixedSize(38, 34)
             btn.setToolTip(tooltip)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setSizePolicy(
-                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-            )
             btn.clicked.connect(slot)
             return btn
 
-        self.correct_btn = make("check", "Correct", lambda: game.resolve_answer(True))
-        self.wrong_btn = make("cross", "Wrong", lambda: game.resolve_answer(False))
-        self.reveal_question_btn = make(
-            "eye", "Reveal question", game.reveal_boost_question
-        )
-        self.cancel_boost_btn = make("cross", "Cancel boost", game.cancel_boost)
-        self.show_answer_btn = make("eye", "Show answer", game.reveal_answer)
         self.pause_btn = make("pause", "Pause", self._toggle_pause)
         self.replay_btn = make("replay", "Replay", game.restart_media)
         self.spotify_btn = make("spotify", "Open in Spotify app", game.open_spotify)
-        self.close_btn = make("back", "Close clue", game.close_question)
-        self._buttons = [
-            self.correct_btn,
-            self.wrong_btn,
-            self.reveal_question_btn,
-            self.cancel_boost_btn,
-            self.pause_btn,
-            self.replay_btn,
-            self.spotify_btn,
-            self.show_answer_btn,
-            self.close_btn,
-        ]
+        self.row.addStretch(1)
+        self.row.addWidget(self.pause_btn)
+        self.row.addWidget(self.replay_btn)
+        self.row.addWidget(self.spotify_btn)
+        self.row.addStretch(1)
         self.hide()
 
     def _toggle_pause(self):
@@ -203,46 +193,15 @@ class ClueTileControls(QFrame):
         boost_hidden = bool(
             q.boost and not g._boost_cancelled and not g.boost_question_revealed
         )
-        can_judge = bool(
-            g.buzz_team_id is not None
-            and not g.answered
-            and not boost_hidden
-        )
-        reveal_q = bool(
-            q.boost
-            and not g._boost_cancelled
-            and not g.boost_question_revealed
-            and g.active_wager is not None
-            and g.buzz_team_id is not None
-        )
-        cancel_boost = bool(
-            q.boost
-            and not g._boost_cancelled
-            and not g.answered
-            and not g.answer_revealed
-            and g.buzz_team_id is None
-        )
+        # Text clues and a hidden boost question have no tile controls.
         media_controls = q.type != "text" and not boost_hidden
-        self.correct_btn.setVisible(can_judge)
-        self.wrong_btn.setVisible(can_judge)
-        self.reveal_question_btn.setVisible(reveal_q)
-        self.cancel_boost_btn.setVisible(cancel_boost)
         self.pause_btn.setVisible(media_controls)
         paused = g.media.paused
         self.pause_btn.setIcon(get_icon("play" if paused else "pause"))
         self.pause_btn.setToolTip("Resume" if paused else "Pause")
         self.replay_btn.setVisible(media_controls and q.type != "spotify")
         self.spotify_btn.setVisible(q.type == "spotify" and not boost_hidden)
-        self.show_answer_btn.setVisible(not g.answer_revealed and not boost_hidden)
-        self.close_btn.setVisible(True)
-
-        while self.grid.count():
-            item = self.grid.takeAt(0)
-            del item
-        shown = [b for b in self._buttons if not b.isHidden()]
-        for i, btn in enumerate(shown):
-            self.grid.addWidget(btn, i // 2, i % 2)
-        self.setVisible(bool(shown))
+        self.setVisible(self.pause_btn.isVisible() or self.spotify_btn.isVisible())
 
 
 class BoardWidget(QWidget):

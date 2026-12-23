@@ -201,6 +201,13 @@ class ModeratorPanel(QWidget):
         self._boost_assign_btn = _icon(QPushButton("Assign boost"), "boost")
         self._boost_assign_btn.clicked.connect(self._on_assign_boost)
         boost_btn_row.addWidget(self._boost_assign_btn)
+        self._reveal_question_btn = _icon(QPushButton("Reveal question"), "eye")
+        self._reveal_question_btn.setToolTip(
+            "Show the hidden boost question on the player display after the "
+            "captain's wager is locked in"
+        )
+        self._reveal_question_btn.clicked.connect(self._on_reveal_boost_question)
+        boost_btn_row.addWidget(self._reveal_question_btn)
         self._boost_cancel_btn = _icon(QPushButton("Cancel boost"), "cross")
         self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
         boost_btn_row.addWidget(self._boost_cancel_btn)
@@ -210,6 +217,7 @@ class ModeratorPanel(QWidget):
             self._boost_label,
             self._boost_combo,
             self._boost_assign_btn,
+            self._reveal_question_btn,
             self._boost_cancel_btn,
         )
 
@@ -402,6 +410,10 @@ class ModeratorPanel(QWidget):
 
     def _on_cancel_boost(self):
         self.game.cancel_boost()
+        self._refresh()
+
+    def _on_reveal_boost_question(self):
+        self.game.reveal_boost_question()
         self._refresh()
 
     def _on_skip_board(self):
@@ -678,6 +690,7 @@ class ModeratorPanel(QWidget):
             widget.setVisible(is_boost)
         if not is_boost:
             self._boost_assign_btn.setEnabled(False)
+            self._reveal_question_btn.setEnabled(False)
             self._boost_cancel_btn.setEnabled(False)
         if is_boost:
             self._populate_boost_combo()
@@ -688,6 +701,15 @@ class ModeratorPanel(QWidget):
                 and not g.answered
                 and not g.answer_revealed
                 and self._boost_combo.count() > 0
+            )
+            self._reveal_question_btn.setVisible(
+                not g.boost_question_revealed and not g.answer_revealed
+            )
+            self._reveal_question_btn.setEnabled(
+                g.active_wager is not None
+                and g.buzz_team_id is not None
+                and not g.boost_question_revealed
+                and not g.answered
             )
             self._boost_cancel_btn.setEnabled(
                 g.buzz_team_id is None and not g.answered
@@ -726,7 +748,7 @@ class ModeratorPanel(QWidget):
                 )
             return (
                 f"BOOST wager {g.active_wager} by {name} — press "
-                "“Reveal question” in the clue tile."
+                "“Reveal question” to show the clue."
             )
         if g.buzz_team_id is not None:
             text = (

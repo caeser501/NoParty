@@ -307,9 +307,19 @@ class TestMediaAndBoostClicks:
         _click(_card_for(ui.host, q), ui.qapp)
         assert ui.display.current_page == "question"
         controls = ui.host.board_widget._controls
-        # question-specific controls live in the clicked clue tile
+        # only media-specific controls live in the clicked clue tile
         assert controls.pause_btn.isVisible()
         assert controls.replay_btn.isVisible()
+        assert not controls.spotify_btn.isVisible()
+        for shared in (
+            "correct_btn",
+            "wrong_btn",
+            "reveal_question_btn",
+            "cancel_boost_btn",
+            "show_answer_btn",
+            "close_btn",
+        ):
+            assert not hasattr(controls, shared)
         _click(controls.pause_btn, ui.qapp)
         assert ui.media.paused is True
         assert controls.pause_btn.toolTip() == "Resume"
@@ -317,7 +327,7 @@ class TestMediaAndBoostClicks:
         assert ui.media.paused is False
         assert controls.pause_btn.toolTip() == "Pause"
         _click(controls.replay_btn, ui.qapp)
-        _click(controls.close_btn, ui.qapp)
+        _click(ui.panel._close_btn, ui.qapp)
         assert ui.game.current_question is None
         # sidebar controls still work too
         q2 = next(
@@ -360,7 +370,7 @@ class TestMediaAndBoostClicks:
         )
         ui.qapp.processEvents()
         # no second buzz needed, but judging waits for the host to reveal the
-        # hidden boost question via the button inside the clicked clue tile
+        # hidden boost question from the moderator panel under the clue text
         assert ui.game.buzz_team_id == target.id
         assert ui.game.question_visible is False
         assert not ui.panel._correct_btn.isEnabled()
@@ -369,10 +379,14 @@ class TestMediaAndBoostClicks:
         assert ui.host.board_widget._control_card is (
             ui.host.board_widget.question_cards[col][row]
         )
-        assert controls.reveal_question_btn.isVisible()
-        _click(controls.reveal_question_btn, ui.qapp)
+        # text boost has no tile media controls; reveal is a shared button
+        assert not controls.isVisible()
+        assert not ui.panel._reveal_question_btn.isHidden()
+        assert ui.panel._reveal_question_btn.isEnabled()
+        _click(ui.panel._reveal_question_btn, ui.qapp)
         assert ui.game.question_visible is True
         assert ui.panel._correct_btn.isEnabled()
+        assert ui.panel._reveal_question_btn.isHidden()
 
         _click(ui.panel._correct_btn, ui.qapp)
         assert ui.game.scores[target.id] == 400
@@ -427,18 +441,19 @@ class TestMediaAndBoostClicks:
         )
         ui.qapp.processEvents()
         assert ui.game.buzz_team_id == target.id
-        # question hidden until the host clicks the in-tile reveal button
+        # question hidden until the host clicks Reveal question in the panel
         assert ui.game.question_visible is False
         assert not ui.panel._correct_btn.isEnabled()
         controls = ui.host.board_widget._controls
         assert ui.host.board_widget._control_card is (
             ui.host.board_widget.question_cards[col][row]
         )
-        assert controls.reveal_question_btn.isVisible()
-        _click(controls.reveal_question_btn, ui.qapp)
+        assert not controls.isVisible()
+        assert ui.panel._reveal_question_btn.isEnabled()
+        _click(ui.panel._reveal_question_btn, ui.qapp)
         assert ui.game.question_visible is True
         assert ui.panel._correct_btn.isEnabled()
-        assert not controls.reveal_question_btn.isVisible()
+        assert ui.panel._reveal_question_btn.isHidden()
         _click(ui.panel._wrong_btn, ui.qapp)  # answer stays hidden, clue ends
         assert ui.game.answer_revealed is False
         _click(ui.panel._reveal_btn, ui.qapp)

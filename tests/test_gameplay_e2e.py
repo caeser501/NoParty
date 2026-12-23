@@ -751,13 +751,15 @@ def test_full_game_night_end_to_end(night):
     assert c.buzz_open is False
     assert media.paused is True
 
-    # Host judges Correct using the clue-tile control on the clicked card.
+    # Host judges Correct from the moderator panel; the clicked tile only
+    # carries media-specific controls (none for this text clue).
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card1
-    assert controls.correct_btn.isVisible()
-    assert controls.wrong_btn.isVisible()
+    assert controls.isVisible() is False
+    assert panel._correct_btn.isEnabled()
+    assert panel._wrong_btn.isEnabled()
     alice.drain()
-    _click(controls.correct_btn, qapp, visible=True)
+    _click(panel._correct_btn, qapp, visible=True)
     expected_scores["beta"] += q1.value
     assert game.scores["beta"] == q1.value == expected_scores["beta"]
     assert game.answer_revealed is True
@@ -778,8 +780,8 @@ def test_full_game_night_end_to_end(night):
         m.get("type") == "answer_result" for m in alice.collect(0.08)
     ), "correct answer result must only go to the answering team"
 
-    # Close clue via the clicked tile's Close button.
-    _click(controls.close_btn, qapp, visible=True)
+    # Close the clue from the moderator panel.
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
     assert display.current_page == "board"
     assert card1.text == ""
@@ -810,8 +812,8 @@ def test_full_game_night_end_to_end(night):
     assert panel._boost_assign_btn.isEnabled()
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card_b
-    assert controls.reveal_question_btn.isVisible() is False
-    assert controls.correct_btn.isVisible() is False
+    assert controls.isVisible() is False
+    assert panel._reveal_question_btn.isEnabled() is False
     night.pump(0.03)
     for phone in (alice, bob, cara):
         _assert_no_text(phone.collect(0.02), qb.question, qb.answer)
@@ -846,7 +848,8 @@ def test_full_game_night_end_to_end(night):
         message="boost assignment to lock the combo",
     )
     assert game.question_visible is False
-    assert controls.reveal_question_btn.isVisible() is False
+    assert panel._reveal_question_btn.isEnabled() is False
+    assert controls.isVisible() is False
 
     # Captain wagers over the real WebSocket; the team gets the floor with
     # no extra buzz.
@@ -870,22 +873,22 @@ def test_full_game_night_end_to_end(night):
     assert game.question_visible is False
     assert display.question_widget.question_label.text() != qb.question
     assert display.question_widget.answer_label.text() == ""
-    assert controls.reveal_question_btn.isVisible()
-    assert controls.correct_btn.isVisible() is False
+    assert panel._reveal_question_btn.isEnabled()
+    assert controls.isVisible() is False
     assert panel._correct_btn.isEnabled() is False
     night.pump(0.05)
     for phone in (alice, bob, cara):
         _assert_no_text(phone.collect(0.02), qb.question, qb.answer)
 
-    # Host clicks Reveal question inside the clicked clue tile.
-    _click(controls.reveal_question_btn, qapp, visible=True)
+    # Host clicks Reveal question in the moderator panel under the clue text.
+    _click(panel._reveal_question_btn, qapp, visible=True)
     assert game.boost_question_revealed is True
     assert game.question_visible is True
     assert display.question_widget.question_label.text() == qb.question
     assert media.isHidden() is False
     assert media.paused is False
-    assert controls.reveal_question_btn.isVisible() is False
-    assert controls.correct_btn.isVisible() and controls.wrong_btn.isVisible()
+    assert panel._reveal_question_btn.isHidden() is True
+    assert controls.isVisible() is False
     assert panel._correct_btn.isEnabled() and panel._wrong_btn.isEnabled()
 
     # Host judges Correct from the moderator panel; boost scores the wager.
@@ -944,7 +947,7 @@ def test_full_game_night_end_to_end(night):
     _click(controls.pause_btn, qapp, visible=True)
     assert media.paused is False and media._timer.isActive() is True
 
-    _click(controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
     assert media._full_pixmap is None
     assert media._timer.isActive() is False
@@ -974,8 +977,8 @@ def test_full_game_night_end_to_end(night):
     assert media._video_revealed is False
     assert media._video_widget.isHidden() is True
 
-    # Wrong via the clue-tile button: answer/video stay hidden.
-    _click(controls.wrong_btn, qapp, visible=True)
+    # Wrong from the moderator panel: answer/video stay hidden.
+    _click(panel._wrong_btn, qapp, visible=True)
     expected_scores["alpha"] -= qav.value
     assert game.scores["alpha"] == expected_scores["alpha"] == -500
     assert game.answer_revealed is False
@@ -991,8 +994,8 @@ def test_full_game_night_end_to_end(night):
     }
 
     # Show answer reveals the answer and the video (real media.reveal call).
-    assert controls.show_answer_btn.isVisible()
-    _click(controls.show_answer_btn, qapp, visible=True)
+    assert panel._reveal_btn.isEnabled()
+    _click(panel._reveal_btn, qapp, visible=True)
     assert game.answer_revealed is True
     assert game.answered is True
     assert c.buzz_open is False
@@ -1001,7 +1004,7 @@ def test_full_game_night_end_to_end(night):
     assert media._video_revealed is True
     assert media._video_widget.isHidden() is False
     assert qav.answer in display.question_widget.answer_label.text()
-    _click(controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
 
     # Deliberately missing audio loads with a placeholder, not a crash.
@@ -1015,7 +1018,7 @@ def test_full_game_night_end_to_end(night):
     assert "unavailable" in media._image_label.text()
     assert display.question_widget.question_label.text() == qmiss.question
     assert c.buzz_open is True
-    _click(host.board_widget._controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
 
     # ---- 5) Spotify question: Open in Spotify app + buzz media toggle ----
@@ -1065,8 +1068,11 @@ def test_full_game_night_end_to_end(night):
 
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card_s
-    assert controls.correct_btn.isVisible()
-    _click(controls.correct_btn, qapp, visible=True)
+    assert controls.pause_btn.isVisible()
+    assert controls.spotify_btn.isVisible()
+    assert not controls.replay_btn.isVisible()
+    assert panel._correct_btn.isEnabled()
+    _click(panel._correct_btn, qapp, visible=True)
     expected_scores["beta"] += qs.value
     assert game.scores["beta"] == expected_scores["beta"] == 200
     assert game.answer_revealed is True
@@ -1079,7 +1085,7 @@ def test_full_game_night_end_to_end(night):
         "correct": True,
         "answer": qs.answer,
     }
-    _click(controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
     assert night.media_toggles == [True, True]
 
@@ -1123,7 +1129,7 @@ def test_full_game_night_end_to_end(night):
     assert display.question_widget.question_label.text() == qimg.question
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card_img
-    _click(controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
     assert display.current_page == "board"
     assert panel._qr_btn.isEnabled() is True
@@ -1355,12 +1361,13 @@ def test_qtimer_poll_delivers_events_without_manual_poll(night):
     assert night.sounds[-1] == "stumped.wav"
 
 
-def test_boost_wrong_wager_deducts_via_clue_tile(night):
+def test_boost_wrong_wager_deducts_via_panel_controls(night):
     qapp = night.qapp
     c = night.controller
     game = night.game
     host = night.host
     display = night.display
+    panel = night.panel
 
     cara = night.connect()
     joined = _join(night, cara, "gamma", "Cara")
@@ -1413,8 +1420,9 @@ def test_boost_wrong_wager_deducts_via_clue_tile(night):
     assert display.question_widget.answer_label.text() == ""
 
     controls = host.board_widget._controls
-    assert controls.reveal_question_btn.isVisible()
-    _click(controls.reveal_question_btn, qapp, visible=True)
+    assert controls.isVisible() is False
+    assert panel._reveal_question_btn.isEnabled()
+    _click(panel._reveal_question_btn, qapp, visible=True)
     assert game.boost_question_revealed is True
     assert game.question_visible is True
     assert qb.question in display.question_widget.question_label.text()
@@ -1423,7 +1431,7 @@ def test_boost_wrong_wager_deducts_via_clue_tile(night):
 
     # Wrong on a boost deducts the wager, locks the floor and keeps the answer
     # hidden until the host explicitly shows it.
-    _click(controls.wrong_btn, qapp, visible=True)
+    _click(panel._wrong_btn, qapp, visible=True)
     assert game.scores["gamma"] == -wager
     assert game.answer_revealed is False
     assert game.answered is True
@@ -1441,11 +1449,11 @@ def test_boost_wrong_wager_deducts_via_clue_tile(night):
         "answer": "",
     }
 
-    assert controls.show_answer_btn.isVisible()
-    _click(controls.show_answer_btn, qapp, visible=True)
+    assert panel._reveal_btn.isEnabled()
+    _click(panel._reveal_btn, qapp, visible=True)
     assert game.answer_revealed is True
     assert qb.answer in display.question_widget.answer_label.text()
-    _click(controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
 
 
@@ -1497,9 +1505,8 @@ def test_all_teams_locked_out_after_wrong_answers(night):
             lambda tid=team_id: game.buzz_team_id == tid,
             message=f"{team_id} buzz delivery",
         )
-        # Exercise both the sidebar Wrong button and the clue-tile Wrong button.
-        wrong_btn = panel._wrong_btn if i == 0 else controls.wrong_btn
-        _click(wrong_btn, qapp, visible=True)
+        # Wrong always comes from the moderator panel under the clue text.
+        _click(panel._wrong_btn, qapp, visible=True)
         locked.add(team_id)
         assert game.locked_out_team_ids == locked
         assert game.scores[team_id] == -q1.value
@@ -1540,13 +1547,13 @@ def test_all_teams_locked_out_after_wrong_answers(night):
     night.pump(0.03)
     assert game.buzz_team_id is None
 
-    assert controls.show_answer_btn.isVisible()
-    _click(controls.show_answer_btn, qapp, visible=True)
+    assert panel._reveal_btn.isEnabled()
+    _click(panel._reveal_btn, qapp, visible=True)
     assert game.answer_revealed is True
     assert game.answered is True
     assert c.buzz_open is False
     assert q1.answer in display.question_widget.answer_label.text()
-    _click(controls.close_btn, qapp, visible=True)
+    _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
 
 
