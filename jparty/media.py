@@ -110,7 +110,7 @@ class QuestionMediaWidget(QWidget):
         self._spotify_label.setWordWrap(True)
         self._spotify_label.hide()
         self._layout.addWidget(self._spotify_label)
-        self._spotify_button = QPushButton("Open in Spotify", self)
+        self._spotify_button = QPushButton("Open in Spotify app", self)
         self._spotify_button.hide()
         self._spotify_button.clicked.connect(self.open_spotify)
         spotify_row = QHBoxLayout()

@@ -167,6 +167,7 @@ class BuzzerController(QObject):
         self._wager_accepted_round: int | None = None
         # incremented on every FJ prompt; stamped on FJ submissions
         self.fj_round = 0
+        self._game_started_name: str | None = None
 
         # open prompts
         self._wager_team_id: str | None = None
@@ -380,12 +381,14 @@ class BuzzerController(QObject):
 
     def game_started(self, session_name: str):
         with self._lock:
+            self._game_started_name = session_name
             for dev in list(self.devices.values()):
                 if not dev.kicked:
                     self._send(dev, {"type": "game_started", "session": session_name})
 
     def game_reset(self):
         with self._lock:
+            self._game_started_name = None
             self.buzz_open = False
             self.allowed_team_ids = None
             self._buzz_winner = None
@@ -561,7 +564,24 @@ class BuzzerController(QObject):
             "device": {"id": device.id, "name": device.name},
             "team": dict(self.teams[team_id]),
             "captain": device.captain,
+            "buzz_open": self.buzz_open,
+            "game_started": self._game_started_name,
         })
+        # Replay any open prompt so late joiners / reconnecting captains get it.
+        if device.captain and not device.kicked:
+            if self._wager_team_id == team_id:
+                lo, hi = self._wager_range
+                self._send(ws, {
+                    "type": "prompt_wager",
+                    "min": lo,
+                    "max": hi,
+                    "question": self._wager_label,
+                })
+            elif self._fj_open and team_id not in self._fj_submitted:
+                self._send(ws, {
+                    "type": "prompt_fj",
+                    "max_wager": self._fj_cap_for(device),
+                })
         self._events.put(("join", {"device": self._snapshot(device), "rebound": rebound}))
         logger.info("device joined: %s (%s) team=%s", name, device.id[:8], team_id)
         if old_ws is not None and old_ws is not ws:

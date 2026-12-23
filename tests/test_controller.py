@@ -636,6 +636,25 @@ class TestDeviceLifecycle:
         assert len(code) == 4
         assert all(c in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for c in code)
 
+    def test_join_replays_game_started_and_buzz_state(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            harness.controller.game_started("Test Game")
+            harness.controller.open_buzzers()
+            ws = await connect(harness)
+            try:
+                resp = await join(ws, room, "quokkas", "Late")
+                assert resp["type"] == "joined"
+                assert resp["game_started"] == "Test Game"
+                assert resp["buzz_open"] is True
+                harness.controller.close_buzzers()
+                opened = await recv(ws)
+                assert opened == {"type": "buzz_open", "open": False}
+            finally:
+                ws.close()
+
+        run(scenario())
+
     def test_queued_buzz_dropped_when_device_kicked_before_poll(self, harness):
         async def scenario():
             room = harness.controller.room_code

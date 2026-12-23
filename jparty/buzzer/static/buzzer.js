@@ -39,7 +39,10 @@
         teamId: null,
         teamName: "",
         captain: false,
+        buzzOpen: false,        // server buzzer gate state
         teamsLoaded: false,     // team list fetched for the current room code
+        teamsRoom: null,        // room code the loaded team list belongs to
+        pendingRoom: null,      // room code awaiting a get_teams response
         wagerPrompt: null,      // {min, max} while a wager prompt is open
         fjPrompt: null,         // {max_wager} while FJ submission is open
         lastJoin: null          // last join message, for re-binding on reconnect
@@ -58,9 +61,6 @@
         });
         document.body.dataset.page = name;
         if (name === "buzz") {
-            // The HTML button starts disabled; enable it whenever the buzz
-            // page becomes active (game start, after wager/FJ, on reconnect).
-            els.buzzButton.disabled = false;
             refreshCurrentPage();
         }
     }
@@ -79,7 +79,8 @@
             els.captainBadge.classList.toggle("hidden", !state.captain);
             els.buzzCaptainBadge.classList.toggle("hidden", !state.captain);
             if (page === "buzz") {
-                els.buzzButton.disabled = false;
+                // Only enabled while the server has the buzzers open.
+                els.buzzButton.disabled = !(state.joined && state.buzzOpen);
             }
         }
     }
@@ -233,6 +234,11 @@
     function handleServerMessage(msg) {
         switch (msg.type) {
             case "teams":
+                if (state.pendingRoom) {
+                    state.teamsRoom = state.pendingRoom;
+                    state.pendingRoom = null;
+                    state.teamsLoaded = true;
+                }
                 populateTeams(msg.teams || []);
                 break;
 
@@ -245,9 +251,18 @@
                 state.teamId = msg.team ? msg.team.id : null;
                 state.teamName = msg.team ? msg.team.name : "";
                 state.captain = !!msg.captain;
-                if (msg.token) setDeviceToken(msg.token);
+                state.buzzOpen = !!msg.buzz_open;
+                if (msg.token) {
+                    setDeviceToken(msg.token);
+                    if (state.lastJoin) state.lastJoin.token = msg.token;
+                }
                 refreshCurrentPage();
-                showPage("waiting");
+                if (msg.game_started) {
+                    els.sessionLabel.textContent = "— " + msg.game_started;
+                    showPage("buzz");
+                } else {
+                    showPage("waiting");
+                }
                 break;
 
             case "game_started":
@@ -257,6 +272,7 @@
 
             case "game_reset":
                 els.sessionLabel.textContent = "";
+                state.buzzOpen = false;
                 if (state.joined) {
                     state.wagerPrompt = null;
                     state.fjPrompt = null;
@@ -265,7 +281,8 @@
                 break;
 
             case "buzz_open":
-                // Buzzer state is purely server-side; feedback comes via buzz_result.
+                state.buzzOpen = !!msg.open;
+                refreshCurrentPage();
                 break;
 
             case "buzz_result":
@@ -389,7 +406,6 @@
             els.teamSelect.appendChild(opt);
         });
         els.teamSelect.disabled = false;
-        state.teamsLoaded = true;
         hideJoinError();
     }
 
@@ -404,9 +420,11 @@
         if (!room) { showJoinError("Please enter the room code."); return; }
         if (!name) { showJoinError("Please enter your name."); return; }
 
-        if (!state.teamsLoaded) {
+        if (!state.teamsLoaded || state.teamsRoom !== room) {
             // First step: validate the room by fetching its team list.
+            state.pendingRoom = room;
             if (!send({ type: "get_teams", room_code: room })) {
+                state.pendingRoom = null;
                 showJoinError("Not connected to the server yet — try again.");
             }
             return;
@@ -438,6 +456,8 @@
     // Room code changed → team list must be fetched again.
     function handleRoomCodeInput() {
         state.teamsLoaded = false;
+        state.teamsRoom = null;
+        state.pendingRoom = null;
         els.teamSelect.innerHTML = '<option value="" disabled selected>Pick a team</option>';
         els.teamSelect.disabled = true;
         hideJoinError();
@@ -445,15 +465,18 @@
 
     // ----------------------------------------------------------- buzz button
     function doBuzz() {
-        if (!state.joined) return;
+        if (!state.joined || !state.buzzOpen) return;
         var now = Date.now();
         if (now - lastBuzzAt < BUZZ_DEBOUNCE_MS) return;
+        if (!send({ type: "buzz" })) {
+            showToast("Not connected — try again", "error");
+            return;
+        }
         lastBuzzAt = now;
         els.buzzButton.classList.remove("pressed");
         // force reflow so the animation can replay
         void els.buzzButton.offsetWidth;
         els.buzzButton.classList.add("pressed");
-        send({ type: "buzz" });
     }
 
     function handleBuzzKeydown(event) {
@@ -506,7 +529,10 @@
             return;
         }
         hideInlineError(els.wagerError);
-        send({ type: "wager", amount: value });
+        if (!send({ type: "wager", amount: value })) {
+            showInlineError(els.wagerError, "Not connected — try again.");
+            return;
+        }
         state.wagerPrompt = null;
         showPage("buzz");
     }
@@ -559,7 +585,10 @@
             return;
         }
         hideInlineError(els.fjError);
-        send({ type: "fj_answer", wager: value, answer: answer });
+        if (!send({ type: "fj_answer", wager: value, answer: answer })) {
+            showInlineError(els.fjError, "Not connected — try again.");
+            return;
+        }
         state.fjPrompt = null;
         showPage("buzz");
     }
