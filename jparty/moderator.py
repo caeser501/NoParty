@@ -318,6 +318,7 @@ class ModeratorPanel(QWidget):
         g.teams_changed.connect(self._refresh)
         g.question_selected.connect(self._on_question_selected)
         g.question_visibility_changed.connect(self._refresh)
+        g.answer_revealed_changed.connect(self._refresh)
         g.join_screen_changed.connect(self._refresh)
         g.media_state_changed.connect(self._refresh)
         g.buzz_winner.connect(self._refresh)
@@ -659,7 +660,9 @@ class ModeratorPanel(QWidget):
         self._correct_btn.setEnabled(can_judge)
         self._wrong_btn.setEnabled(can_judge)
         self._close_btn.setEnabled(q is not None)
-        self._reveal_btn.setEnabled(q is not None and not g.answer_revealed)
+        self._reveal_btn.setEnabled(
+            q is not None and not g.answer_revealed and g.question_visible
+        )
 
         is_boost = (
             q is not None and q.boost and playing and not g._boost_cancelled
@@ -709,6 +712,11 @@ class ModeratorPanel(QWidget):
             and not g.boost_question_revealed
         ):
             name = g.team_name(g.boost_team_id) if g.boost_team_id else "Team"
+            if g.buzz_team_id is None:
+                return (
+                    f"BOOST wager {g.active_wager} by {name} — answering phone "
+                    "removed; press Cancel boost or Close clue."
+                )
             return (
                 f"BOOST wager {g.active_wager} by {name} — press "
                 "“Reveal question” in the clue tile."
@@ -822,7 +830,9 @@ class ModeratorPanel(QWidget):
 
     def _refresh_controls(self):
         g = self.game
-        self._qr_btn.setEnabled(g.current_question is None)
+        self._qr_btn.setEnabled(
+            g.phase is Phase.PLAYING and g.current_question is None
+        )
         self._qr_btn.setText(
             "Hide join QR" if g.join_screen_requested else "Show join QR"
         )
@@ -831,7 +841,10 @@ class ModeratorPanel(QWidget):
         )
         q = g.current_question
         is_spotify = q is not None and getattr(q, "type", None) == "spotify"
-        media_controls = q is not None and g.media.has_media
+        visible = g.question_visible if q is not None else False
+        media_controls = (
+            q is not None and g.media.has_media and visible
+        )
         has_transport = media_controls and not is_spotify
         self._pause_btn.setEnabled(media_controls)
         self._stop_btn.setEnabled(has_transport)

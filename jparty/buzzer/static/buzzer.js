@@ -167,6 +167,27 @@
         return token;
     }
 
+    // ---------------------------------------------------------- last name
+    var LAST_NAME_KEY = "noparty_last_name";
+
+    function loadLastName() {
+        try {
+            return window.localStorage.getItem(LAST_NAME_KEY) || "";
+        } catch (e) {
+            return "";
+        }
+    }
+
+    function saveLastName(name) {
+        name = (name || "").trim();
+        if (!name) return;
+        try {
+            window.localStorage.setItem(LAST_NAME_KEY, name);
+        } catch (e) {
+            // Private mode / storage disabled: ignore.
+        }
+    }
+
     // ------------------------------------------------------------ websocket
     function wsUrl() {
         return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/buzzersocket";
@@ -588,6 +609,7 @@
     function sendJoin(room, name, teamId) {
         if (state.joining) return true;
         state.joining = true;
+        saveLastName(name);
         var ok = send({
             type: "join",
             room_code: room,
@@ -833,13 +855,18 @@
         var params = new URLSearchParams(location.search);
         var roomParam = params.get("room");
         if (roomParam) els.roomCode.value = roomParam.trim().toUpperCase();
+        var savedName = loadLastName();
+        if (savedName) els.playerName.value = savedName;
 
         ensureDeviceToken();
 
         els.joinForm.addEventListener("submit", handleJoinSubmit);
         els.roomCode.addEventListener("input", handleRoomCodeInput);
         els.roomCode.addEventListener("blur", function () { scheduleTeamsFetch(0); });
-        els.playerName.addEventListener("blur", function () { scheduleTeamsFetch(0); });
+        els.playerName.addEventListener("blur", function () {
+            saveLastName(currentName());
+            scheduleTeamsFetch(0);
+        });
         els.rejoinButton.addEventListener("click", rejoinAfterKick);
         els.buzzButton.addEventListener("click", doBuzz);
         els.wagerForm.addEventListener("submit", handleWagerSubmit);

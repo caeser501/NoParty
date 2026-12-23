@@ -163,6 +163,7 @@ class ClueTileControls(QFrame):
         self.correct_btn = make("✓ Correct", lambda: game.resolve_answer(True))
         self.wrong_btn = make("✗ Wrong", lambda: game.resolve_answer(False))
         self.reveal_question_btn = make("Reveal question", game.reveal_boost_question)
+        self.cancel_boost_btn = make("Cancel boost", game.cancel_boost)
         self.show_answer_btn = make("Show answer", game.reveal_answer)
         self.pause_btn = make("Pause", self._toggle_pause)
         self.replay_btn = make("Replay", game.restart_media)
@@ -172,6 +173,7 @@ class ClueTileControls(QFrame):
             self.correct_btn,
             self.wrong_btn,
             self.reveal_question_btn,
+            self.cancel_boost_btn,
             self.pause_btn,
             self.replay_btn,
             self.spotify_btn,
@@ -205,11 +207,21 @@ class ClueTileControls(QFrame):
             and not g._boost_cancelled
             and not g.boost_question_revealed
             and g.active_wager is not None
+            and g.buzz_team_id is not None
+        )
+        cancel_boost = bool(
+            q.boost
+            and not g._boost_cancelled
+            and not g.answered
+            and not g.answer_revealed
+            and g.boost_team_id is not None
+            and g.buzz_team_id is None
         )
         media_controls = q.type != "text" and not boost_hidden
         self.correct_btn.setVisible(can_judge)
         self.wrong_btn.setVisible(can_judge)
         self.reveal_question_btn.setVisible(reveal_q)
+        self.cancel_boost_btn.setVisible(cancel_boost)
         self.pause_btn.setVisible(media_controls)
         self.pause_btn.setText("Resume" if g.media.paused else "Pause")
         self.replay_btn.setVisible(media_controls and q.type != "spotify")
@@ -339,6 +351,7 @@ class BoardWidget(QWidget):
                     else None
                 )
                 self.question_cards[col][row].set_question(q)
+        self._sync_controls()
 
     def refresh(self):
         """Re-read every clue's played state (e.g. after a clue is closed)."""

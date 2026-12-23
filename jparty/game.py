@@ -331,6 +331,7 @@ class Game(QObject):
             logger.exception("could not resume media")
         self.boost_cancelled.emit()
         self.question_visibility_changed.emit()
+        self.media_state_changed.emit()
         self.moderator_note.emit("Boost cancelled — clue plays for everyone.")
 
     # ------------------------------------------------------------------
@@ -421,7 +422,11 @@ class Game(QObject):
 
     def reveal_answer(self):
         """Moderator action: reveal the answer and end the clue answering."""
-        if self.current_question is None or self.answer_revealed:
+        if (
+            self.current_question is None
+            or self.answer_revealed
+            or not self.question_visible
+        ):
             return
         self.answer_revealed = True
         self.answered = True
@@ -471,8 +476,8 @@ class Game(QObject):
             self.moderator_note.emit("All boards played — Final Jeopardy is ready.")
 
     def toggle_join_screen(self, force: bool | None = None):
-        """Show/hide the join QR screen on the player display (not in a clue)."""
-        if self.current_question is not None:
+        """Show/hide the join QR screen on the player display (board view)."""
+        if self.phase is not Phase.PLAYING or self.current_question is not None:
             return
         new = (not self.join_screen_requested) if force is None else bool(force)
         if new == self.join_screen_requested:
@@ -666,33 +671,49 @@ class Game(QObject):
     # media transport (moderator panel)
     # ------------------------------------------------------------------
 
+    def _media_locked_hidden_boost(self) -> bool:
+        return self.current_question is not None and not self.question_visible
+
     def pause_media(self):
+        if self._media_locked_hidden_boost():
+            return
         self._media_paused_by_buzz = False
         self.media.pause()
         self.media_state_changed.emit()
 
     def resume_media(self):
+        if self._media_locked_hidden_boost():
+            return
         self._media_paused_by_buzz = False
         self.media.resume()
         self.media_state_changed.emit()
 
     def restart_media(self):
+        if self._media_locked_hidden_boost():
+            return
         self._media_paused_by_buzz = False
         self.media.restart()
         self.media_state_changed.emit()
 
     def stop_media(self):
+        if self._media_locked_hidden_boost():
+            return
         self._media_paused_by_buzz = False
         self.media.stop()
         self.media_state_changed.emit()
 
     def open_spotify(self):
         """Open the current question's Spotify link (manual playback)."""
-        if self.current_question is None or self.current_question.type != "spotify":
+        if (
+            self.current_question is None
+            or self.current_question.type != "spotify"
+            or self._media_locked_hidden_boost()
+        ):
             return
         opener = getattr(self.media, "open_spotify", None)
         if callable(opener):
             opener()
+            self.media_state_changed.emit()
 
     # ------------------------------------------------------------------
     # buzzer events (GUI thread, via controller.event)
