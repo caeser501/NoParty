@@ -458,24 +458,31 @@ class ModeratorPanel(QWidget):
                 )
                 self._refresh()
                 return
-            allowed = None
             if g.current_question.boost and not g._boost_cancelled:
-                if g.boost_team_id is None or g.active_wager is None:
-                    g.moderator_note.emit(
-                        "Waiting for the boost wager before buzzers can open."
+                if g.boost_team_id is None:
+                    note = "Assign the boost to a team before buzzers can open."
+                elif g.active_wager is None:
+                    note = "Waiting for the boost wager before buzzers can open."
+                else:
+                    note = (
+                        "Boost questions don't use buzzers — the assigned team "
+                        "gets the floor after the wager. Press Cancel boost or "
+                        "Close clue."
                     )
-                    self._refresh()
-                    return
-                allowed = {g.boost_team_id}
-            else:
-                all_ids = {t.id for t in self.session.teams}
-                remaining = all_ids - g.locked_out_team_ids
-                if not remaining:
-                    g.moderator_note.emit("No teams are left to buzz on this clue.")
-                    self._refresh()
-                    return
-                if remaining != all_ids:
-                    allowed = remaining
+                g.moderator_note.emit(note)
+                self._refresh()
+                return
+            allowed = None
+            all_ids = {t.id for t in self.session.teams}
+            remaining = all_ids - g.locked_out_team_ids
+            if not remaining:
+                g.awaiting_rebuzz = False
+                g.answered = True
+                g.moderator_note.emit("No teams are left to buzz on this clue.")
+                self._refresh()
+                return
+            if remaining != all_ids:
+                allowed = remaining
             self.controller.open_buzzers(allowed)
         self._refresh()
 
@@ -644,7 +651,11 @@ class ModeratorPanel(QWidget):
             self._populate_boost_combo()
             self._boost_combo.setEnabled(g.boost_team_id is None)
             self._boost_assign_btn.setEnabled(
-                g.boost_team_id is None and self._boost_combo.count() > 0
+                g.boost_team_id is None
+                and g.buzz_team_id is None
+                and not g.answered
+                and not g.answer_revealed
+                and self._boost_combo.count() > 0
             )
             self._boost_cancel_btn.setEnabled(
                 g.buzz_team_id is None and not g.answered
@@ -666,6 +677,8 @@ class ModeratorPanel(QWidget):
         if g.answer_revealed:
             return "Answer revealed — press “Close clue” to go back to the board."
         if g.answered:
+            if g.last_judgment is None:
+                return "No teams left to answer — press “Show answer” or “Close clue”."
             return "Answer judged — press “Close clue” to go back to the board."
         if g.buzz_team_id is not None:
             text = (

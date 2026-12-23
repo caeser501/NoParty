@@ -372,6 +372,7 @@ class Game(QObject):
         self.buzz_device_name = None
         self.buzz_device_id = None
         self.controller.close_buzzers()
+        self.controller.close_prompts()
         self._resume_buzz_paused_media()
         try:
             self.media.reveal()
@@ -470,7 +471,14 @@ class Game(QObject):
             and self.current_question is not None
             and not self.answered
             and self.buzz_team_id is None
-            and (was_buzz or was_boost or locked_was or self.awaiting_rebuzz)
+            and (
+                was_buzz
+                or was_boost
+                or (
+                    (locked_was or self.awaiting_rebuzz)
+                    and self.controller.buzz_open
+                )
+            )
         ):
             if was_buzz:
                 self._resume_buzz_paused_media()
@@ -517,7 +525,8 @@ class Game(QObject):
             and self.current_question is not None
             and not self.answered
             and self.buzz_team_id is None
-            and (self.awaiting_rebuzz or len(self.locked_out_team_ids) > 0)
+            and self.awaiting_rebuzz
+            and self.controller.buzz_open
         ):
             self._reopen_buzzers_for_current_question()
 
@@ -759,7 +768,14 @@ class Game(QObject):
 
     def assign_boost(self, team_id: str) -> bool:
         """Assign the current boost clue to ``team_id`` and prompt the captain."""
-        if not self.is_boost or self.phase is not Phase.PLAYING or self._boost_cancelled:
+        if (
+            not self.is_boost
+            or self.phase is not Phase.PLAYING
+            or self._boost_cancelled
+            or self.answered
+            or self.answer_revealed
+            or self.buzz_team_id is not None
+        ):
             return False
         if self.boost_team_id is not None:
             self.moderator_note.emit("This boost is already assigned.")

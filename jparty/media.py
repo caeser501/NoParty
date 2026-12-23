@@ -649,17 +649,17 @@ class QuestionMediaWidget(QWidget):
             return
         url = self._question.url
         uri = spotify_uri(url)
-        opened = QDesktopServices.openUrl(QUrl(uri))
-        if not opened and uri != url:
-            opened = QDesktopServices.openUrl(QUrl(url))
-        if not opened:
-            return
-        # Opening the link (again) resumes playback if we had paused Spotify.
-        if self._spotify_paused:
+        # Resume before opening the link in case the handler restarts playback.
+        was_paused = self._spotify_paused
+        if was_paused:
             send_media_play_pause()
             self._spotify_paused = False
             self._paused = False
-        self._spotify_started = True
+        opened = QDesktopServices.openUrl(QUrl(uri))
+        if not opened and uri != url:
+            opened = QDesktopServices.openUrl(QUrl(url))
+        if opened:
+            self._spotify_started = True
 
     def _show_message(self, text: str):
         """Show a plain text placeholder in the media surface area."""
