@@ -1,0 +1,447 @@
+"""Headless tests for the in-app session editor (:mod:`jparty.editor`)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from PyQt6.QtWidgets import QDialog, QMessageBox
+
+from jparty.controller import BuzzerController
+from jparty.editor import (
+    QuestionEditorDialog,
+    SessionEditorDialog,
+    import_media,
+    new_session_data,
+)
+from jparty.game import Game
+from jparty.media import QuestionMediaWidget
+from jparty.session import (
+    SessionError,
+    build_session,
+    load_session,
+    session_to_dict,
+    validate_session,
+    write_session_json,
+)
+from jparty.welcome_widget import SessionSetupWidget
+
+SAMPLE_SESSION = Path(__file__).resolve().parents[1] / "sessions" / "sample"
+
+
+# --------------------------------------------------------------------------
+# serialization
+# --------------------------------------------------------------------------
+
+
+class TestSerialization:
+    def test_sample_roundtrip_is_valid_and_preserves_fields(self, tmp_path):
+        session = load_session(SAMPLE_SESSION)
+        data = session_to_dict(session)
+        assert validate_session(data) == []
+
+        # fields that don't belong to the type must not be emitted
+        for board in data["boards"]:
+            for category in board["categories"]:
+                for q in category["questions"]:
+                    if q["type"] == "text":
+                        assert set(q) == {"id", "type", "question", "answer", "boost"}
+
+        # write a copy of the session with its media and reload it
+        folder = tmp_path / "copy"
+        shutil.copytree(SAMPLE_SESSION, folder)
+        path = write_session_json(folder, data)
+        assert path == folder / "session.json"
+        again = load_session(folder)
+        assert again.name == session.name
+        assert [t.id for t in again.teams] == [t.id for t in session.teams]
+        assert [b.id for b in again.boards] == [b.id for b in session.boards]
+        orig_qs = [
+            q for b in session.boards for c in b.categories for q in c.questions
+        ]
+        new_qs = [q for b in again.boards for c in b.categories for q in c.questions]
+        assert [
+            (q.id, q.type, q.question, q.answer, q.boost, q.image, q.audio,
+             q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom)
+            for q in orig_qs
+        ] == [
+            (q.id, q.type, q.question, q.answer, q.boost, q.image, q.audio,
+             q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom)
+            for q in new_qs
+        ]
+
+    def test_write_session_json_rejects_invalid_data(self, tmp_path):
+        data = new_session_data("Bad")
+        data["teams"] = []
+        with pytest.raises(SessionError) as exc:
+            write_session_json(tmp_path / "bad", data)
+        assert exc.value.errors
+        assert not (tmp_path / "bad" / "session.json").exists()
+
+    def test_new_session_data_validates(self):
+        data = new_session_data("My Game")
+        assert validate_session(data) == []
+        assert data["name"] == "My Game"
+        assert len(data["boards"]) == 1
+        assert len(data["boards"][0]["categories"]) == 5
+        assert all(len(c["questions"]) == 5 for c in data["boards"][0]["categories"])
+        ids = [
+            q["id"]
+            for c in data["boards"][0]["categories"]
+            for q in c["questions"]
+        ]
+        assert len(set(ids)) == 25
+
+    def test_import_media_copies_and_uniquifies(self, tmp_path):
+        src1 = tmp_path / "pic.png"
+        src1.write_bytes(b"one")
+        session_dir = tmp_path / "session"
+        rel = import_media(session_dir, src1)
+        assert rel == "media/pic.png"
+        assert (session_dir / rel).read_bytes() == b"one"
+        # same content -> reused path
+        assert import_media(session_dir, src1) == rel
+        # different content with same filename -> unique path
+        other = tmp_path / "other"
+        other.mkdir()
+        src2 = other / "pic.png"
+        src2.write_bytes(b"two")
+        rel2 = import_media(session_dir, src2)
+        assert rel2 == "media/pic-2.png"
+        assert (session_dir / rel2).read_bytes() == b"two"
+
+
+# --------------------------------------------------------------------------
+# question editor
+# --------------------------------------------------------------------------
+
+
+class TestQuestionEditor:
+    def test_type_switching_shows_relevant_fields(self, qapp, tmp_path):
+        dlg = QuestionEditorDialog(
+            {"id": "q1", "type": "text", "question": "Q?", "answer": "A", "boost": False},
+            tmp_path,
+        )
+        # text: no media rows, no effect spins
+        assert dlg.image_row.isHidden()
+        assert dlg.audio_row.isHidden()
+        assert dlg.video_row.isHidden()
+        assert dlg.url_row.isHidden()
+        assert dlg.pixel_size_spin.isHidden()
+
+        dlg.type_combo.setCurrentText("pixel_image")
+        assert not dlg.image_row.isHidden()
+        assert dlg.audio_row.isHidden()
+        assert not dlg.pixel_size_spin.isHidden()
+        assert not dlg.duration_spin.isHidden()
+        assert dlg.start_zoom_spin.isHidden()
+
+        dlg.type_combo.setCurrentText("zoom_image")
+        assert not dlg.start_zoom_spin.isHidden()
+        assert not dlg.end_zoom_spin.isHidden()
+        assert dlg.pixel_size_spin.isHidden()
+
+        dlg.type_combo.setCurrentText("audio_video_reveal")
+        assert not dlg.audio_row.isHidden()
+        assert not dlg.video_row.isHidden()
+        assert dlg.url_row.isHidden()
+
+        dlg.type_combo.setCurrentText("spotify")
+        assert not dlg.url_row.isHidden()
+        assert dlg.image_row.isHidden()
+        dlg.deleteLater()
+
+    def test_collect_pixel_image_fields(self, qapp, tmp_path):
+        src = tmp_path / "pic.png"
+        src.write_bytes(b"img")
+        dlg = QuestionEditorDialog(
+            {"id": "q1", "type": "text", "question": "Q?", "answer": "A", "boost": True},
+            tmp_path / "sess",
+        )
+        dlg.type_combo.setCurrentText("pixel_image")
+        dlg.image_edit.setText("media/pic.png")
+        dlg.pixel_size_spin.setValue(12)
+        dlg.duration_spin.setValue(8.5)
+        dlg.question_edit.setPlainText("What is this?")
+        dlg.answer_edit.setPlainText("A cat")
+        d = dlg.collect()
+        assert d == {
+            "id": "q1",
+            "type": "pixel_image",
+            "question": "What is this?",
+            "answer": "A cat",
+            "boost": True,
+            "image": "media/pic.png",
+            "pixel_size": 12,
+            "duration": 8.5,
+        }
+        assert dlg.validate_collected(d) == []
+        dlg.deleteLater()
+
+    def test_collect_drops_fields_from_previous_type(self, qapp, tmp_path):
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q1",
+                "type": "pixel_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "pixel_size": 10,
+                "duration": 5.0,
+            },
+            tmp_path,
+        )
+        dlg.type_combo.setCurrentText("text")
+        d = dlg.collect()
+        assert "image" not in d
+        assert "pixel_size" not in d
+        assert "duration" not in d
+        dlg.deleteLater()
+
+    def test_validation_reports_missing_and_bad_values(self, qapp, tmp_path, monkeypatch):
+        warnings = []
+        monkeypatch.setattr(
+            QMessageBox, "warning", lambda *a, **k: warnings.append(a)
+        )
+        dlg = QuestionEditorDialog(
+            {"id": "q1", "type": "text", "question": "Q", "answer": "A"},
+            tmp_path,
+        )
+        dlg.type_combo.setCurrentText("zoom_image")
+        dlg.start_zoom_spin.setValue(2.0)
+        dlg.end_zoom_spin.setValue(5.0)
+        errs = dlg.validate_collected(dlg.collect())
+        assert any("image" in e for e in errs)
+        assert any("zoom" in e.lower() for e in errs)
+        dlg._on_save()  # shows warning, does not accept
+        assert warnings
+        assert dlg.result() == 0
+
+        # spotify URL validation
+        dlg.type_combo.setCurrentText("spotify")
+        dlg.url_edit.setText("https://example.com/not-spotify")
+        errs = dlg.validate_collected(dlg.collect())
+        assert any("Spotify" in e for e in errs)
+        dlg.url_edit.setText("https://open.spotify.com/track/abc")
+        assert dlg.validate_collected(dlg.collect()) == []
+        dlg.deleteLater()
+
+    def test_browse_media_copies_file(self, qapp, tmp_path, monkeypatch):
+        session_dir = tmp_path / "sess"
+        src = tmp_path / "photo.png"
+        src.write_bytes(b"pixels")
+        monkeypatch.setattr(
+            "jparty.editor.QFileDialog.getOpenFileName",
+            lambda *a, **k: (str(src), "Images (*.png)"),
+        )
+        dlg = QuestionEditorDialog(
+            {"id": "q1", "type": "image", "question": "Q", "answer": "A"},
+            session_dir,
+        )
+        dlg.type_combo.setCurrentText("image")
+        dlg._browse_media("image")
+        assert dlg.image_edit.text() == "media/photo.png"
+        assert (session_dir / "media" / "photo.png").read_bytes() == b"pixels"
+        dlg.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# session editor
+# --------------------------------------------------------------------------
+
+
+class TestSessionEditor:
+    def test_team_add_rename_remove(self, qapp, tmp_path):
+        dlg = SessionEditorDialog(new_session_data("S"), tmp_path)
+        assert dlg.teams_list.count() == 2
+        dlg.team_edit.setText("Quizzy Quokkas")
+        dlg._on_add_team()
+        assert dlg.teams_list.count() == 3
+        assert dlg.data["teams"][-1]["name"] == "Quizzy Quokkas"
+        assert dlg.data["teams"][-1]["id"] == "quizzy-quokkas"
+
+        dlg.teams_list.setCurrentRow(0)
+        dlg.team_edit.setText("Renamed Team")
+        dlg._on_rename_team()
+        assert dlg.data["teams"][0]["name"] == "Renamed Team"
+        assert dlg.teams_list.item(0).text() == "Renamed Team"
+
+        dlg.teams_list.setCurrentRow(2)
+        dlg._on_remove_team()
+        assert dlg.teams_list.count() == 2
+        assert all(t["name"] != "Quizzy Quokkas" for t in dlg.data["teams"])
+        dlg.deleteLater()
+
+    def test_board_multiplier_add_remove_and_preview(self, qapp, tmp_path):
+        dlg = SessionEditorDialog(new_session_data("S"), tmp_path)
+        assert dlg.board_list.count() == 1
+        assert len(dlg.cell_buttons) == 25
+        assert len(dlg.category_buttons) == 5
+        first_btn = dlg.cell_buttons[(0, 4)]
+        assert "500" in first_btn.text()
+
+        dlg.multiplier_spin.setValue(1.5)
+        assert dlg.data["boards"][0]["multiplier"] == 1.5
+        assert "750" in dlg.cell_buttons[(0, 4)].text()
+
+        dlg._on_add_board()
+        assert dlg.board_list.count() == 2
+        assert dlg.board_list.currentRow() == 1
+        assert len(dlg.cell_buttons) == 25
+        assert dlg.data["boards"][1]["name"] == "Board 2"
+
+        dlg._on_remove_board()
+        assert dlg.board_list.count() == 1
+        # cannot remove the last board
+        dlg._on_remove_board()
+        assert dlg.board_list.count() == 1
+        dlg.deleteLater()
+
+    def test_edit_question_updates_board_cell(self, qapp, tmp_path, monkeypatch):
+        dlg = SessionEditorDialog(new_session_data("S"), tmp_path)
+        edited = {
+            "id": "b1c1q1",
+            "type": "text",
+            "question": "Edited clue",
+            "answer": "Edited answer",
+            "boost": True,
+        }
+
+        def fake_exec(self_dlg):
+            self_dlg.data = dict(edited)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(QuestionEditorDialog, "exec", fake_exec)
+        dlg._edit_question(0, 0)
+        assert dlg.data["boards"][0]["categories"][0]["questions"][0] == edited
+        assert "★" in dlg.cell_buttons[(0, 0)].text()
+        assert "Edited clue" in dlg.cell_buttons[(0, 0)].text()
+        dlg.deleteLater()
+
+    def test_save_writes_and_reloads(self, qapp, tmp_path, monkeypatch):
+        folder = tmp_path / "editor-session"
+        dlg = SessionEditorDialog(new_session_data("Original"), folder)
+        dlg.name_edit.setText("Saved Session")
+        dlg.fj_category_edit.setText("Final Topic")
+        dlg.fj_question_edit.setPlainText("Final Q?")
+        dlg.fj_answer_edit.setPlainText("Final A")
+        # board 0 / category 0 / question 0 lives in data and is collected on save
+        dlg.data["boards"][0]["categories"][0]["questions"][0][
+            "question"
+        ] = "First clue"
+        assert dlg.save() is True
+        assert dlg.saved_path == folder / "session.json"
+
+        session = load_session(folder)
+        assert session.name == "Saved Session"
+        assert session.final_jeopardy.category == "Final Topic"
+        assert session.boards[0].categories[0].questions[0].question == "First clue"
+        dlg.deleteLater()
+
+    def test_save_blocks_missing_media_and_invalid_data(self, qapp, tmp_path, monkeypatch):
+        warnings = []
+        monkeypatch.setattr(
+            QMessageBox, "warning", lambda *a, **k: warnings.append(a)
+        )
+        folder = tmp_path / "bad-media"
+        dlg = SessionEditorDialog(new_session_data("S"), folder)
+        dlg.data["boards"][0]["categories"][0]["questions"][0].update(
+            {"type": "image", "image": "media/missing.png"}
+        )
+        assert dlg.save() is False
+        assert warnings
+        assert not (folder / "session.json").exists()
+
+        dlg.data["boards"][0]["categories"][0]["questions"][0].update(
+            {"type": "text"}
+        )
+        dlg.data["boards"][0]["categories"][0]["questions"][0].pop("image", None)
+        dlg.name_edit.setText("")
+        assert dlg.save() is False
+        assert not (folder / "session.json").exists()
+        dlg.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# lobby integration
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def lobby(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("jparty.game.play_wave", lambda name: None)
+    monkeypatch.setattr("jparty.board_widget.play_wave", lambda name: None)
+    monkeypatch.setattr("jparty.question_widget.play_wave", lambda name: None, raising=False)
+    sessions_root = tmp_path / "sessions"
+    shutil.copytree(SAMPLE_SESSION, sessions_root / "sample")
+    session = load_session(sessions_root / "sample")
+    controller = BuzzerController(port=0)
+    controller.set_teams(session.teams)
+    media = QuestionMediaWidget()
+    game = Game(session, controller, media)
+    setup = SessionSetupWidget(game, sessions_root=sessions_root)
+    yield game, setup, sessions_root
+    media.deleteLater()
+
+
+class TestSetupIntegration:
+    def test_editor_buttons_and_reload(self, lobby, tmp_path, monkeypatch):
+        game, setup, sessions_root = lobby
+        assert setup.edit_session_btn.isEnabled()
+        assert setup.new_session_btn.isEnabled()
+
+        # a second valid session on disk (same media, different name/team)
+        second = tmp_path / "sessions" / "second"
+        shutil.copytree(SAMPLE_SESSION, second)
+        data = json.loads((second / "session.json").read_text(encoding="utf-8"))
+        data["name"] = "Second Session"
+        (second / "session.json").write_text(json.dumps(data), encoding="utf-8")
+
+        assert setup._on_session_folder_loaded(str(second)) is True
+        assert game.session.name == "Second Session"
+        assert "second" in [
+            setup.session_combo.itemText(i)
+            for i in range(setup.session_combo.count())
+        ]
+        assert setup.board_list.count() == len(game.session.boards)
+        setup.deleteLater()
+
+    def test_new_session_via_editor(self, lobby, tmp_path, monkeypatch):
+        game, setup, sessions_root = lobby
+        monkeypatch.setattr(
+            "jparty.welcome_widget.QInputDialog.getText",
+            lambda *a, **k: ("Fresh Night", True),
+        )
+        monkeypatch.setattr(
+            "jparty.welcome_widget.QFileDialog.getExistingDirectory",
+            lambda *a, **k: str(sessions_root),
+        )
+
+        def fake_exec(dlg):
+            assert dlg.save() is True
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(SessionEditorDialog, "exec", fake_exec)
+        setup._on_new_session()
+        assert game.session.name == "Fresh Night"
+        assert game.session.path == (sessions_root / "fresh-night").resolve()
+        assert (sessions_root / "fresh-night" / "session.json").is_file()
+        assert setup.board_list.count() == 1
+        setup.deleteLater()
+
+    def test_edit_current_session_reloads_into_lobby(self, lobby, monkeypatch):
+        game, setup, sessions_root = lobby
+        folder = sessions_root / "sample"
+
+        def fake_exec(dlg):
+            dlg.name_edit.setText("Edited Sample")
+            assert dlg.save() is True
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(SessionEditorDialog, "exec", fake_exec)
+        setup._on_edit_session()
+        assert game.session.name == "Edited Sample"
+        assert game.session.path == folder.resolve()
+        setup.deleteLater()

@@ -1,0 +1,146 @@
+# NoParty — manual verification checklist
+
+Tick each box as you run it on the real host machine. Every item states the
+expected result; note the actual result if it differs. Suggested kit: the
+host laptop, a second display, at least two phones per team (one to act as
+captain), and a test session containing one question of every type plus a
+boost clue and a Final Jeopardy question (`sessions/sample` covers text,
+image, pixel_image, zoom_image, audio and boosts, but not video,
+audio_video_reveal or spotify).
+
+## 0. Before you start
+
+- [ ] Validator passes on the test session (`python -m jparty.session <folder>`). — Expected: one `OK` line (teams, boards × 5×5, 1 final question), exit 0.
+- [ ] Host speakers/headphones are connected and selected as the output device. — Expected: audio clues and tones are audible on the host machine.
+- [ ] Phones are on the same LAN as the host and can reach the host on port 8080 (firewall allows it). — Expected: no phone/browser connection errors when joining.
+- [ ] `crash_dump.log` location is known and the folder is writable. — Expected: a crash (if any) leaves a log instead of vanishing silently.
+
+## 1. Startup and displays
+
+### Two-display mode (host laptop + second display)
+
+- [ ] Launch with two monitors attached and no flags. — Expected: host window maximised on the primary screen; player display fullscreen on the second screen showing the welcome/lobby screen; moderator panel and session setup visible on the host.
+- [ ] Launch with only one monitor and no flags. — Expected: "Second monitor not found" dialog explaining `--single-screen`, app exits with code 1.
+- [ ] Launch with no audio output device (or unplug speakers). — Expected: "Audio error" dialog, app exits; relaunching with `--no-audio-check` starts anyway.
+- [ ] Launch while another program holds port 8080 (or with `--port` set to a busy/invalid port). — Expected: port-error dialog suggesting `--port`, app exits cleanly.
+- [ ] Close the host window. — Expected: app quits, buzzer server stops, display window closes with it.
+
+### Single-screen mode
+
+- [ ] Launch with `--single-screen` on a one-monitor machine. — Expected: no "second monitor" dialog; player display opens as a normal resizable 1280×800 window (not fullscreen) and the host window opens maximised and raised in front.
+- [ ] Move/resize the display window and alt-tab between the two windows. — Expected: both windows stay usable, content (board/question) follows the game state in each.
+- [ ] In single-screen mode, play one full clue end-to-end (open, read, buzz, judge, close). — Expected: display and host windows stay in sync at every step, exactly as in two-display mode.
+
+## 2. Buzzer phones — LAN join
+
+- [ ] On the player display lobby, read the room code, QR code, join URL and team list. — Expected: room code matches the host moderator panel header; QR encodes the shown join URL; session name and teams are listed.
+- [ ] Scan the QR (or type the URL) on a phone. — Expected: buzzer page loads inside a few seconds with the room code pre-filled (`/?room=ABCD`).
+- [ ] Submit a wrong room code. — Expected: an error is shown (`bad_room`); no team list is presented.
+- [ ] Enter the correct room code, a display name and a team, then join. — Expected: "joined" state on the phone (name + team shown); the device appears in the moderator panel under that team with a green online dot (●).
+- [ ] Join a second phone to the same team and more phones to another team. — Expected: all devices listed under their teams; "No phones connected yet." placeholders replaced.
+- [ ] Reload the buzzer page on a joined phone. — Expected: the same device is recognised (long-lived `noparty_token` cookie), no duplicate device appears in the panel.
+- [ ] Re-join the same phone choosing a different team/name. — Expected: the existing device is re-bound to the new name/team, the old socket is dropped, panel updates in place.
+- [ ] Join with an empty name or a bogus team. — Expected: a validation error on the phone; no device is created.
+
+## 3. Buzzer phones — Pangolin public URL
+
+- [ ] Start the app with `--public-url https://<your-pangolin-host>` with the Pangolin tunnel running. — Expected: no startup error; tunnel routes the public HTTPS host to the local buzzer server (port 8080).
+- [ ] Check the player-display lobby screen. — Expected: QR code and primary URL are the public URL; the local LAN address is shown underneath as "Local fallback".
+- [ ] From a phone **off** the LAN (mobile data or a different Wi-Fi), open the public URL / scan the QR. — Expected: buzzer page loads over HTTPS/WSS, room code pre-filled, joining works identically to LAN.
+- [ ] Buzz, and trigger a captain prompt (boost or Final Jeopardy), from the off-LAN phone. — Expected: buzz result and prompt arrive on the phone; host panel responds as with a LAN phone.
+- [ ] Stop the tunnel and join from off-LAN. — Expected: join fails for the remote phone only; a LAN phone using the fallback URL still joins and plays.
+
+## 4. Session loading and board selection
+
+- [ ] Start with no `--session`. — Expected: a valid session (sample preferred, else first valid under `sessions/`) is auto-loaded; host lobby shows its summary and team names; display shows the session name.
+- [ ] Pick another session from the host lobby dropdown. — Expected: summary updates (name, team/board/clue counts), board list rebuilds, display lobby updates to the new session/teams.
+- [ ] Use "Open folder…" to browse to a session folder outside `sessions/`. — Expected: it loads and appears selected in the dropdown.
+- [ ] Browse to an invalid folder (missing/bad `session.json`, non-5×5 board, escaping media path). — Expected: warning dialog listing the validator errors; previously loaded session stays active.
+- [ ] Launch with `--session <invalid folder>`. — Expected: "Invalid session" dialog at startup and the app exits (no lobby).
+- [ ] Add a new session folder under `sessions/` and press Refresh. — Expected: the new session appears in the dropdown without restarting.
+- [ ] Hover a board row in the lobby board list. — Expected: tooltip shows the computed clue values for that board's multiplier (e.g. ×1.5 → 150/300/450/600/750).
+- [ ] Untick a board, reorder boards with ▲/▼ (buttons disable at the ends). — Expected: unticked boards are excluded; order shown is the play order; Start stays enabled while ≥1 board is ticked.
+- [ ] Untick **all** boards. — Expected: "Start game" becomes disabled.
+- [ ] Start the game with a reordered, partially skipped selection. — Expected: host switches to the board page with header "Board 1/N — <name> (×<multiplier>)"; display shows the first selected board; skipped boards never appear; phones receive `game_started` and buzzers activate.
+- [ ] Play to the end of a board (host board, or moderator "Skip board…"). — Expected: Skip asks for confirmation ("Remaining clues stay unplayed"); confirming (or finishing the last clue) advances to the next selected board, or to the "All boards played" state before Final Jeopardy.
+- [ ] Cancel the Skip board confirmation. — Expected: nothing changes; current board and clues remain playable.
+
+## 5. Question types (one clue of each, on the player display)
+
+- [ ] `text` — Expected: clue text shows on the display; answer visible only in the moderator panel until judged/closed.
+- [ ] `image` — Expected: the picture is shown alongside the clue for the whole clue.
+- [ ] `pixel_image` — Expected: image starts as large blocks (`pixel_size`) and progressively resolves to a clear picture over `duration` seconds.
+- [ ] `zoom_image` — Expected: image starts at `start_zoom` and slowly zooms in to `end_zoom` over `duration` seconds.
+- [ ] `video` — Expected: clip plays on the display with the clue (sound via host speakers).
+- [ ] `audio` — Expected: clip plays while the clue is live; with a deliberately missing audio file the session still loads (warning only) and the clue runs silently without blocking the game.
+- [ ] `audio_video_reveal` — Expected: audio plays during the clue; the video is revealed only when the answer resolves (judged/closed path), not before.
+- [ ] `spotify` — Expected: the clue/link is stored and reachable for the host to play manually on their own device; the app itself does not embed playback and the game flow is not blocked.
+- [ ] Non-audio media file missing from a session. — Expected: session load fails with the validator error naming the missing file (contrast with the audio case above).
+
+## 6. Read-confirm, buzzing and pause-on-buzz
+
+- [ ] Open a clue from the host board. — Expected: display switches to the question stage; clue text is hidden/not yet readable on the player display; moderator panel shows category, value, type, question and answer, with "Question read" enabled and ✓Correct/✗Wrong disabled; scoreboard visible on both windows.
+- [ ] Buzz from a phone before pressing "Question read". — Expected: moderator status reports "<device> buzzed before the reading was confirmed"; other phones are too late; judging stays disabled.
+- [ ] Press "Question read" (normal path, no early buzz). — Expected: button flips to "Question read ✓" and disables; clue text appears on the player display; status prompts to open buzzers.
+- [ ] Press "Open buzzers", then buzz with two phones on different teams almost together. — Expected: button flips to "Close buzzers"; first phone wins (accepted, device named in the moderator panel), the other is rejected `too_late`; a second phone on the winning team is also rejected.
+- [ ] Close buzzers, then buzz. — Expected: buzz rejected with reason `closed` on the phone; no winner is recorded.
+- [ ] Try to open buzzers with no clue live, after answering, or after a winner. — Expected: moderator note explains buzzers can only open while a clue waits for a buzz; state unchanged.
+- [ ] Buzz during a playing video/audio clue (and during pixel/zoom if applicable). — Expected: all question media on the display pauses at the buzz moment (pause-on-buzz); progress does not advance while the winner is being judged.
+- [ ] Judge ✓ Correct. — Expected: winning team gains the clue value on host and display scoreboards; answer revealed on the display; winning team's phones get positive feedback; clue status says to close the clue.
+- [ ] Judge ✗ Wrong on another clue. — Expected: buzzing team loses the clue value; answer revealed; phones of that team get negative feedback.
+- [ ] "Close clue" (with and without judging). — Expected: returns to the board on both windows; the clue tile is spent/marked played; no score change when closed unjudged.
+- [ ] Open a clue, then use the media Pause/Resume while it is buzz-paused. — Expected: pause state flips cleanly and playback resumes from where it stopped (see also §10).
+
+## 7. Boosts
+
+- [ ] Open a `boost: true` clue. — Expected: moderator meta shows BOOST and the boost row (team dropdown + Assign/Cancel) is visible; other clue types hide that row.
+- [ ] Assign the boost to a team that has a captain online. — Expected: only that team's captain phone receives the wager prompt (0–1000); other phones and non-captain phones on that team get nothing; moderator shows "waiting for the captain's wager".
+- [ ] Try to open buzzers before the wager. — Expected: blocked with the note "Waiting for the boost wager before buzzers can open."
+- [ ] Submit wagers of 0 and 1000 from the captain; also try −1 and 1001. — Expected: 0 and 1000 are accepted (`wager_accepted`, moderator shows the wager); out-of-range values are rejected/not accepted.
+- [ ] Have a non-captain attempt a wager (e.g. stale/replayed prompt). — Expected: rejected (`not_captain`); game state unchanged.
+- [ ] After the wager, open buzzers and buzz from a different team, then from the boost team. — Expected: other team rejected `locked`; boost team's first buzz wins.
+- [ ] Judge the boost correctly, then wrongly (two boost clues). — Expected: score changes by the **wager**, not the clue value, in both cases.
+- [ ] Cancel boost before any buzz (after assigning, and after wagering). — Expected: assignment/wager cleared, captain's open prompt is closed (`prompt_closed`), clue becomes a normal clue any team can buzz on.
+- [ ] Assign a boost to a team with no captain online. — Expected: moderator stays in "waiting for wager" with no prompt delivered anywhere and no crash; appointing a captain in the panel (§9) unblocks it (re-assign if needed).
+
+## 8. Final Jeopardy — review, winner and tie
+
+- [ ] Finish/skip the last board. — Expected: host header reports all boards played / Final Jeopardy ready; "Start Final Jeopardy" available (also usable early during play, after its confirmation dialog).
+- [ ] Cancel, then confirm, "Start Final Jeopardy". — Expected: cancel leaves the game untouched; confirm opens submission on phones and shows the FJ category/question stage on the display.
+- [ ] Check who can submit: captains only, with wager capped at their opening FJ score (0 if they choose; up to 1000 when the score is negative). — Expected: each captain phone gets the FJ prompt (`prompt_fj` with correct `max_wager`); non-captains get nothing and cannot submit.
+- [ ] Submit an answer + wager from each captain; try an over-max wager. — Expected: valid submissions echo `fj_accepted` and the moderator count climbs "n/N teams have submitted"; over-max is rejected without counting.
+- [ ] Leave one team unsubmitted and start the review. — Expected: "Start review" closes any open prompts (`prompt_closed`); review begins without crashing (unsubmitted team handled at wager 0 / visibly skipped).
+- [ ] Step through the review with ✓Correct / ✗Wrong / "Next team →". — Expected: teams are reviewed one at a time in ascending pre-FJ score order (`[i/N]`, team, wager, answer on host; team shown on display); Correct adds the wager, Wrong subtracts it; Correct/Wrong disable after judging and "Next team →" enables only then; Next before judging does nothing.
+- [ ] Finish the review with a clear leader. — Expected: game finished; display and moderator panel name the single winner and final standings; scoreboard strip hides in the finished phase.
+- [ ] Replay with two teams tied at the top final score (use score adjust / wagers). — Expected: finished screen/panel shows a **Tie** listing exactly the tied teams.
+- [ ] After FJ finishes, try buzzing / submitting wager or FJ answers. — Expected: all ignored/rejected; phase stays finished.
+
+## 9. Moderator panel — teams, devices, captains, kick
+
+- [ ] Read the panel header during a game. — Expected: moderator title, room code, phase and "Board n/N — name (×multiplier)" all match the actual state.
+- [ ] Add a team in the lobby (name field + Add team / Enter). — Expected: team appears in the panel, host setup team list, display lobby, and is joinable by phones (`get_teams`); empty name adds nothing.
+- [ ] Add a team mid-game. — Expected: joins the live scoreboard at 0 immediately; phones can join it right away.
+- [ ] Rename a team, then cancel the rename dialog (and try an empty name). — Expected: cancel/empty changes nothing; confirming updates the panel, scoreboards and display lobby everywhere.
+- [ ] Make a phone captain, then make a second phone on the same team captain. — Expected: ★/captain state moves; exactly one captain per team; captain-only prompts (boost/FJ) now go to the new captain only.
+- [ ] Toggle captain off, and try "Make captain" on an offline device. — Expected: toggle clears captaincy; captain button is disabled while the device is offline.
+- [ ] Kick an online phone, then have it reload/rejoin without restarting the app. — Expected: phone shows the kicked reason and stops reconnecting; rejoin with the same token is rejected (`kicked`) for the life of the server process; other phones unaffected; device disappears from team cards.
+- [ ] Kick/detach a captain's phone. — Expected: captaincy does **not** auto-transfer; boost/FJ prompts for that team pause until a new captain is appointed.
+- [ ] Create a stray (join a phone, then switch the loaded session to one lacking its team, or remove its team). — Expected: an "Unassigned phones" card appears; "Move to…" reassigns it and the phone receives `team_changed`.
+- [ ] Remove a team (confirm, then cancel on a second attempt). — Expected: cancel keeps the team; confirm removes it from panel/scoreboards/lobby and disconnects its phones.
+- [ ] Confirm roster controls are disabled in Final Jeopardy/finished phases. — Expected: Add/Rename/Remove are unavailable outside lobby/playing.
+
+## 10. Moderator panel — score adjust and media controls
+
+- [ ] Set Point adjust to a custom value (e.g. 250) and use +/− on a team during play. — Expected: button labels update to +250/−250; only that team's score changes, identically on host card, host scoreboard and display scoreboard; scores may go negative.
+- [ ] Use extremes (1 and 1,000,000). — Expected: spinbox clamps to its 1–1,000,000 range; adjustments apply exactly.
+- [ ] During lobby/FJ phases, check the adjust controls. — Expected: point-adjust spinbox and +/− buttons are disabled.
+- [ ] On a media clue (video/audio), use Pause → Resume → Stop → Restart. — Expected: Pause freezes playback and flips to "Resume media", Resume continues in place; Stop halts playback; Restart plays the clue media from the beginning.
+- [ ] On a text clue (or with no clue open), check the media buttons. — Expected: Pause/Stop/Restart are all disabled.
+- [ ] Buzz-pause a media clue (§6), then press Resume media. — Expected: playback resumes from the buzz point; no restart or jump to the end.
+- [ ] Toggle "Open buzzers"/"Close buzzers" repeatedly. — Expected: label flips each time and phones receive the matching open/closed state.
+
+## 11. Reset and shutdown
+
+- [ ] "Reset to lobby…" — cancel, then confirm mid-game. — Expected: cancel keeps the game; confirm returns host to session setup and display to the welcome screen, phones get `game_reset` and return to waiting (buzzers inactive), scores/boards cleared for a fresh start.
+- [ ] After reset, start the same session again and join prompts still work. — Expected: boards enabled per lobby selection again; previously kicked devices remain kicked within the same process; captains must be (re)appointed as needed.
+- [ ] Close the host window. — Expected: clean quit (see §1); relaunching afterwards works with no orphaned server on the port.

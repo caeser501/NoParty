@@ -1,277 +1,278 @@
-from PyQt6.QtGui import (
-    QColor,
-    QPalette,
-    QGuiApplication,
-    QIcon,
-)
-from PyQt6.QtCore import QMargins, QSize
+"""Top-level windows.
 
+* :class:`DisplayWindow` — the player-facing display (second monitor when
+  available): welcome/lobby QR screen, board, question stage and Final
+  Jeopardy. It owns no controls, only the shared ``game.media`` widget.
+* :class:`HostWindow` — the host laptop window: lobby session setup, the
+  clickable host board and the :class:`ModeratorPanel` side panel.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QLabel,
     QMainWindow,
-    QWidget,
+    QScrollArea,
+    QSplitter,
+    QStackedWidget,
     QVBoxLayout,
-    QHBoxLayout,
-    QPushButton,
-    QGraphicsDropShadowEffect,
+    QWidget,
 )
 
 from jparty.board_widget import BoardWidget
-from jparty.scoreboard import ScoreBoard, HostScoreBoard
-from jparty.borders import Borders, HostBorders
-from jparty.question_widget import (
-    QuestionWidget,
-    DailyDoubleWidget,
-    FinalJeopardyWidget,
-    HostQuestionWidget,
-    HostDailyDoubleWidget,
-    HostFinalJeopardyWidget,
-)
-from jparty.settings import InGameSettingsDialog, PlayerSettingsDialog
 from jparty.final_display import FinalDisplay
-from jparty.welcome_widget import Welcome, QRWidget
-from jparty.utils import resource_path
-import logging
+from jparty.game import Phase
+from jparty.moderator import ModeratorPanel
+from jparty.question_widget import QuestionWidget
+from jparty.scoreboard import ScoreBoard
+from jparty.welcome_widget import SessionSetupWidget, WelcomeScreen
 
 
 class DisplayWindow(QMainWindow):
-    def __init__(self, game):
+    """Full-screen player display."""
 
-        super().__init__()
+    def __init__(self, game, parent=None):
+        super().__init__(parent)
         self.game = game
-        self.setWindowTitle("Host" if self.host() else "Board")
+        self.setWindowTitle("NoParty — Display")
+        self._board_ref = None
 
-        colorpal = QPalette()
-        colorpal.setColor(QPalette.ColorRole.Window, QColor("#000000"))
-        self.setPalette(colorpal)
+        root = QWidget(self)
+        root.setObjectName("appRoot")
+        self.setCentralWidget(root)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        self.welcome_widget = None
-        self.question_widget = None
+        self.stack = QStackedWidget(root)
+        outer.addWidget(self.stack, 1)
 
-        self.board_widget = BoardWidget(game, self)
-        self.scoreboard = self.create_score_board()
-        self.borders = self.create_border_widget()
+        # pages
+        self.welcome = WelcomeScreen(game)
+        self.board_widget = BoardWidget(game, host=False)
+        self.question_widget = QuestionWidget(game)
+        self.final_display = FinalDisplay(game)
+        self.stack.addWidget(self.welcome)
+        self.stack.addWidget(self.board_widget)
+        self.stack.addWidget(self.question_widget)
+        self.stack.addWidget(self.final_display)
 
-        self.board_layout = QHBoxLayout()
-        self.board_layout.addWidget(self.borders.left, 1)
-        self.board_layout.addWidget(self.board_widget, 20)
-        self.board_layout.addWidget(self.borders.right, 1)
+        self.scoreboard = ScoreBoard(game, root)
+        outer.addWidget(self.scoreboard)
 
-        self.newWidget = QWidget(self)
-        self.main_layout = QVBoxLayout()
-        self.main_layout.addLayout(self.board_layout, 7)
-        self.main_layout.addWidget(self.scoreboard, 2)
-        self.newWidget.setLayout(self.main_layout)
+        # signals
+        game.phase_changed.connect(lambda *_: self.sync())
+        game.session_changed.connect(lambda *_: self.sync())
+        game.teams_changed.connect(lambda *_: self.sync())
+        game.question_selected.connect(self._on_question_selected)
+        game.question_closed.connect(self._on_question_closed)
+        game.board_finished.connect(lambda *_: self.sync())
+        game.game_finished.connect(lambda *_: self.sync())
+        game.fj_review_team.connect(lambda *_: self.sync())
 
-        self.welcome_widget = self.create_start_menu()
+        self.sync()
 
-        self.final_window = None
-        self.final_display = None
+    # ------------------------------------------------------------------
+    # navigation
+    # ------------------------------------------------------------------
 
-        self.setCentralWidget(self.newWidget)
+    @property
+    def current_page(self) -> str:
+        widget = self.stack.currentWidget()
+        if widget is self.welcome:
+            return "welcome"
+        if widget is self.board_widget:
+            return "board"
+        if widget is self.question_widget:
+            return "question"
+        if widget is self.final_display:
+            return "final"
+        return "unknown"
 
-        monitor = QGuiApplication.screens()[self.monitor()].geometry()
+    def sync(self):
+        g = self.game
+        phase = g.phase
+        self.scoreboard.setVisible(phase is not Phase.LOBBY and phase is not Phase.FINISHED)
 
-        self.setGeometry(monitor)
+        if phase is Phase.LOBBY:
+            self._clear_board()
+            self.welcome.refresh()
+            self.stack.setCurrentWidget(self.welcome)
+            return
+        if phase is Phase.PLAYING:
+            if g.current_question is not None:
+                self.question_widget.refresh()
+                self.stack.setCurrentWidget(self.question_widget)
+            else:
+                self._sync_board()
+                self.stack.setCurrentWidget(self.board_widget)
+            return
+        # FINAL / FINISHED
+        self.final_display.refresh()
+        self.stack.setCurrentWidget(self.final_display)
 
+    def _on_question_selected(self, question, board):
+        self.question_widget.refresh()
+        self.stack.setCurrentWidget(self.question_widget)
+
+    def _on_question_closed(self):
+        self._sync_board()
+        self.stack.setCurrentWidget(self.board_widget)
+
+    def _sync_board(self):
+        board = self.game.current_board
+        if board is None:
+            self._clear_board()
+            return
+        if self._board_ref is not board:
+            self._board_ref = board
+            self.board_widget.load_board(board)
+        else:
+            self.board_widget.refresh()
+
+    def _clear_board(self):
+        if self._board_ref is not None or self.board_widget._board is not None:
+            self._board_ref = None
+            self.board_widget.clear()
+
+    # ------------------------------------------------------------------
+    # placement
+    # ------------------------------------------------------------------
+
+    def show_for_screens(self, fullscreen: bool = True, screen_index: int = 1):
+        """Show fullscreen on ``screen_index`` (falling back to primary) or
+        as a normal resizable window in single-screen mode."""
+        if not fullscreen:
+            self.resize(1280, 800)
+            self.show()
+            return
+        screens = QGuiApplication.screens()
+        if 0 <= screen_index < len(screens):
+            screen = screens[screen_index]
+        else:
+            screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            self.setGeometry(screen.geometry())
         self.showFullScreen()
 
-        self.show()
 
-    def host(self):
-        return False
+class HostWindow(QMainWindow):
+    """Host laptop window: lobby/board on the left, moderator panel right."""
 
-    def monitor(self):
-        return 1
+    closing = pyqtSignal()
 
-    def create_border_widget(self):
-        return Borders(self)
+    def __init__(self, game, controller=None, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self.controller = controller if controller is not None else game.controller
+        self.setWindowTitle("NoParty — Host")
+        self.setMinimumSize(1100, 700)
+        self.resize(1500, 950)
+        self._board_ref = None
 
-    def create_start_menu(self):
-        return QRWidget(self.game.buzzer_controller.host(), self)
+        root = QWidget(self)
+        root.setObjectName("appRoot")
+        self.setCentralWidget(root)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(8, 8, 8, 8)
 
-    def create_score_board(self):
-        return ScoreBoard(self.game, self)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, root)
+        outer.addWidget(self.splitter)
 
-    def create_question_widget(self, q):
-        if q.dd:
-            return DailyDoubleWidget(q, self)
+        # ---- left: lobby setup OR host board ----------------------------
+        self.stack = QStackedWidget(self.splitter)
+        self.setup = SessionSetupWidget(game)
+        self.board_page = QWidget()
+        board_lay = QVBoxLayout(self.board_page)
+        board_lay.setContentsMargins(0, 0, 0, 0)
+        board_lay.setSpacing(4)
+        self.header_label = QLabel("")
+        self.header_label.setObjectName("boardTitle")
+        board_lay.addWidget(self.header_label)
+        self.board_widget = BoardWidget(game, host=True)
+        board_lay.addWidget(self.board_widget, 1)
+        self.scoreboard = ScoreBoard(game)
+        board_lay.addWidget(self.scoreboard)
+        self.stack.addWidget(self.setup)
+        self.stack.addWidget(self.board_page)
+
+        # ---- right: moderator panel in a scroll area ---------------------
+        self.moderator = ModeratorPanel(game, self.controller)
+        scroll = QScrollArea(self.splitter)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(self.moderator)
+        self.panel_scroll = scroll
+
+        self.splitter.addWidget(self.stack)
+        self.splitter.addWidget(scroll)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setSizes([920, 580])
+
+        game.phase_changed.connect(lambda *_: self.sync())
+        game.session_changed.connect(lambda *_: self.sync())
+        game.teams_changed.connect(lambda *_: self._refresh_header())
+        game.question_selected.connect(lambda *_: self._sync_board())
+        game.question_closed.connect(self._on_question_closed)
+        game.board_finished.connect(lambda *_: self.sync())
+        game.scores_changed.connect(lambda *_: self._refresh_header())
+        game.fj_review_team.connect(lambda *_: self._refresh_header())
+        game.game_finished.connect(lambda *_: self._refresh_header())
+
+        self.sync()
+
+    # ------------------------------------------------------------------
+
+    @property
+    def current_page(self) -> str:
+        return "setup" if self.stack.currentWidget() is self.setup else "board"
+
+    def sync(self):
+        g = self.game
+        if g.phase is Phase.LOBBY:
+            self._clear_board()
+            self.stack.setCurrentWidget(self.setup)
         else:
-            return QuestionWidget(q, self)
+            self.stack.setCurrentWidget(self.board_page)
+            self._sync_board()
+        self._refresh_header()
 
-    def create_final_widget(self, q):
-        return FinalJeopardyWidget(q, self)
+    def _refresh_header(self):
+        g = self.game
+        session = g.session
+        parts = [session.name, g.phase.value.upper()]
+        if g.board_order:
+            idx = min(g.board_index + 1, len(g.board_order))
+            board = g.current_board
+            if board is not None:
+                parts.append(f"Board {idx}/{len(g.board_order)} — {board.name} (×{board.multiplier:g})")
+            else:
+                parts.append("All boards played — Final Jeopardy is ready")
+        self.header_label.setText("   ·   ".join(parts))
 
-    def resizeEvent(self, event):
-        fullrect = self.rect()
-        margins = (
-            QMargins(
-                fullrect.width(), fullrect.height(), fullrect.width(), fullrect.height()
-            )
-            * 0.3
-        )
-        if self.welcome_widget is not None:
-            self.welcome_widget.setGeometry(fullrect - margins)
-        if self.final_display is not None:
-            self.final_display.setGeometry(fullrect)
+    def _on_question_closed(self):
+        self._sync_board()
+        self._refresh_header()
 
-    def show_welcome_widgets(self, val):
-        self.welcome_widget.setVisible(val)
-        self.welcome_widget.setEnabled(val)
-        if val:
-            self.welcome_widget.restart()
+    def _sync_board(self):
+        board = self.game.current_board
+        if board is None:
+            self._clear_board()
+            return
+        if self._board_ref is not board:
+            self._board_ref = board
+            self.board_widget.load_board(board)
+        else:
+            self.board_widget.refresh()
 
-    def hide_question(self):
-        if self.question_widget is not None:
-            self.board_widget.setVisible(True)
-            self.board_layout.replaceWidget(self.question_widget, self.board_widget)
-            self.question_widget.deleteLater()
-            self.question_widget = None
-
-    def load_question(self, q):
-        self.question_widget = self.create_question_widget(q)
-        self.board_widget.setVisible(False)
-        self.board_layout.replaceWidget(self.board_widget, self.question_widget)
-
-    def load_final(self, q):
-        self.question_widget = self.create_final_widget(q)
-        self.board_widget.setVisible(False)
-        self.board_layout.replaceWidget(self.board_widget, self.question_widget)
-
-    def load_final_judgement(self):
-        self.final_display = FinalDisplay(self.game, self)
-        self.final_window = self.final_display.answer_widget
+    def _clear_board(self):
+        if self._board_ref is not None or self.board_widget._board is not None:
+            self._board_ref = None
+            self.board_widget.clear()
 
     def closeEvent(self, event):
+        self.closing.emit()
         super().closeEvent(event)
-        self.game.close()
-
-    def player_widget(self, player):
-        for pw in self.scoreboard.player_widgets:
-            if pw.player is player:
-                return pw
-
-    def remove_card(self, q):
-        for label in self.board_widget.question_labels:
-            if label.question is q:
-                label.question = None
-
-    def close_final(self):
-        logging.info("close final")
-        self.board_widget.setVisible(True)
-        if self.question_widget is not None:
-            self.board_layout.replaceWidget(self.question_widget, self.board_widget)
-            self.question_widget.close()
-
-        if self.final_display is not None:
-            self.final_display.close()
-            self.final_display = None
-
-    def restart(self):
-        self.hide_question()
-        self.close_final()
-        self.board_widget.clear()
-        self.show_welcome_widgets(True)
-        self.scoreboard.refresh_players()
-
-
-class HostDisplayWindow(DisplayWindow):
-    def __init__(self, game):
-        self.settings_button = None
-        super().__init__(game)
-
-        self.settings_button = QPushButton("", self)
-        self.settings_button.clicked.connect(self.show_settings)
-        self.settings_button.setIcon(QIcon(resource_path("settings.png")))
-        self.settings_button.setStyleSheet(
-            """
-            QPushButton {
-                background: none;
-                border: none;
-            }
-        """
-        )
-
-        self.show()
-        self.resizeEvent(None)
-        self.settings_button.setVisible(False)
-
-    def host(self):
-        return True
-
-    def monitor(self):
-        return 0
-
-    def create_start_menu(self):
-        return Welcome(self.game, self)
-
-    def create_score_board(self):
-        return HostScoreBoard(self.game, self)
-
-    def create_border_widget(self):
-        return HostBorders(self)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-
-        if self.settings_button is not None:
-            size = self.borders.right.width()
-
-            self.settings_button.setGeometry(self.width() - size, 0, size, size)
-
-            self.settings_button.setIconSize(QSize(size, size))
-
-    def create_question_widget(self, q):
-        if q.dd:
-            return HostDailyDoubleWidget(q, self)
-        else:
-            return HostQuestionWidget(q, self)
-
-    def create_final_widget(self, q):
-        return HostFinalJeopardyWidget(q, self)
-
-    def keyPressEvent(self, event):
-        self.game.keystroke_manager.call(event.key())
-
-    def hide_welcome_widgets(self):
-        super().hide_welcome_widgets()
-        self.scoreboard.show_close_buttons(False)
-
-    def show_settings_button(self, val):
-        self.borders.show_settings_button(val)
-
-    def show_settings(self):
-        if any(c.isVisible() for c in self.findChildren(InGameSettingsDialog)):
-            return
-
-        logging.info("Showing game settings")
-        InGameSettingsDialog(self)
-
-    def show_player_settings(self, player):
-        logging.info("Showing player game settings")
-        self.player_settings_widget = PlayerSettingsDialog(player, self)
-        self.player_settings_widget.show()
-
-    def restart(self):
-        super().restart()
-        self.settings_button.setVisible(False)
-
-    def hide_question(self):
-        super().hide_question()
-        self.settings_button.setVisible(True)
-
-    def load_question(self, q):
-        super().load_question(q)
-        self.settings_button.setVisible(False)
-
-    def set_player_in_control(self, new_player):
-        for pw in self.scoreboard.player_widgets:
-            # Remove glow around player widget
-            pw.setGraphicsEffect(None)
-
-        if new_player is not None:
-            # Add white glow around player widget with offset 0, 0
-            effect = QGraphicsDropShadowEffect()
-            effect.setColor(QColor(255, 255, 255, 255))
-            effect.setBlurRadius(100)
-            effect.setOffset(0, 0)
-            self.player_widget(new_player).setGraphicsEffect(effect)

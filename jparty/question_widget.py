@@ -1,133 +1,197 @@
-from PyQt6.QtGui import (
-    QPainter,
-    QPen,
-    QColor,
-    QFont,
-)
-from PyQt6.QtWidgets import QWidget, QVBoxLayout
+"""Player-facing question stage.
 
-from jparty.style import MyLabel, CARDPAL
+Shows the category, value, boost badge, the shared question media widget
+(:attr:`Game.media`) and the question text. The question text stays hidden
+until the host confirms the reading (``Game.read_confirmed``); the media and
+category are visible straight away. After judging, the answer and a
+correct/wrong banner are shown.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from jparty import theme
+from jparty.style import MyLabel
+
+HIDDEN_TEXT = "The host is reading the question…"
 
 
 class QuestionWidget(QWidget):
-    def __init__(self, question, parent=None):
+    """The question page of the player display."""
+
+    def __init__(self, game, parent=None):
         super().__init__(parent)
-        self.question = question
-        self.setAutoFillBackground(True)
+        self.game = game
+        self.setObjectName("questionStage")
+        self._last_correct: bool | None = None
 
-        self.main_layout = QVBoxLayout()
-        self.question_label = MyLabel(question.text.upper(), self.startFontSize, self)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(36, 22, 36, 26)
+        root.setSpacing(8)
 
-        self.question_label.setFont(QFont("ITC_ Korinna"))
-        self.main_layout.addWidget(self.question_label)
-        self.setLayout(self.main_layout)
+        # ---- header: category · boost badge · value ----------------------
+        header = QHBoxLayout()
+        self.category_label = QLabel("")
+        self.category_label.setObjectName("questionCategory")
+        header.addWidget(self.category_label)
+        header.addStretch(1)
+        self.boost_badge = QLabel("★ BOOST")
+        self.boost_badge.setObjectName("boostBadge")
+        self.boost_badge.hide()
+        header.addWidget(self.boost_badge)
+        header.addSpacing(10)
+        self.value_label = QLabel("")
+        self.value_label.setObjectName("questionValue")
+        header.addWidget(self.value_label)
+        root.addLayout(header)
 
-        self.setPalette(CARDPAL)
-        self.show()
-
-    def startFontSize(self):
-        return self.width() * 0.05
-
-
-class HostQuestionWidget(QuestionWidget):
-    def __init__(self, question, parent=None):
-        super().__init__(question, parent)
-
-        self.question_label.setText(question.text)
-        self.main_layout.setStretchFactor(self.question_label, 6)
-        self.main_layout.addSpacing(self.main_layout.contentsMargins().top())
-        self.answer_label = MyLabel(question.answer, self.startFontSize, self)
-        self.answer_label.setFont(QFont("ITC_ Korinna"))
-        self.main_layout.addWidget(self.answer_label, 1)
-
-    def paintEvent(self, event):
-        qp = QPainter()
-        qp.begin(self)
-        qp.setPen(QPen(QColor("white")))
-        line_y = self.main_layout.itemAt(1).geometry().top()
-        qp.drawLine(0, line_y, self.width(), line_y)
-
-
-class DailyDoubleWidget(QuestionWidget):
-    def __init__(self, question, parent=None):
-        super().__init__(question, parent)
-        self.question_label.setVisible(False)
-
-        self.dd_label = MyLabel("DAILY<br/>DOUBLE!", self.startDDFontSize, self)
-        self.main_layout.replaceWidget(self.question_label, self.dd_label)
-
-    def startDDFontSize(self):
-        return self.width() * 0.2
-
-    def show_question(self):
-        self.main_layout.replaceWidget(self.dd_label, self.question_label)
-        self.dd_label.deleteLater()
-        self.dd_label = None
-        self.question_label.setVisible(True)
-
-
-class HostDailyDoubleWidget(HostQuestionWidget, DailyDoubleWidget):
-    def __init__(self, question, parent=None):
-        super().__init__(question, parent)
-        self.answer_label.setVisible(False)
-
-        self.main_layout.setStretchFactor(self.dd_label, 6)
-        self.hint_label = MyLabel(
-            "Click the player below who found the Daily Double",
-            self.startFontSize,
-            self,
+        # ---- question text ----------------------------------------------
+        self.question_label = MyLabel(
+            "", lambda: max(18, int(self.height() * 0.055)), self
         )
-        self.main_layout.replaceWidget(self.answer_label, self.hint_label)
-        self.main_layout.setStretchFactor(self.hint_label, 1)
+        self.question_label.setObjectName("questionText")
+        self.question_label.setAutosizeMargins(0.07, 0.03)
+        self.question_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.question_label.setMinimumHeight(90)
+        root.addWidget(self.question_label, 2)
 
-    def show_question(self):
-        super().show_question()
-        self.main_layout.replaceWidget(self.hint_label, self.answer_label)
-        self.hint_label.deleteLater()
-        self.hint_label = None
-        self.answer_label.setVisible(True)
+        # ---- media surface (single shared widget, owned by the game) -----
+        media = getattr(game, "media", None)
+        self.media = media if isinstance(media, QWidget) else None
+        if self.media is not None:
+            root.addWidget(self.media, 4)
 
-
-class FinalJeopardyWidget(QuestionWidget):
-    def __init__(self, question, parent=None):
-        super().__init__(question, parent)
-        self.question_label.setVisible(False)
-
-        self.category_label = MyLabel(
-            question.category, self.startCategoryFontSize, self
+        # ---- answer + status --------------------------------------------
+        self.answer_label = MyLabel(
+            "", lambda: max(16, int(self.height() * 0.035)), self
         )
-        self.main_layout.replaceWidget(self.question_label, self.category_label)
+        self.answer_label.setObjectName("answerText")
+        self.answer_label.setAutosizeMargins(0.07, 0.02)
+        self.answer_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.answer_label.setMinimumHeight(40)
+        root.addWidget(self.answer_label, 1)
 
-    def startCategoryFontSize(self):
-        return self.width() * 0.1
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("statusLabel")
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setWordWrap(True)
+        root.addWidget(self.status_label)
 
-    def show_question(self):
-        self.main_layout.replaceWidget(self.category_label, self.question_label)
-        self.category_label.deleteLater()
-        self.category_label = None
-        self.question_label.setVisible(True)
+        # ---- game signals ------------------------------------------------
+        game.question_selected.connect(self._on_question_selected)
+        game.question_closed.connect(self._on_question_closed)
+        game.read_confirmed_changed.connect(self.refresh)
+        game.buzz_winner.connect(lambda *_: self.refresh())
+        game.answer_resolved.connect(self._on_answer_resolved)
+        game.boost_assigned.connect(lambda *_: self.refresh())
+        game.boost_wagered.connect(lambda *_: self.refresh())
+        game.boost_cancelled.connect(lambda *_: self.refresh())
+        game.phase_changed.connect(lambda *_: self.refresh())
+        game.session_changed.connect(lambda *_: self.refresh())
 
+        self.refresh()
 
-class HostFinalJeopardyWidget(FinalJeopardyWidget, HostQuestionWidget):
-    def __init__(self, question, parent):
-        self.display = parent
-        super().__init__(question, parent)
-        self.answer_label.setVisible(False)
+    # ------------------------------------------------------------------
+    # slots
+    # ------------------------------------------------------------------
 
-        self.main_layout.setStretchFactor(self.question_label, 6)
-        self.hint_label = MyLabel(
-            "Waiting for all players to wager...", self.startFontSize, self
-        )
-        self.main_layout.replaceWidget(self.answer_label, self.hint_label)
-        self.main_layout.setStretchFactor(self.hint_label, 1)
+    def _on_question_selected(self, _question, _board):
+        self._last_correct = None
+        self.refresh()
 
-    def hide_hint(self):
-        self.hint_label.setVisible(True)
+    def _on_question_closed(self):
+        self._last_correct = None
+        self.refresh()
 
-    def show_question(self):
-        super().show_question()
-        self.main_layout.replaceWidget(self.hint_label, self.answer_label)
-        self.display.settings_button.setVisible(False)
-        self.hint_label.deleteLater()
-        self.hint_label = None
-        self.answer_label.setVisible(True)
+    def _on_answer_resolved(self, correct, _question):
+        self._last_correct = bool(correct)
+        self.refresh()
+
+    # ------------------------------------------------------------------
+    # rendering
+    # ------------------------------------------------------------------
+
+    def _category_name(self, question) -> str:
+        board = self.game.current_board
+        if board is None or question is None:
+            return ""
+        for category in board.categories:
+            if question in category.questions:
+                return category.name
+        return ""
+
+    def refresh(self):
+        g = self.game
+        q = g.current_question
+        if q is None:
+            self.category_label.setText("")
+            self.value_label.setText("")
+            self.question_label.setText("")
+            self.answer_label.setText("")
+            self.status_label.setText("")
+            self.boost_badge.hide()
+            self._set_result_property(None)
+            return
+
+        self.category_label.setText(self._category_name(q).upper())
+        self.value_label.setText(f"${q.value}")
+
+        # boost badge
+        if q.boost and not g._boost_cancelled:
+            if g.boost_team_id is not None:
+                who = g.team_name(g.boost_team_id)
+                if g.active_wager is not None:
+                    self.boost_badge.setText(f"★ BOOST · {who} · {g.active_wager}")
+                else:
+                    self.boost_badge.setText(f"★ BOOST · {who}")
+            else:
+                self.boost_badge.setText("★ BOOST")
+            self.boost_badge.show()
+        else:
+            self.boost_badge.hide()
+
+        # question text is hidden until the host confirms the reading
+        if g.read_confirmed:
+            self.question_label.setText(q.question)
+        else:
+            self.question_label.setText(HIDDEN_TEXT)
+
+        # answer appears once judged
+        if g.answered and self._last_correct is not None:
+            self.answer_label.setText(f"Answer: {q.answer}")
+        else:
+            self.answer_label.setText("")
+
+        # status line
+        status = ""
+        result = None
+        if g.answered and self._last_correct is not None:
+            status = "✓ Correct!" if self._last_correct else "✗ Wrong"
+            result = "correct" if self._last_correct else "wrong"
+        elif g.buzz_team_id is not None:
+            status = f"🔔 {g.team_name(g.buzz_team_id)} buzzed!"
+        elif g.pending_buzz is not None:
+            status = f"🔔 {getattr(g.pending_buzz, 'name', 'A player')} buzzed!"
+        elif q.boost and not g._boost_cancelled:
+            if g.boost_team_id is None:
+                status = "BOOST — waiting for the host to assign this clue"
+            elif g.active_wager is None:
+                status = f"BOOST — {g.team_name(g.boost_team_id)} is wagering…"
+            else:
+                status = (
+                    f"BOOST — {g.team_name(g.boost_team_id)} "
+                    f"wagers {g.active_wager}"
+                )
+        elif not g.read_confirmed:
+            status = "Listen to the host — buzz when you know it!"
+        self.status_label.setText(status)
+        self._set_result_property(result)
+
+    def _set_result_property(self, value):
+        current = self.status_label.property("result")
+        if current == value:
+            return
+        self.status_label.setProperty("result", value)
+        theme.repolish(self.status_label)

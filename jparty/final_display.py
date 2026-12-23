@@ -1,55 +1,284 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout
+"""Player-facing Final Jeopardy display.
 
-from jparty.scoreboard import NameLabel
-from jparty.style import MyLabel, CARDPAL
-from jparty.utils import add_shadow
+Observes the game only. Advancing the review (``Game.fj_advance``) is driven
+by the moderator panel — this widget just renders whatever state the game
+signals describe:
+
+* submission phase — category, question and how many captains submitted;
+* review — the team currently under review (in ascending-score order), its
+  wager + answer, and the verdict once the host judges it;
+* finished — winner / tie announcement with the final standings.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QLabel,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jparty import theme
+from jparty.game import Phase
 
 
 class FinalDisplay(QWidget):
-    def __init__(self, game, parent):
-        super().__init__(parent)
-        self.setGeometry(parent.rect())
-        self.answer_widget = FinalAnswerWidget(game, self)
-        main_layout = QVBoxLayout()
-        main_layout.addStretch(4)
-        main_layout.addWidget(self.answer_widget, 2)
-        main_layout.addStretch(3)
-        self.setLayout(main_layout)
-
-        self.show()
-
-
-class FinalAnswerWidget(QWidget):
-    def __init__(self, game, parent):
+    def __init__(self, game, parent=None):
         super().__init__(parent)
         self.game = game
-        self.winner_label = None
+        self.setObjectName("finalStage")
 
-        self.main_layout = QVBoxLayout()
-        self.guess_label = MyLabel("", self.startFontSize, self)
-        self.wager_label = MyLabel("", self.startFontSize, self)
+        self._review_info: dict | None = None
+        self._verdict: bool | None = None
+        self._finished_payload: dict | None = None
 
-        self.main_layout.addStretch(1)
-        self.main_layout.addWidget(self.guess_label, 5)
-        self.main_layout.addWidget(self.wager_label, 5)
-        self.main_layout.addStretch(1)
-        self.setLayout(self.main_layout)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        self.stack = QStackedWidget(self)
+        root.addWidget(self.stack)
 
-        self.setPalette(CARDPAL)
-        self.setAutoFillBackground(True)
-        add_shadow(self)
+        # ---- idle --------------------------------------------------------
+        self.page_idle = QWidget()
+        self.stack.addWidget(self.page_idle)
 
-        self.show()
+        # ---- submission (category + question + submissions progress) -----
+        self.page_submit = QWidget()
+        lay = QVBoxLayout(self.page_submit)
+        lay.setContentsMargins(40, 32, 40, 32)
+        lay.setSpacing(14)
+        title = QLabel("FINAL JEOPARDY")
+        title.setObjectName("finalTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(title)
+        self.category_label = QLabel("")
+        self.category_label.setObjectName("finalCategory")
+        self.category_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.category_label.setWordWrap(True)
+        lay.addWidget(self.category_label)
+        lay.addStretch(1)
+        self.question_label = QLabel("")
+        self.question_label.setObjectName("finalQuestion")
+        self.question_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.question_label.setWordWrap(True)
+        lay.addWidget(self.question_label, 1)
+        lay.addStretch(1)
+        self.submissions_label = QLabel("")
+        self.submissions_label.setObjectName("finalProgress")
+        self.submissions_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.submissions_label.setWordWrap(True)
+        lay.addWidget(self.submissions_label)
+        self.stack.addWidget(self.page_submit)
 
-    def startFontSize(self):
-        return self.height() * 0.2
+        # ---- review ------------------------------------------------------
+        self.page_review = QWidget()
+        lay = QVBoxLayout(self.page_review)
+        lay.setContentsMargins(40, 28, 40, 32)
+        lay.setSpacing(10)
+        self.review_title = QLabel("FINAL JEOPARDY REVIEW")
+        self.review_title.setObjectName("finalReviewTitle")
+        self.review_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.review_title)
+        self.review_progress = QLabel("")
+        self.review_progress.setObjectName("finalProgress")
+        self.review_progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.review_progress)
+        self.review_team_label = QLabel("")
+        self.review_team_label.setObjectName("finalCategory")
+        self.review_team_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.review_team_label.setWordWrap(True)
+        lay.addWidget(self.review_team_label)
+        self.review_wager_label = QLabel("")
+        self.review_wager_label.setObjectName("metaLabel")
+        self.review_wager_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.review_wager_label.setWordWrap(True)
+        lay.addWidget(self.review_wager_label)
+        lay.addStretch(1)
+        self.review_answer_label = QLabel("")
+        self.review_answer_label.setObjectName("finalQuestion")
+        self.review_answer_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.review_answer_label.setWordWrap(True)
+        lay.addWidget(self.review_answer_label, 1)
+        lay.addStretch(1)
+        self.verdict_label = QLabel("")
+        self.verdict_label.setObjectName("finalVerdict")
+        self.verdict_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.verdict_label.setWordWrap(True)
+        lay.addWidget(self.verdict_label)
+        self.stack.addWidget(self.page_review)
 
-    def show_winner(self, winner):
-        self.guess_label.setText("We have a winner!")
-        self.wager_label.setText("")
-        self.winner_label = NameLabel(winner.name, self)
-        self.main_layout.replaceWidget(self.wager_label, self.winner_label)
+        # ---- finished (winner / tie + standings) -------------------------
+        self.page_finished = QWidget()
+        lay = QVBoxLayout(self.page_finished)
+        lay.setContentsMargins(40, 32, 40, 32)
+        lay.setSpacing(14)
+        lay.addStretch(1)
+        self.finish_title = QLabel("")
+        self.finish_title.setObjectName("finalTitle")
+        self.finish_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.finish_title)
+        self.finish_winners = QLabel("")
+        self.finish_winners.setObjectName("finalWinners")
+        self.finish_winners.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.finish_winners.setWordWrap(True)
+        lay.addWidget(self.finish_winners)
+        self.finish_standings = QLabel("")
+        self.finish_standings.setObjectName("finalStandings")
+        self.finish_standings.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.finish_standings.setWordWrap(True)
+        lay.addWidget(self.finish_standings)
+        lay.addStretch(1)
+        self.stack.addWidget(self.page_finished)
 
-    def show_tie(self):
-        self.guess_label.setText("We have a tie!")
-        self.wager_label.setText("")
+        # ---- game signals ------------------------------------------------
+        game.phase_changed.connect(lambda *_: self.refresh())
+        game.session_changed.connect(lambda *_: self.refresh())
+        game.fj_review_team.connect(self._on_review_team)
+        game.fj_submissions_changed.connect(lambda *_: self.refresh())
+        game.fj_judged.connect(self._on_judged)
+        game.game_finished.connect(self._on_game_finished)
+
+        self.refresh()
+
+    # ------------------------------------------------------------------
+    # slots
+    # ------------------------------------------------------------------
+
+    def _on_review_team(self, info: dict):
+        self._review_info = dict(info)
+        self._verdict = None
+        self.refresh()
+
+    def _on_judged(self, correct: bool, team_id: str):
+        if self._review_info is not None and self._review_info.get("team_id") == team_id:
+            self._verdict = bool(correct)
+        self.refresh()
+
+    def _on_game_finished(self, payload: dict):
+        self._finished_payload = dict(payload)
+        self.refresh()
+
+    # ------------------------------------------------------------------
+    # rendering
+    # ------------------------------------------------------------------
+
+    def refresh(self):
+        g = self.game
+        phase = g.phase
+
+        if phase is Phase.FINISHED:
+            self._render_finished()
+            self.stack.setCurrentWidget(self.page_finished)
+            return
+
+        if phase is Phase.FINAL and g.fj_review_index >= 0:
+            self._render_review()
+            self.stack.setCurrentWidget(self.page_review)
+            return
+
+        if phase is Phase.FINAL:
+            self._render_submit()
+            self.stack.setCurrentWidget(self.page_submit)
+            return
+
+        self.stack.setCurrentWidget(self.page_idle)
+
+    def _render_submit(self):
+        fj = getattr(self.game.session, "final_jeopardy", None)
+        category = fj.category if fj is not None else ""
+        question = fj.question if fj is not None else ""
+        self.category_label.setText(category)
+        self.question_label.setText(question)
+        total = len(getattr(self.game.session, "teams", []))
+        got = len(self.game.fj_submissions)
+        self.submissions_label.setText(
+            f"Captains submitting… {got} / {total} teams have submitted."
+        )
+
+    def _render_review(self):
+        g = self.game
+        info = self._review_info
+        if info is None:
+            # Refresh was triggered without a fresh info (e.g. phase came
+            # back): rebuild the current row from game state.
+            if 0 <= g.fj_review_index < len(g.fj_order):
+                team_id = g.fj_order[g.fj_review_index]
+                sub = g.fj_submissions.get(team_id)
+                info = {
+                    "team_id": team_id,
+                    "team_name": g.team_name(team_id),
+                    "wager": sub["wager"] if sub else 0,
+                    "answer": sub["answer"] if sub else "(no response submitted)",
+                    "score": g.scores.get(team_id, 0),
+                    "index": g.fj_review_index,
+                    "total": len(g.fj_order),
+                }
+                self._review_info = info
+        if info is None:
+            self.stack.setCurrentWidget(self.page_idle)
+            return
+        self.review_progress.setText(
+            f"Team {info['index'] + 1} of {info['total']}"
+        )
+        self.review_team_label.setText(info["team_name"])
+        wager = info["wager"]
+        score = info.get("score", 0)
+        self.review_wager_label.setText(
+            f"Wager: {wager}   ·   Score before review: {score}"
+        )
+        self.review_answer_label.setText(info["answer"])
+        if self._verdict is True:
+            self.verdict_label.setText("✓ Correct!")
+            result = "correct"
+        elif self._verdict is False:
+            self.verdict_label.setText(f"✗ Wrong — −{wager}")
+            result = "wrong"
+        else:
+            self.verdict_label.setText("Waiting for the host's judgment…")
+            result = None
+        self.verdict_label.setProperty("result", result)
+        theme.repolish(self.verdict_label)
+
+    def _render_finished(self):
+        g = self.game
+        payload = self._finished_payload
+        if payload is None:
+            if g.scores:
+                best = max(g.scores.values())
+                winners = sorted(t for t, s in g.scores.items() if s == best)
+                payload = {
+                    "winners": winners,
+                    "tie": len(winners) > 1,
+                    "standings": sorted(
+                        (
+                            {
+                                "team_id": t,
+                                "name": g.team_name(t),
+                                "score": s,
+                            }
+                            for t, s in g.scores.items()
+                        ),
+                        key=lambda row: -row["score"],
+                    ),
+                }
+            else:
+                payload = {"winners": [], "tie": False, "standings": []}
+        winners = payload.get("winners") or []
+        names = [g.team_name(tid) for tid in winners]
+        if payload.get("tie") and names:
+            self.finish_title.setText("IT'S A TIE!")
+            self.finish_winners.setText("  &  ".join(names))
+        elif names:
+            self.finish_title.setText("WINNER!")
+            self.finish_winners.setText(names[0])
+        else:
+            self.finish_title.setText("GAME OVER")
+            self.finish_winners.setText("")
+        standings = payload.get("standings") or []
+        lines = []
+        for i, row in enumerate(standings, start=1):
+            score = row["score"]
+            score_text = f"{score:,}" if abs(score) >= 1000 else str(score)
+            lines.append(f"{i}. {row['name']} — {score_text}")
+        self.finish_standings.setText("\n".join(lines))

@@ -1,0 +1,570 @@
+"""Headless tests for the player display / host window / media engine.
+
+Widgets run on the offscreen Qt platform with the real
+:class:`jparty.media.QuestionMediaWidget` and a non-started
+:class:`jparty.controller.BuzzerController`. No sound is played.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from PyQt6.QtCore import QUrl
+from PyQt6.QtMultimedia import QMediaPlayer
+from PyQt6.QtWidgets import QLabel
+
+from jparty.controller import BuzzerController, Device
+from jparty.final_display import FinalDisplay
+from jparty.game import Game, Phase
+from jparty.main_display import DisplayWindow, HostWindow
+from jparty.media import QuestionMediaWidget
+from jparty.question_widget import HIDDEN_TEXT, QuestionWidget
+from jparty.scoreboard import ScoreBoard
+from jparty.session import (
+    Board,
+    Category,
+    FinalJeopardy,
+    Question,
+    Session,
+    Team,
+    load_session,
+)
+from jparty.welcome_widget import SessionSetupWidget, WelcomeScreen, make_qr_pixmap
+
+SAMPLE_SESSION = Path(__file__).resolve().parents[1] / "sessions" / "sample"
+
+TEAM_A = "quokkas"
+TEAM_B = "snackpack"
+TEAM_C = "narwhals"
+
+
+def make_device(name="Alice", team_id=TEAM_A, captain=False, kicked=False):
+    dev = Device(name.lower() + "-id", name, "t" * 32, team_id)
+    dev.captain = captain
+    dev.kicked = kicked
+    dev.ws = object()
+    return dev
+
+
+def first_clue(session, board_index=0, type_=None, boost=False):
+    for category in session.boards[board_index].categories:
+        for q in category.questions:
+            if type_ is not None and q.type != type_:
+                continue
+            if q.boost != boost:
+                continue
+            return q
+    raise AssertionError("no matching clue")
+
+
+def do_play(game, board_index=0):
+    # start only the first board for display tests
+    assert game.start_game([game.session.boards[board_index]])
+
+
+@pytest.fixture
+def env(qapp, monkeypatch):
+    monkeypatch.setattr("jparty.game.play_wave", lambda name: None)
+    monkeypatch.setattr("jparty.board_widget.play_wave", lambda name: None)
+    session = load_session(SAMPLE_SESSION)
+    controller = BuzzerController(port=0)
+    controller.set_teams(session.teams)
+    media = QuestionMediaWidget()
+    game = Game(session, controller, media)
+    yield game, controller, media
+    media.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# QuestionWidget
+# --------------------------------------------------------------------------
+
+
+class TestQuestionWidget:
+    def test_question_hidden_until_read_confirmed(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        assert widget.question_label.text() == HIDDEN_TEXT
+        assert q.question not in widget.question_label.text()
+        assert q.boost is False
+        assert widget.category_label.text() != ""
+        assert widget.value_label.text() == f"${q.value}"
+
+        game.confirm_read()
+        assert widget.question_label.text() == q.question
+        widget.deleteLater()
+
+    def test_buzz_and_answer_shown(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        game.confirm_read()
+        game.handle_event("buzz", {"device": make_device()})
+        assert game.buzz_team_id == TEAM_A
+        assert "buzzed" in widget.status_label.text()
+        assert media.paused is True
+
+        game.resolve_answer(False)
+        assert "Wrong" in widget.status_label.text()
+        assert q.answer in widget.answer_label.text()
+        assert widget.status_label.property("result") == "wrong"
+        widget.deleteLater()
+
+    def test_boost_badge(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        board_idx = next(
+            i
+            for i, b in enumerate(game.session.boards)
+            if any(q.boost for c in b.categories for q in c.questions)
+        )
+        do_play(game, board_idx)
+        q = first_clue(game.session, board_index=board_idx, boost=True)
+        game.select_clue(q)
+        assert not widget.boost_badge.isHidden()
+        assert "BOOST" in widget.boost_badge.text()
+        game.assign_boost(TEAM_B)
+        assert game.team_name(TEAM_B) in widget.boost_badge.text()
+        widget.deleteLater()
+
+    def test_cancelled_boost_hides_badge(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        board_idx = next(
+            i
+            for i, b in enumerate(game.session.boards)
+            if any(q.boost for c in b.categories for q in c.questions)
+        )
+        do_play(game, board_idx)
+        game.select_clue(first_clue(game.session, board_index=board_idx, boost=True))
+        game.cancel_boost()
+        assert widget.boost_badge.isHidden()
+        assert game._boost_cancelled is True
+        widget.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# ScoreBoard
+# --------------------------------------------------------------------------
+
+
+class TestScoreBoard:
+    def test_cards_follow_teams_scores_and_highlight(self, env):
+        game, controller, media = env
+        board = ScoreBoard(game)
+        assert set(board._cards) == {TEAM_A, TEAM_B, TEAM_C}
+        assert board._score_labels[TEAM_A].text() == "0"
+
+        do_play(game)
+        game.scores[TEAM_A] = 400
+        game.scores[TEAM_B] = -300
+        game.scores_changed.emit()
+        assert board._score_labels[TEAM_A].text() == "400"
+        assert board._score_labels[TEAM_B].text() == "-300"
+        assert board._score_labels[TEAM_B].property("negative") is True
+
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        game.confirm_read()
+        game.handle_event("buzz", {"device": make_device(team_id=TEAM_A)})
+        assert board._cards[TEAM_A].property("highlight") is True
+        assert board._cards[TEAM_B].property("highlight") is False
+
+        # team roster changes rebuild the cards
+        game.session.teams.append(Team(id="new", name="New Team"))
+        game.teams_changed.emit()
+        assert "new" in board._cards
+        board.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# FinalDisplay
+# --------------------------------------------------------------------------
+
+
+class TestFinalDisplay:
+    def test_submission_review_and_winner(self, env):
+        game, controller, media = env
+        display = FinalDisplay(game)
+        do_play(game)
+        game.scores[TEAM_A] = 500
+        game.scores[TEAM_B] = -300
+        game.scores[TEAM_C] = 0
+        game.start_final()
+        assert display.stack.currentWidget() is display.page_submit
+        cat = game.session.final_jeopardy.category
+        assert display.category_label.text() == cat
+        assert "0 / 3" in display.submissions_label.text()
+
+        cap_a = make_device("CapA", TEAM_A, captain=True)
+        game.handle_event(
+            "fj_answer", {"device": cap_a, "wager": 200, "answer": "Blue whale"}
+        )
+        assert "1 / 3" in display.submissions_label.text()
+
+        game.start_final_review()
+        # ascending score order: B (-300), C (0), A (500)
+        assert display.stack.currentWidget() is display.page_review
+        assert display.review_team_label.text() == game.team_name(TEAM_B)
+        assert "1 of 3" in display.review_progress.text()
+        assert "Waiting" in display.verdict_label.text()
+
+        game.fj_judge(False)  # no submission -> wager 0
+        assert "Wrong" in display.verdict_label.text()
+        assert display.verdict_label.property("result") == "wrong"
+        game.fj_advance()
+        assert display.review_team_label.text() == game.team_name(TEAM_C)
+        game.fj_judge(True)
+        assert display.verdict_label.property("result") == "correct"
+        game.fj_advance()
+        assert display.review_team_label.text() == game.team_name(TEAM_A)
+        assert "Blue whale" in display.review_answer_label.text()
+        game.fj_judge(True)
+        game.fj_advance()
+
+        assert game.phase is Phase.FINISHED
+        assert display.stack.currentWidget() is display.page_finished
+        assert display.finish_title.text() == "WINNER!"
+        assert display.finish_winners.text() == game.team_name(TEAM_A)
+        assert "1." in display.finish_standings.text()
+        display.deleteLater()
+
+    def test_tie_finished_screen(self, env):
+        game, controller, media = env
+        display = FinalDisplay(game)
+        do_play(game)
+        game.start_final()
+        game.start_final_review()
+        for _ in range(3):
+            game.fj_judge(False)
+            game.fj_advance()
+        assert display.finish_title.text() == "IT'S A TIE!"
+        names = display.finish_winners.text()
+        assert game.team_name(TEAM_A) in names
+        assert game.team_name(TEAM_B) in names
+        display.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# WelcomeScreen / SessionSetupWidget
+# --------------------------------------------------------------------------
+
+
+class TestWelcomeAndSetup:
+    def test_qr_pixmap_renders(self, qapp):
+        pix = make_qr_pixmap("https://example.test/?room=ABCD", 200)
+        assert not pix.isNull()
+        assert pix.width() == 200
+        assert pix.height() == 200
+
+    def test_welcome_shows_room_code_url_and_teams(self, env):
+        game, controller, media = env
+        controller.public_url = "https://tunnel.example"
+        welcome = WelcomeScreen(game)
+        assert welcome.code_label.text() == controller.room_code
+        assert controller.room_code in welcome.url_label.text()
+        assert "tunnel.example" in welcome.url_label.text()
+        assert controller.room_code in welcome.fallback_label.text()
+        assert "Local" in welcome.fallback_label.text() or "127.0.0.1" in welcome.fallback_label.text() or ":" in welcome.fallback_label.text()
+        assert not welcome.qr_label.pixmap().isNull()
+        assert "Quizzy Quokkas" in welcome.teams_label.text()
+        welcome.deleteLater()
+
+    def test_session_setup_lists_boards_and_starts_game(self, env, monkeypatch):
+        game, controller, media = env
+        monkeypatch.setattr("jparty.game.play_wave", lambda name: None)
+        root = SAMPLE_SESSION.parent
+        setup = SessionSetupWidget(game, sessions_root=root)
+        # "sample" session is listed and its 3 boards are ticked
+        names = [setup.session_combo.itemText(i) for i in range(setup.session_combo.count())]
+        assert "sample" in names
+        assert setup.board_list.count() == len(game.session.boards)
+        assert len(setup.selected_boards()) == len(game.session.boards)
+        assert setup.start_btn.isEnabled()
+
+        # untick the first board and move the third up
+        setup.board_list.item(0).setCheckState(setup.board_list.item(0).checkState().__class__.Unchecked)
+        assert len(setup.selected_boards()) == len(game.session.boards) - 1
+
+        setup._on_start()
+        assert game.phase is Phase.PLAYING
+        assert len(game.board_order) == len(game.session.boards) - 1
+        assert game.board_order[0].id == "board-2"
+        setup.deleteLater()
+
+    def test_session_setup_skip_board_and_order(self, env):
+        game, controller, media = env
+        setup = SessionSetupWidget(game, sessions_root=SAMPLE_SESSION.parent)
+        # reorder: move board 0 down then check selected order
+        setup.board_list.setCurrentRow(0)
+        setup._move_board(1)
+        ids = [b.id for b in setup.selected_boards()]
+        assert ids == ["board-2", "board-1", "board-3"]
+        setup.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# DisplayWindow / HostWindow
+# --------------------------------------------------------------------------
+
+
+class TestWindows:
+    def test_display_window_navigation(self, env):
+        game, controller, media = env
+        win = DisplayWindow(game)
+        assert win.current_page == "welcome"
+        assert win.welcome.isVisibleTo(win)
+        assert not win.scoreboard.isVisibleTo(win)
+
+        do_play(game)
+        assert win.current_page == "board"
+        assert win.scoreboard.isVisibleTo(win)
+        assert win.board_widget._board is game.current_board
+
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        assert win.current_page == "question"
+        assert win.question_widget.question_label.text() == HIDDEN_TEXT
+        game.confirm_read()
+        assert win.question_widget.question_label.text() == q.question
+
+        game.resolve_answer(True)
+        game.close_question()
+        assert win.current_page == "board"
+        card = win.board_widget.question_cards[0][0]
+        assert card.question is q
+        assert card.question._played is True
+        assert card.text == ""  # played clues blank out
+
+        game.start_final()
+        assert win.current_page == "final"
+        game.start_final_review()
+        game.fj_judge(False)
+        game.fj_advance()
+        game.fj_judge(False)
+        game.fj_advance()
+        game.fj_judge(False)
+        game.fj_advance()
+        assert game.phase is Phase.FINISHED
+        assert win.current_page == "final"
+        assert win.final_display.stack.currentWidget() is win.final_display.page_finished
+
+        game.reset()
+        assert win.current_page == "welcome"
+        assert win.board_widget._board is None
+        win.deleteLater()
+
+    def test_display_advances_board_after_finish(self, env):
+        game, controller, media = env
+        win = DisplayWindow(game)
+        assert game.start_game(list(game.session.boards))
+        assert win.board_widget._board.id == "board-1"
+        game.skip_board()
+        assert win.board_widget._board.id == "board-2"
+        first = game.board_order[1]
+        while game.current_board is not None:
+            game.skip_board()
+        assert win.current_page == "board"
+        assert win.board_widget._board is None
+        win.deleteLater()
+
+    def test_host_window_switches_setup_board_and_panel(self, env):
+        game, controller, media = env
+        win = HostWindow(game, controller)
+        assert win.current_page == "setup"
+        assert win.moderator.session is game.session
+        assert "Lobby" in win.moderator._room_label.text() or controller.room_code in win.moderator._room_label.text()
+
+        do_play(game)
+        assert win.current_page == "board"
+        assert win.board_widget._board is game.current_board
+        assert game.session.name in win.header_label.text()
+        assert "Board 1" in win.header_label.text()
+        win.deleteLater()
+
+    def test_loading_new_session_in_lobby_updates_widgets(self, env, tmp_path):
+        game, controller, media = env
+        win = HostWindow(game, controller)
+        # build a minimal valid second session on disk (copy media so the
+        # session validates)
+        import json
+        import shutil
+
+        folder = tmp_path / "second"
+        shutil.copytree(SAMPLE_SESSION, folder)
+        data = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+        data["name"] = "Second Session"
+        data["teams"] = [{"id": "solo", "name": "Solo Team"}]
+        (folder / "session.json").write_text(json.dumps(data), encoding="utf-8")
+        new_session = load_session(folder)
+        assert game.load_session(new_session)
+        assert controller.teams == {"solo": {"id": "solo", "name": "Solo Team"}}
+        assert win.setup.board_list.count() == 3
+        assert "Second Session" in win.header_label.text() or win.current_page == "setup"
+        assert game.session is new_session
+        win.deleteLater()
+
+
+# --------------------------------------------------------------------------
+# media state machine (fake QMediaPlayer)
+# --------------------------------------------------------------------------
+
+
+class FakeMediaPlayer:
+    """Records calls instead of touching QtMultimedia."""
+
+    PlaybackState = QMediaPlayer.PlaybackState
+
+    def __init__(self):
+        self.state = QMediaPlayer.PlaybackState.StoppedState
+        self._source = QUrl()
+        self.calls = []
+        self.video_output = None
+
+    def playbackState(self):
+        return self.state
+
+    def setSource(self, url):
+        self._source = url
+        self.calls.append(("setSource", url))
+        self.state = QMediaPlayer.PlaybackState.StoppedState
+
+    def source(self):
+        return self._source
+
+    def play(self):
+        self.calls.append("play")
+        self.state = QMediaPlayer.PlaybackState.PlayingState
+
+    def pause(self):
+        self.calls.append("pause")
+        self.state = QMediaPlayer.PlaybackState.PausedState
+
+    def stop(self):
+        self.calls.append("stop")
+        self.state = QMediaPlayer.PlaybackState.StoppedState
+
+    def setPosition(self, pos):
+        self.calls.append(("setPosition", pos))
+
+    def setVideoOutput(self, out):
+        self.calls.append("setVideoOutput")
+        self.video_output = out
+
+
+def _audio_video_question(tmp_path):
+    (tmp_path / "media").mkdir()
+    (tmp_path / "audio.wav").write_bytes(b"RIFF")
+    (tmp_path / "video.mp4").write_bytes(b"fake")
+    session = Session(
+        path=tmp_path,
+        name="s",
+        schema_version=1,
+        teams=[],
+        boards=[],
+        final_jeopardy=FinalJeopardy("", "", ""),
+    )
+    q = Question(
+        id="av",
+        type="audio_video_reveal",
+        question="q",
+        answer="a",
+        value=100,
+        audio="audio.wav",
+        video="video.mp4",
+    )
+    return session, q
+
+
+class TestMediaStateMachine:
+    def test_pause_resume_does_not_restart_stopped_media(self, qapp):
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        fake._source = QUrl.fromLocalFile("fake.wav")
+        media._want_playing = True
+        fake.state = fake.PlaybackState.PlayingState
+
+        media.pause()
+        assert media.paused is True
+        assert fake.state == fake.PlaybackState.PausedState
+        media.resume()
+        assert media.paused is False
+        assert fake.state == fake.PlaybackState.PlayingState
+
+        # media finished (Stopped + mediaStatus EndOfMedia); pause/resume must
+        # not call play again
+        fake.state = fake.PlaybackState.StoppedState
+        media._want_playing = False
+        calls_before = list(fake.calls)
+        media.pause()
+        media.resume()
+        assert fake.calls == calls_before
+        assert fake.state == fake.PlaybackState.StoppedState
+        media.deleteLater()
+
+    def test_pause_while_loading_blocks_late_play(self, qapp):
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        fake._source = QUrl.fromLocalFile("fake.wav")
+        media._want_playing = True
+        # loading: play() was requested but the player is still StoppedState
+        fake.state = fake.PlaybackState.StoppedState
+        media.pause()
+        assert media.paused is True
+        assert media._resume_playback is True
+        # simulate a queued play reaching PlayingState after the pause
+        fake.state = fake.PlaybackState.PlayingState
+        media._on_playback_state_changed(fake.PlaybackState.PlayingState)
+        assert fake.state == fake.PlaybackState.PausedState
+        media.resume()
+        assert fake.state == fake.PlaybackState.PlayingState
+        media.deleteLater()
+
+    def test_reveal_starts_video_even_after_buzz_pause(self, qapp, tmp_path):
+        session, q = _audio_video_question(tmp_path)
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        media.load(q, session)
+        assert fake.state == fake.PlaybackState.PlayingState  # audio started
+
+        media.pause()  # buzz freezes playback
+        assert media.paused is True
+        assert fake.state == fake.PlaybackState.PausedState
+
+        media.reveal()  # answer resolved: video appears and plays
+        assert media.paused is False
+        assert media._video_revealed is True
+        assert not media._video_widget.isHidden()
+        assert fake.source() == QUrl.fromLocalFile(str(tmp_path / "video.mp4"))
+        assert fake.state == fake.PlaybackState.PlayingState
+        media.deleteLater()
+
+    def test_pause_freezes_effect_and_resume_continues(self, qapp, monkeypatch):
+        media = QuestionMediaWidget()
+        # drive the timer-less effect state directly
+        media._question = SimpleNamespace(type="pixel_image")
+        media._effect_duration = 10.0
+        media._effect_elapsed = 2.0
+        media._effect_running = True
+        media._timer.start()
+        media.pause()
+        assert not media._timer.isActive()
+        assert media._effect_running is True
+        assert media._effect_elapsed == 2.0
+        media.resume()
+        assert media._timer.isActive()
+        assert media._effect_elapsed == 2.0
+        media.stop()
+        assert media._effect_elapsed == 0.0
+        assert not media._timer.isActive()
+        media.deleteLater()

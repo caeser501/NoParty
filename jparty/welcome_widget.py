@@ -1,337 +1,529 @@
-from PyQt6.QtGui import QPainter, QBrush, QImage, QFont, QPalette, QPixmap
+"""Welcome / lobby widgets.
+
+* :class:`WelcomeScreen` — the player-facing lobby screen (room code, QR,
+  join URLs and team names).
+* :class:`SessionSetupWidget` — the host-side lobby panel: pick a session
+  folder, review its teams, check/reorder/skip boards and start the game.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import segno
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QGroupBox,
     QHBoxLayout,
-    QLineEdit,
-    QSizePolicy,
-    QMessageBox,
+    QInputDialog,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtCore import Qt, QSize, pyqtSignal
 
-import qrcode
-import time
-from threading import Thread
-import logging
-
-from jparty.version import version
-from jparty.retrieve import get_game, get_random_game, IncompleteException
-from jparty.utils import resource_path, add_shadow, DynamicLabel, DynamicButton
-from jparty.helpmsg import helpmsg
-from jparty.style import WINDOWPAL
-
-
-class QRImage(qrcode.image.base.BaseImage):
-    """QR code image widget"""
-
-    def __init__(self, border, width, box_size, *args, **kwargs):
-        self.border = border
-        self.width = width
-        self.box_size = box_size
-        size = (width + border * 2) * box_size
-        self._image = QImage(size, size, QImage.Format.Format_RGB16)
-        self._image.fill(WINDOWPAL.color(QPalette.ColorRole.Window))
-
-    def pixmap(self):
-        return QPixmap.fromImage(self._image)
-
-    def drawrect(self, row, col):
-        painter = QPainter(self._image)
-        painter.fillRect(
-            (col + self.border) * self.box_size,
-            (row + self.border) * self.box_size,
-            self.box_size,
-            self.box_size,
-            Qt.GlobalColor.black,
-        )
-
-    def save(self, stream, kind=None):
-        pass
+from jparty.editor import (
+    SessionEditorDialog,
+    _slug,
+    new_session_data,
+)
+from jparty.session import (
+    SessionError,
+    default_sessions_root,
+    list_sessions,
+    load_session,
+    session_to_dict,
+)
 
 
-class StartWidget(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.icon = QPixmap(resource_path("icon.png"))
-        self.icon_label = DynamicLabel("", 0, self)
-        self.icon_label = QLabel(self)
-
-        add_shadow(self, radius=0.2)
-        self.setPalette(WINDOWPAL)
-
-        self.icon_layout = QHBoxLayout()
-        self.icon_layout.addStretch()
-        self.icon_layout.addWidget(self.icon_label)
-        self.icon_layout.addStretch()
-
-        self.title_font = QFont()
-        self.title_font.setBold(True)
-
-    def paintEvent(self, event):
-        qp = QPainter()
-        qp.begin(self)
-        qp.setBrush(QBrush(WINDOWPAL.color(QPalette.ColorRole.Window)))
-        qp.drawRect(self.rect())
-
-    def resizeEvent(self, event):
-        icon_size = int(self.height() * 0.2)
-        self.icon_label.setPixmap(
-            self.icon.scaled(
-                icon_size,
-                icon_size,
-                transformMode=Qt.TransformationMode.SmoothTransformation,
-            )
-        )
-        self.icon_label.setMaximumWidth(icon_size)
+def make_qr_pixmap(data: str, size: int = 300) -> QPixmap:
+    """Render ``data`` as a crisp QR code (no external image files)."""
+    qr = segno.make(data, error="m")
+    matrix = qr.matrix
+    border = 3
+    n = len(matrix) + 2 * border
+    img = QImage(n, n, QImage.Format.Format_RGB32)
+    img.fill(QColor("#fbf6e9"))
+    painter = QPainter(img)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#150f2b"))
+    for r, row in enumerate(matrix):
+        for c, val in enumerate(row):
+            if val:
+                painter.drawRect(c + border, r + border, 1, 1)
+    painter.end()
+    img = img.scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.FastTransformation,
+    )
+    return QPixmap.fromImage(img)
 
 
-class Welcome(StartWidget):
-    gameid_trigger = pyqtSignal(str)
-    summary_trigger = pyqtSignal(str)
+class WelcomeScreen(QWidget):
+    """Passive lobby/waiting screen shown on the player display."""
 
     def __init__(self, game, parent=None):
         super().__init__(parent)
         self.game = game
+        self.setObjectName("welcomePage")
+        self._qr_url = None
 
-        main_layout = QVBoxLayout()
-        main_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(40, 28, 40, 28)
+        root.setSpacing(10)
+        root.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.title_label = DynamicLabel("JParty!", lambda: self.height() * 0.1, self)
-        self.title_label.setFont(self.title_font)
+        self.title_label = QLabel("NoParty")
+        self.title_label.setObjectName("welcomeTitle")
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.title_label)
 
-        self.version_label = DynamicLabel(
-            f"version {version}", lambda: self.height() * 0.03
-        )
-        self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.version_label.setStyleSheet("color : grey;")
+        self.session_label = QLabel("")
+        self.session_label.setObjectName("welcomeSubtitle")
+        self.session_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.session_label.setWordWrap(True)
+        root.addWidget(self.session_label)
 
-        select_layout = QHBoxLayout()
+        root.addSpacing(8)
 
-        template_url = "https://docs.google.com/spreadsheets/d/1_vBBsWn-EVc7npamLnOKHs34Mc2iAmd9hOGSzxHQX0Y/edit#gid=0"
-        gameid_text = f'Game ID (from J-Archive URL)<br>or <a href="{template_url}">GSheet ID for custom game</a>'
-        self.gameid_label = DynamicLabel(gameid_text, lambda: self.height() * 0.1, self)
-        self.gameid_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
-        self.gameid_label.setOpenExternalLinks(True)
+        self.room_label = QLabel("ROOM CODE")
+        self.room_label.setObjectName("metaLabel")
+        self.room_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.room_label)
 
-        self.textbox = QLineEdit(self)
-        self.textbox.textEdited.connect(self.load_game)
-        f = self.textbox.font()
-        self.textbox.setFont(f)
+        self.code_label = QLabel("----")
+        self.code_label.setObjectName("roomCode")
+        self.code_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.code_label)
 
-        button_layout = QVBoxLayout()
-        self.start_button = DynamicButton("Start!", self)
-        self.start_button.clicked.connect(self.game.start_game)
-        self.start_button.setEnabled(False)
+        self.qr_label = QLabel()
+        self.qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr_label.setMinimumSize(300, 300)
+        root.addWidget(self.qr_label, 1)
 
-        self.rand_button = DynamicButton("Random", self)
-        self.rand_button.clicked.connect(self.random)
-
-        button_layout.addWidget(self.start_button, 10)
-        button_layout.addStretch(1)
-        button_layout.addWidget(self.rand_button, 10)
-
-        select_layout.addStretch(5)
-        select_layout.addWidget(self.gameid_label, 40)
-        select_layout.addStretch(2)
-        select_layout.addWidget(self.textbox, 40)
-        select_layout.addStretch(2)
-        select_layout.addLayout(button_layout, 20)
-        select_layout.addStretch(5)
-
-        self.summary_label = DynamicLabel("", lambda: self.height() * 0.04, self)
-        self.summary_label.setWordWrap(True)
-        self.summary_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.summary_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
-        )
-
-        self.quit_button = DynamicButton("Quit", self)
-        self.quit_button.clicked.connect(self.game.close)
-
-        self.help_button = DynamicButton("Help", self)
-        self.help_button.clicked.connect(self.show_help)
-
-        # self.settings_button = DynamicButton("Settings", self)
-        # self.settings_button.clicked.connect(self.show_settings)
-
-        footer_layout = QHBoxLayout()
-        footer_layout.addStretch(5)
-        footer_layout.addWidget(self.quit_button, 3)
-        footer_layout.addStretch(1)
-        footer_layout.addWidget(self.help_button, 3)
-        # footer_layout.addStretch(1)
-        # footer_layout.addWidget(self.settings_button, 3)
-        footer_layout.addStretch(5)
-
-        main_layout.addStretch(3)
-        main_layout.addLayout(self.icon_layout, 6)
-        main_layout.addWidget(self.title_label, 3)
-        main_layout.addWidget(self.version_label, 1)
-        main_layout.addStretch(1)
-        main_layout.addLayout(select_layout, 5)
-        main_layout.addStretch(1)
-        main_layout.addWidget(self.summary_label, 5)
-        main_layout.addLayout(footer_layout, 3)
-        main_layout.addStretch(3)
-
-        self.gameid_trigger.connect(self.set_gameid)
-        self.summary_trigger.connect(self.set_summary)
-
-        self.setLayout(main_layout)
-
-        self.show()
-
-    def show_help(self):
-        logging.info("Showing help")
-        msgbox = QMessageBox(
-            QMessageBox.Icon.NoIcon,
-            "JParty Help",
-            helpmsg,
-            QMessageBox.StandardButton.Ok,
-            self,
-        )
-        msgbox.exec()
-
-    def show_settings(self):
-        logging.info("Showing settings")
-        msgbox = QMessageBox(
-            QMessageBox.Icon.NoIcon,
-            "JParty settings",
-            "TODO: settings",
-            QMessageBox.StandardButton.Ok,
-            self,
-        )
-        msgbox.exec()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-
-        textbox_height = int(self.gameid_label.height() * 0.8)
-        self.textbox.setMinimumSize(QSize(0, textbox_height))
-        f = self.textbox.font()
-        f.setPixelSize(int(textbox_height * 0.9))
-        self.textbox.setFont(f)
-
-    def __random(self):
-        try:
-            while True:
-                game_id = get_random_game()
-                logging.info(f"GAMEID {game_id}")
-                try:
-                    self.game.data = get_game(game_id)
-                    break
-                except IncompleteException:
-                    logging.error("this game is complete")
-                    time.sleep(0.25)
-
-            self.gameid_trigger.emit(str(game_id))
-            summary_string = self.game.data.date + "\n" + self.game.data.comments
-
-        except Exception as e:
-            logging.error(e)
-            summary_string = "Cannot get game"
-
-        self.summary_trigger.emit(summary_string)
-        self.check_start()
-
-    def random(self, checked):
-        self.summary_trigger.emit("Loading...")
-        t = Thread(target=self.__random)
-        t.start()
-
-    def __load_game(self):
-        logging.info("textbox changed, reading ID")
-        game_id = self.textbox.text()
-        try:
-            game_data = get_game(game_id)
-            summary_string = game_data.date + "\n" + game_data.comments
-
-        except IncompleteException:
-            game_data = None
-            summary_string = "Game is incomplete"
-
-        except Exception as e:
-            logging.error(repr(e))
-            game_data = None
-            summary_string = "Cannot get game"
-
-        # make sure the game is the one in the textbox and game hasn't started
-        if self.textbox.text() == game_id and not self.game.game_started():
-            self.game.data = game_data
-            self.summary_trigger.emit(summary_string)
-            self.check_start()
-
-    def set_summary(self, text):
-        self.summary_label.setText(text)
-
-    def set_gameid(self, text):
-        self.textbox.setText(text)
-
-    def load_game(self, text=None):
-        self.summary_trigger.emit("Loading...")
-        t = Thread(target=self.__load_game, name="retrieve")
-        t.start()
-
-        self.check_start()
-
-    def check_start(self):
-        if self.game.startable():
-            self.start_button.setEnabled(True)
-        else:
-            self.start_button.setEnabled(False)
-
-    def restart(self):
-        self.textbox.setText("")
-        self.summary_label.setText("")
-
-
-class QRWidget(StartWidget):
-    def __init__(self, host, parent=None):
-        super().__init__(parent)
-
-        self.font = QFont()
-        self.font.setPointSize(30)
-
-        main_layout = QVBoxLayout()
-
-        self.hint_label = DynamicLabel("Scan for Buzzer:", self.start_fontsize, self)
-        self.hint_label.setFont(self.font)
-        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        self.qrlabel = QLabel(self)
-        self.qrlabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        self.url = "http://" + host
-        self.url_label = DynamicLabel(self.url, self.start_fontsize, self)
-        self.url_label.setFont(self.font)
+        self.url_label = QLabel("")
+        self.url_label.setObjectName("metaLabel")
         self.url_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.url_label.setWordWrap(True)
+        self.url_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        root.addWidget(self.url_label)
 
-        main_layout.addStretch(1)
-        main_layout.addLayout(self.icon_layout, 6)
-        main_layout.addWidget(self.hint_label, 2)
-        main_layout.addWidget(self.qrlabel, 5)
-        main_layout.addWidget(self.url_label, 2)
-        main_layout.addStretch(1)
+        self.fallback_label = QLabel("")
+        self.fallback_label.setObjectName("welcomeSubtitle")
+        self.fallback_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.fallback_label.setWordWrap(True)
+        self.fallback_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        root.addWidget(self.fallback_label)
 
-        self.setLayout(main_layout)
+        self.hint_label = QLabel(
+            "Scan the QR code or type the address, enter the room code, "
+            "pick your name and team — then wait for the host to start."
+        )
+        self.hint_label.setObjectName("welcomeSubtitle")
+        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hint_label.setWordWrap(True)
+        root.addWidget(self.hint_label)
 
-        self.show()
-        self.resizeEvent(None)
+        self.teams_label = QLabel("")
+        self.teams_label.setObjectName("welcomeSubtitle")
+        self.teams_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.teams_label.setWordWrap(True)
+        root.addWidget(self.teams_label)
 
-    def start_fontsize(self):
-        return 0.1 * self.width()
+        game.session_changed.connect(lambda *_: self.refresh())
+        game.teams_changed.connect(self.refresh)
+        game.phase_changed.connect(lambda *_: self.refresh())
+        self.refresh()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.qrlabel.setPixmap(
-            qrcode.make(
-                self.url, image_factory=QRImage, box_size=max(self.height() / 50, 1)
-            ).pixmap()
+    def refresh(self):
+        session = self.game.session
+        self.session_label.setText(
+            f"{session.name}" if getattr(session, "boards", None) else "No session loaded"
         )
 
-    def restart(self):
-        pass
+        controller = self.game.controller
+        code = getattr(controller, "room_code", "----")
+        self.code_label.setText(code)
+
+        urls = []
+        if hasattr(controller, "join_urls"):
+            try:
+                urls = controller.join_urls()
+            except Exception:
+                urls = []
+        if urls:
+            primary = urls[0][1]
+            self.url_label.setText(primary)
+            if len(urls) > 1:
+                self.fallback_label.setText(f"Local fallback: {urls[1][1]}")
+            else:
+                self.fallback_label.setText("")
+            if primary != self._qr_url:
+                self._qr_url = primary
+                self.qr_label.setPixmap(make_qr_pixmap(primary, 300))
+        else:
+            self.url_label.setText("")
+            self.fallback_label.setText("")
+            self.qr_label.clear()
+
+        names = [t.name for t in getattr(session, "teams", [])]
+        if names:
+            self.teams_label.setText("Teams: " + "  ·  ".join(names))
+        else:
+            self.teams_label.setText("No teams yet — add teams in the moderator panel.")
+
+
+class SessionSetupWidget(QWidget):
+    """Host-side lobby panel (choose session, boards/order, start game)."""
+
+    def __init__(self, game, sessions_root=None, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self.sessions_root = (
+            Path(sessions_root) if sessions_root is not None else default_sessions_root()
+        )
+        self._updating = False
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(10)
+
+        title = QLabel("NoParty")
+        title.setObjectName("welcomeTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(title)
+
+        subtitle = QLabel("Host lobby — pick a session and the boards to play.")
+        subtitle.setObjectName("welcomeSubtitle")
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(subtitle)
+
+        session_row = QHBoxLayout()
+        session_row.addWidget(QLabel("Session:"))
+        self.session_combo = QComboBox()
+        self.session_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.session_combo.activated.connect(self._on_combo_activated)
+        session_row.addWidget(self.session_combo, 1)
+        self.browse_btn = QPushButton("Open folder…")
+        self.browse_btn.clicked.connect(self._on_browse)
+        session_row.addWidget(self.browse_btn)
+        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn.clicked.connect(self._on_refresh)
+        session_row.addWidget(self.refresh_btn)
+        root.addLayout(session_row)
+
+        action_row = QHBoxLayout()
+        action_row.addStretch(1)
+        self.edit_session_btn = QPushButton("Edit session…")
+        self.edit_session_btn.setToolTip("Edit this session's teams, boards and clues")
+        self.edit_session_btn.clicked.connect(self._on_edit_session)
+        action_row.addWidget(self.edit_session_btn)
+        self.new_session_btn = QPushButton("New session…")
+        self.new_session_btn.setToolTip("Create a new session folder in the editor")
+        self.new_session_btn.clicked.connect(self._on_new_session)
+        action_row.addWidget(self.new_session_btn)
+        root.addLayout(action_row)
+
+        self.summary_label = QLabel("")
+        self.summary_label.setObjectName("metaLabel")
+        self.summary_label.setWordWrap(True)
+        root.addWidget(self.summary_label)
+
+        self.team_label = QLabel("")
+        self.team_label.setObjectName("welcomeSubtitle")
+        self.team_label.setWordWrap(True)
+        root.addWidget(self.team_label)
+
+        boards_group = QGroupBox("Boards to play (in this order)")
+        boards_lay = QVBoxLayout(boards_group)
+        boards_lay.setSpacing(6)
+        hint = QLabel(
+            "Untick a board to skip it. Use ▲ / ▼ to change the order. "
+            "Final Jeopardy follows the last board played."
+        )
+        hint.setObjectName("welcomeSubtitle")
+        hint.setWordWrap(True)
+        boards_lay.addWidget(hint)
+
+        list_row = QHBoxLayout()
+        self.board_list = QListWidget()
+        self.board_list.itemChanged.connect(self._on_board_item_changed)
+        self.board_list.currentRowChanged.connect(self._on_board_row_changed)
+        list_row.addWidget(self.board_list, 1)
+
+        order_col = QVBoxLayout()
+        self.up_btn = QPushButton("▲")
+        self.up_btn.setToolTip("Move the selected board up")
+        self.up_btn.clicked.connect(lambda: self._move_board(-1))
+        order_col.addWidget(self.up_btn)
+        self.down_btn = QPushButton("▼")
+        self.down_btn.setToolTip("Move the selected board down")
+        self.down_btn.clicked.connect(lambda: self._move_board(1))
+        order_col.addWidget(self.down_btn)
+        order_col.addStretch(1)
+        list_row.addLayout(order_col)
+        boards_lay.addLayout(list_row, 1)
+        root.addWidget(boards_group, 1)
+
+        self.start_btn = QPushButton("Start game")
+        self.start_btn.setObjectName("primaryButton")
+        self.start_btn.setMinimumHeight(44)
+        self.start_btn.clicked.connect(self._on_start)
+        root.addWidget(self.start_btn)
+
+        game.session_changed.connect(self._on_game_session_changed)
+        game.teams_changed.connect(self._on_teams_changed)
+
+        self._populate_sessions()
+        self._sync_from_game()
+
+    # ------------------------------------------------------------------
+    # session selection
+    # ------------------------------------------------------------------
+
+    def _populate_sessions(self):
+        current_path = None
+        if self.session_combo.currentIndex() >= 0:
+            current_path = self.session_combo.currentData()
+        self.session_combo.blockSignals(True)
+        self.session_combo.clear()
+        for path in list_sessions(self.sessions_root):
+            self.session_combo.addItem(path.name, str(path))
+        if current_path:
+            self._ensure_combo_path(current_path)
+        self.session_combo.blockSignals(False)
+
+    def _ensure_combo_path(self, path):
+        path = str(path)
+        for i in range(self.session_combo.count()):
+            if self.session_combo.itemData(i) == path:
+                self.session_combo.setCurrentIndex(i)
+                return i
+        self.session_combo.blockSignals(True)
+        self.session_combo.addItem(Path(path).name, path)
+        idx = self.session_combo.count() - 1
+        self.session_combo.setCurrentIndex(idx)
+        self.session_combo.blockSignals(False)
+        return idx
+
+    def _on_combo_activated(self, index):
+        if index < 0:
+            return
+        path = self.session_combo.itemData(index)
+        if path:
+            self._open_session(path)
+
+    def _on_refresh(self):
+        self._populate_sessions()
+        self._sync_from_game()
+
+    def _on_browse(self):
+        folder = QFileDialog.getExistingDirectory(
+            self, "Open session folder", str(self.sessions_root)
+        )
+        if not folder:
+            return
+        self._ensure_combo_path(folder)
+        self._open_session(folder)
+
+    def _open_session(self, path: str):
+        try:
+            session = load_session(path)
+        except SessionError as e:
+            details = "\n".join(f"• {err}" for err in e.errors[:12]) or str(e)
+            QMessageBox.warning(
+                self, "Invalid session", f"Could not load {path}:\n\n{details}"
+            )
+            self._sync_from_game()
+            return
+        if not self.game.load_session(session):
+            return
+        self._sync_from_game()
+
+    def _on_session_folder_loaded(self, folder: str):
+        """Reload ``folder`` from disk into the lobby and select it."""
+        try:
+            session = load_session(folder)
+        except SessionError as e:
+            details = "\n".join(f"• {err}" for err in e.errors[:12]) or str(e)
+            QMessageBox.warning(self, "Invalid session", str(e) + "\n\n" + details)
+            return False
+        if not self.game.load_session(session):
+            return False
+        self._populate_sessions()
+        self._ensure_combo_path(str(Path(folder).resolve()))
+        self._sync_from_game()
+        return True
+
+    def _on_edit_session(self):
+        session = getattr(self.game, "session", None)
+        folder = getattr(session, "path", None)
+        if session is None or folder is None:
+            return
+        if not (Path(folder) / "session.json").is_file():
+            QMessageBox.information(
+                self,
+                "No session file",
+                "This session has no session.json on disk yet — use "
+                "\u201cNew session\u2026\u201d to create one.",
+            )
+            return
+        dlg = SessionEditorDialog(session_to_dict(session), folder, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.saved_path:
+            self._on_session_folder_loaded(str(Path(folder)))
+
+    def _on_new_session(self):
+        name, ok = QInputDialog.getText(self, "New session", "Session name:")
+        if not ok or not name.strip():
+            return
+        self.sessions_root.mkdir(parents=True, exist_ok=True)
+        parent = QFileDialog.getExistingDirectory(
+            self, "Choose where to create the session folder", str(self.sessions_root)
+        )
+        if not parent:
+            return
+        folder = Path(parent) / _slug(name, "session")
+        if folder.exists() and any(folder.iterdir()):
+            QMessageBox.warning(
+                self,
+                "Folder already exists",
+                f"{folder}\n\nPick another location or a different session name.",
+            )
+            return
+        dlg = SessionEditorDialog(new_session_data(name), folder, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.saved_path:
+            self._on_session_folder_loaded(str(folder))
+
+    def _on_game_session_changed(self, session):
+        if self._updating:
+            return
+        self._sync_from_game()
+
+    def _on_teams_changed(self):
+        self._refresh_team_label()
+
+    def _sync_from_game(self):
+        self._updating = True
+        try:
+            session = self.game.session
+            session_path = getattr(session, "path", None)
+            has_boards = bool(getattr(session, "boards", []))
+            if has_boards and session_path is not None:
+                self._ensure_combo_path(str(session_path))
+            self._rebuild_board_list()
+            if has_boards:
+                n_q = sum(
+                    len(cat.questions)
+                    for board in session.boards
+                    for cat in board.categories
+                )
+                self.summary_label.setText(
+                    f"{session.name}: {len(session.teams)} teams · "
+                    f"{len(session.boards)} boards · {n_q} clues · 1 final question"
+                )
+            else:
+                self.summary_label.setText(
+                    "No session loaded. Pick a folder that contains session.json."
+                )
+            self._refresh_team_label()
+            self.edit_session_btn.setEnabled(
+                bool(
+                    has_boards
+                    and session_path is not None
+                    and (Path(session_path) / "session.json").is_file()
+                )
+            )
+            self._update_start_enabled()
+        finally:
+            self._updating = False
+
+    def _refresh_team_label(self):
+        names = [t.name for t in getattr(self.game.session, "teams", [])]
+        self.team_label.setText(
+            "Teams: " + "  ·  ".join(names) + "   (add / rename / remove on the right)"
+            if names
+            else "No teams yet — add teams on the right."
+        )
+
+    # ------------------------------------------------------------------
+    # boards
+    # ------------------------------------------------------------------
+
+    def _rebuild_board_list(self):
+        self.board_list.blockSignals(True)
+        self.board_list.clear()
+        for board in getattr(self.game.session, "boards", []):
+            values = " / ".join(str(v) for v in board.value_rows)
+            item = QListWidgetItem(f"{board.name}   (×{board.multiplier:g})")
+            item.setToolTip(f"Clue values: {values}")
+            item.setFlags(
+                Qt.ItemFlag.ItemIsUserCheckable
+                | Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+            )
+            item.setCheckState(Qt.CheckState.Checked)
+            item.setData(Qt.ItemDataRole.UserRole, board.id)
+            self.board_list.addItem(item)
+        self.board_list.blockSignals(False)
+        if self.board_list.count():
+            self.board_list.setCurrentRow(0)
+        self._on_board_row_changed(self.board_list.currentRow())
+
+    def _on_board_item_changed(self, _item):
+        if not self._updating:
+            self._update_start_enabled()
+
+    def _on_board_row_changed(self, row):
+        self.up_btn.setEnabled(row > 0)
+        self.down_btn.setEnabled(0 <= row < self.board_list.count() - 1)
+
+    def _move_board(self, delta: int):
+        row = self.board_list.currentRow()
+        new_row = row + delta
+        if row < 0 or not (0 <= new_row < self.board_list.count()):
+            return
+        item = self.board_list.takeItem(row)
+        self.board_list.insertItem(new_row, item)
+        self.board_list.setCurrentRow(new_row)
+
+    def selected_boards(self):
+        by_id = {b.id: b for b in getattr(self.game.session, "boards", [])}
+        ordered = []
+        for i in range(self.board_list.count()):
+            item = self.board_list.item(i)
+            if item.checkState() == Qt.CheckState.Checked:
+                board = by_id.get(item.data(Qt.ItemDataRole.UserRole))
+                if board is not None:
+                    ordered.append(board)
+        return ordered
+
+    def _update_start_enabled(self):
+        self.start_btn.setEnabled(
+            bool(getattr(self.game.session, "boards", []))
+            and bool(self.selected_boards())
+        )
+
+    def _on_start(self):
+        boards = self.selected_boards()
+        if not boards:
+            QMessageBox.information(
+                self, "Start game", "Tick at least one board to play."
+            )
+            return
+        self.game.start_game(boards)
