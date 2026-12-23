@@ -116,6 +116,9 @@ class FakeMedia:
     def reveal(self):
         self.calls.append("reveal")
 
+    def open_spotify(self):
+        self.calls.append("open_spotify")
+
 
 def device(name="Alice", team_id=TEAM_A, captain=False):
     return SimpleNamespace(
@@ -636,6 +639,15 @@ class TestModeratorExtras:
         game.handle_event("join", {"device": device(), "rebound": False})
         game.handle_event("leave", {"device": device()})
         assert game.current_question is None
+
+    def test_open_spotify_only_for_spotify_questions(self, env):
+        game, controller, media = start(env)
+        game.select_clue(first_clue(game))
+        game.open_spotify()
+        assert "open_spotify" not in media.calls
+        game.current_question.type = "spotify"
+        game.open_spotify()
+        assert media.calls[-1] == "open_spotify"
 
 
 # --------------------------------------------------------------------------

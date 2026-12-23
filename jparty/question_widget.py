@@ -1,8 +1,10 @@
 """Player-facing question stage.
 
 Shows the category, value, boost badge, the shared question media widget
-(:attr:`Game.media`) and the question text. The question text stays hidden
-until the host confirms the reading (``Game.read_confirmed``); the media and
+(:attr:`Game.media`) and the question text. The question is visible while the
+host reads it; if a phone buzzes before the host confirms the reading
+(``Game.read_confirmed``), the question hides on the player display until the
+host presses "Question read" (or the held buzz is released). The media and
 category are visible straight away. After judging, the answer and a
 correct/wrong banner are shown.
 """
@@ -15,7 +17,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from jparty import theme
 from jparty.style import MyLabel
 
-HIDDEN_TEXT = "The host is reading the question…"
+HIDDEN_TEXT = "Buzz locked in — question hidden!"
 
 
 class QuestionWidget(QWidget):
@@ -83,6 +85,7 @@ class QuestionWidget(QWidget):
         game.question_selected.connect(self._on_question_selected)
         game.question_closed.connect(self._on_question_closed)
         game.read_confirmed_changed.connect(self.refresh)
+        game.pending_buzz_changed.connect(self.refresh)
         game.buzz_winner.connect(lambda *_: self.refresh())
         game.answer_resolved.connect(self._on_answer_resolved)
         game.boost_assigned.connect(lambda *_: self.refresh())
@@ -154,11 +157,13 @@ class QuestionWidget(QWidget):
         else:
             self.boost_badge.hide()
 
-        # question text is hidden until the host confirms the reading
-        if g.read_confirmed:
-            self.question_label.setText(q.question)
-        else:
+        # The question is visible while the host reads it. If a phone buzzes
+        # before the host confirms the reading, the question disappears on
+        # the player display until "Question read" is pressed.
+        if not g.read_confirmed and g.pending_buzz is not None:
             self.question_label.setText(HIDDEN_TEXT)
+        else:
+            self.question_label.setText(q.question)
 
         # answer appears once judged
         if g.answered and self._last_correct is not None:

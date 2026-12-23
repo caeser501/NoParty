@@ -75,7 +75,7 @@ class QuestionMediaWidget(QWidget):
         self._layout.addWidget(self._spotify_label)
         self._spotify_button = QPushButton("Open in Spotify", self)
         self._spotify_button.hide()
-        self._spotify_button.clicked.connect(self._open_spotify)
+        self._spotify_button.clicked.connect(self.open_spotify)
         spotify_row = QHBoxLayout()
         spotify_row.addStretch(1)
         spotify_row.addWidget(self._spotify_button)
@@ -377,6 +377,7 @@ class QuestionMediaWidget(QWidget):
                 self._image_label.hide()
             elif (
                 status == QMediaPlayer.MediaStatus.InvalidMedia
+                and not self._video_revealed
                 and self._question is not None
                 and self._question.type in ("audio", "audio_video_reveal")
             ):
@@ -528,7 +529,8 @@ class QuestionMediaWidget(QWidget):
             self._player = None
         return self._player
 
-    def _open_spotify(self):
+    def open_spotify(self):
+        """Open the current question's Spotify link on the host machine."""
         if self._question is None or not self._question.url:
             return
         QDesktopServices.openUrl(QUrl(self._question.url))

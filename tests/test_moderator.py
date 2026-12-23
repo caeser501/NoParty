@@ -54,6 +54,9 @@ class FakeMedia:
     def reveal(self):
         pass
 
+    def open_spotify(self):
+        self.spotify_opened = True
+
 
 def make_device(team_id, name="Alice", connected=True, captain=False):
     dev = Device(uuid.uuid4().hex, name, uuid.uuid4().hex + uuid.uuid4().hex, team_id)
@@ -285,6 +288,7 @@ class TestMediaControls:
         assert panel._pause_btn.isEnabled()
         assert panel._stop_btn.isEnabled()
         assert panel._restart_btn.isEnabled()
+        assert not panel._spotify_btn.isEnabled()  # text clue, not Spotify
 
         panel._on_pause_resume()
         assert media.paused is True

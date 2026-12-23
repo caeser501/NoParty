@@ -24,6 +24,7 @@ from jparty.session import (  # noqa: E402
     BASE_VALUES,
     BOARD_CATEGORIES,
     BOARD_QUESTIONS,
+    QUESTION_TYPES,
     SessionError,
     list_sessions,
     load_session,
@@ -31,6 +32,7 @@ from jparty.session import (  # noqa: E402
 )
 
 SAMPLE_SESSION = REPO_ROOT / "sessions" / "sample"
+TESTGAME_SESSION = REPO_ROOT / "sessions" / "testgame"
 
 
 # --------------------------------------------------------------------------
@@ -97,6 +99,30 @@ def assert_rejected(tmp_path: Path, data: dict, *needles: str) -> None:
 # --------------------------------------------------------------------------
 # the bundled sample session
 # --------------------------------------------------------------------------
+
+
+class TestTestgameSession:
+    def test_loads_and_covers_every_feature(self):
+        session = load_session(TESTGAME_SESSION)
+        assert "Testgame" in session.name
+        assert len(session.teams) == 3
+        assert len(session.boards) == 3
+        assert [b.multiplier for b in session.boards] == [1.0, 1.5, 2.0]
+        clues = list(all_questions(session))
+        assert len(clues) == 75
+        assert {q.type for q in clues} == set(QUESTION_TYPES)
+        boosts = [q for q in clues if q.boost]
+        assert len(boosts) >= 4
+        assert {"text", "image", "audio", "audio_video_reveal"} <= {
+            q.type for q in boosts
+        }
+        # the optional missing audio clue is present and the session still loads
+        assert any(
+            q.type == "audio" and q.audio == "media/optional_missing_audio.wav"
+            for q in clues
+        )
+        assert not (TESTGAME_SESSION / "media" / "optional_missing_audio.wav").exists()
+        assert session.final_jeopardy.answer == "Final Jeopardy"
 
 
 class TestSampleSession:

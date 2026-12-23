@@ -1,0 +1,714 @@
+{
+  "schema_version": 1,
+  "name": "NoParty Testgame — All Features",
+  "teams": [
+    {
+      "id": "alpha",
+      "name": "Alpha Testers"
+    },
+    {
+      "id": "beta",
+      "name": "Beta Buzzers"
+    },
+    {
+      "id": "gamma",
+      "name": "Gamma Gamers"
+    }
+  ],
+  "boards": [
+    {
+      "id": "board-1",
+      "name": "Feature Tour",
+      "multiplier": 1.0,
+      "categories": [
+        {
+          "name": "Text & Basics",
+          "questions": [
+            {
+              "id": "b1c1q1",
+              "type": "text",
+              "question": "Read this clue aloud. It is visible while you read; if a phone buzzes before you press 'Question read', the clue disappears until you press it.",
+              "answer": "The read-confirm rule",
+              "boost": false
+            },
+            {
+              "id": "b1c1q2",
+              "type": "text",
+              "question": "Wrong answers lose the clue's value. A team on 0 misses this 300-point clue — what is their score now?",
+              "answer": "-300",
+              "boost": false
+            },
+            {
+              "id": "b1c1q3",
+              "type": "text",
+              "question": "BOOST: assign this clue to a team from the moderator panel; its captain wagers 0-1000 on the phone, and only that team can answer.",
+              "answer": "A boost clue",
+              "boost": true
+            },
+            {
+              "id": "b1c1q4",
+              "type": "image",
+              "question": "How many coloured stripes are in this image?",
+              "answer": "Seven",
+              "boost": false,
+              "image": "media/image_rainbow.png"
+            },
+            {
+              "id": "b1c1q5",
+              "type": "image",
+              "question": "BOOST image clue: assign it, wait for the captain's wager, then only that team buzzes. How many stripes?",
+              "answer": "Seven",
+              "boost": true,
+              "image": "media/image_rainbow.png"
+            }
+          ]
+        },
+        {
+          "name": "Effects",
+          "questions": [
+            {
+              "id": "b1c2q1",
+              "type": "pixel_image",
+              "question": "The image starts heavily pixelated and clears over 10 seconds. What colour is the big circle in the centre?",
+              "answer": "Orange",
+              "boost": false,
+              "image": "media/pixel_sunset.png",
+              "pixel_size": 60,
+              "duration": 10
+            },
+            {
+              "id": "b1c2q2",
+              "type": "pixel_image",
+              "question": "Quick pixel reveal (small blocks, 5 seconds): what shape is in the middle?",
+              "answer": "A circle (the sun)",
+              "boost": false,
+              "image": "media/pixel_sunset.png",
+              "pixel_size": 20,
+              "duration": 5
+            },
+            {
+              "id": "b1c2q3",
+              "type": "zoom_image",
+              "question": "This image zooms out over 10 seconds. What is in the centre?",
+              "answer": "A red bullseye",
+              "boost": false,
+              "image": "media/zoom_target.png",
+              "start_zoom": 8,
+              "end_zoom": 1,
+              "duration": 10
+            },
+            {
+              "id": "b1c2q4",
+              "type": "zoom_image",
+              "question": "Faster zoom (6 seconds): what colour is the centre circle?",
+              "answer": "Red",
+              "boost": false,
+              "image": "media/zoom_target.png",
+              "start_zoom": 4,
+              "end_zoom": 1.2,
+              "duration": 6
+            },
+            {
+              "id": "b1c2q5",
+              "type": "text",
+              "question": "Try Pause and Restart on the moderator panel while an effect clue is running: the effect freezes and resumes from the same spot.",
+              "answer": "Media and effects pause/resume/restart",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Audio",
+          "questions": [
+            {
+              "id": "b1c3q1",
+              "type": "audio",
+              "question": "How many beeps are in this audio clip?",
+              "answer": "Two",
+              "boost": false,
+              "audio": "media/beeps.wav"
+            },
+            {
+              "id": "b1c3q2",
+              "type": "audio",
+              "question": "Buzz while this plays: the audio pauses immediately until judging or host resume.",
+              "answer": "Two beeps",
+              "boost": false,
+              "audio": "media/beeps.wav"
+            },
+            {
+              "id": "b1c3q3",
+              "type": "audio",
+              "question": "This audio file is missing on purpose. The session should still load with a warning and show 'audio unavailable'.",
+              "answer": "Audio is optional",
+              "boost": false,
+              "audio": "media/optional_missing_audio.wav"
+            },
+            {
+              "id": "b1c3q4",
+              "type": "audio",
+              "question": "BOOST audio clue: assign to a team, let the captain wager, then only that team answers. How many beeps?",
+              "answer": "Two",
+              "boost": true,
+              "audio": "media/beeps.wav"
+            },
+            {
+              "id": "b1c3q5",
+              "type": "audio",
+              "question": "Use Pause, Resume, Stop and Restart on this audio clue from the moderator panel.",
+              "answer": "Transport controls",
+              "boost": false,
+              "audio": "media/beeps.wav"
+            }
+          ]
+        },
+        {
+          "name": "Video & Reveal",
+          "questions": [
+            {
+              "id": "b1c4q1",
+              "type": "video",
+              "question": "Watch the clip. What words are shown in the video?",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            },
+            {
+              "id": "b1c4q2",
+              "type": "video",
+              "question": "Start this video, then buzz: the video must pause at that frame until judged or resumed.",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            },
+            {
+              "id": "b1c4q3",
+              "type": "video",
+              "question": "Try Stop and Restart on the moderator panel while this video plays.",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            },
+            {
+              "id": "b1c4q4",
+              "type": "audio_video_reveal",
+              "question": "Play the audio only. What is the name of the 'show'? The answer video appears only after judging.",
+              "answer": "MYSTERY SHOW",
+              "boost": false,
+              "audio": "media/mystery_audio.wav",
+              "video": "media/mystery_reveal.mp4"
+            },
+            {
+              "id": "b1c4q5",
+              "type": "audio_video_reveal",
+              "question": "BOOST audio→video reveal: assign, wager, buzz, judge. The answer video reveals after judging.",
+              "answer": "MYSTERY SHOW",
+              "boost": true,
+              "audio": "media/mystery_audio.wav",
+              "video": "media/mystery_reveal.mp4"
+            }
+          ]
+        },
+        {
+          "name": "Spotify & Controls",
+          "questions": [
+            {
+              "id": "b1c5q1",
+              "type": "spotify",
+              "question": "Spotify test: press 'Open in Spotify' on the moderator panel. It opens the link on the host laptop (timestamp t=15).",
+              "answer": "Manual Spotify playback",
+              "boost": false,
+              "url": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?t=15"
+            },
+            {
+              "id": "b1c5q2",
+              "type": "spotify",
+              "question": "Second Spotify link (timestamp 30s). Open it manually and control playback yourself.",
+              "answer": "Manual Spotify playback",
+              "boost": false,
+              "url": "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?t=30"
+            },
+            {
+              "id": "b1c5q3",
+              "type": "text",
+              "question": "Custom points: set any amount in the moderator panel and award or deduct it from a team.",
+              "answer": "Arbitrary points",
+              "boost": false
+            },
+            {
+              "id": "b1c5q4",
+              "type": "image",
+              "question": "Mixed image question: what are the colours of the outer stripes?",
+              "answer": "Red and violet",
+              "boost": false,
+              "image": "media/image_rainbow.png"
+            },
+            {
+              "id": "b1c5q5",
+              "type": "text",
+              "question": "Close this clue without judging: no score should change.",
+              "answer": "No score change",
+              "boost": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "board-2",
+      "name": "Double Trouble",
+      "multiplier": 1.5,
+      "categories": [
+        {
+          "name": "Multiplier Math",
+          "questions": [
+            {
+              "id": "b2c1q1",
+              "type": "text",
+              "question": "At x1.5 this row is worth 150 points. How many points does a wrong answer cost?",
+              "answer": "-150",
+              "boost": false
+            },
+            {
+              "id": "b2c1q2",
+              "type": "text",
+              "question": "At x1.5 this row is worth 300 points. How many points does a wrong answer cost?",
+              "answer": "-300",
+              "boost": false
+            },
+            {
+              "id": "b2c1q3",
+              "type": "text",
+              "question": "At x1.5 this row is worth 450 points. How many points does a wrong answer cost?",
+              "answer": "-450",
+              "boost": false
+            },
+            {
+              "id": "b2c1q4",
+              "type": "text",
+              "question": "At x1.5 this row is worth 600 points. How many points does a wrong answer cost?",
+              "answer": "-600",
+              "boost": false
+            },
+            {
+              "id": "b2c1q5",
+              "type": "text",
+              "question": "At x1.5 this row is worth 750 points. How many points does a wrong answer cost?",
+              "answer": "-750",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Media Mix",
+          "questions": [
+            {
+              "id": "b2c2q1",
+              "type": "image",
+              "question": "What are the first and last stripe colours?",
+              "answer": "Red and violet",
+              "boost": false,
+              "image": "media/image_rainbow.png"
+            },
+            {
+              "id": "b2c2q2",
+              "type": "pixel_image",
+              "question": "Quick pixel reveal: what shape is in the centre?",
+              "answer": "An orange circle",
+              "boost": false,
+              "image": "media/pixel_sunset.png",
+              "pixel_size": 30,
+              "duration": 7
+            },
+            {
+              "id": "b2c2q3",
+              "type": "zoom_image",
+              "question": "Zoom out: what colour is the centre?",
+              "answer": "Red",
+              "boost": false,
+              "image": "media/zoom_target.png",
+              "start_zoom": 6,
+              "end_zoom": 1.2,
+              "duration": 8
+            },
+            {
+              "id": "b2c2q4",
+              "type": "audio",
+              "question": "How many beeps are in this clip?",
+              "answer": "Two",
+              "boost": false,
+              "audio": "media/beeps.wav"
+            },
+            {
+              "id": "b2c2q5",
+              "type": "video",
+              "question": "What words are in the clip?",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            }
+          ]
+        },
+        {
+          "name": "Boost Bench",
+          "questions": [
+            {
+              "id": "b2c3q1",
+              "type": "text",
+              "question": "BOOST (x1.5): assign to a team; its captain wagers 0-1000 and only that team can answer.",
+              "answer": "Boost",
+              "boost": true
+            },
+            {
+              "id": "b2c3q2",
+              "type": "text",
+              "question": "A plain clue for contrast.",
+              "answer": "Plain clue",
+              "boost": false
+            },
+            {
+              "id": "b2c3q3",
+              "type": "image",
+              "question": "BOOST image (x1.5): how many stripes?",
+              "answer": "Seven",
+              "boost": true,
+              "image": "media/image_rainbow.png"
+            },
+            {
+              "id": "b2c3q4",
+              "type": "text",
+              "question": "Use the custom Point adjust box to add 150 points to a team.",
+              "answer": "150",
+              "boost": false
+            },
+            {
+              "id": "b2c3q5",
+              "type": "audio",
+              "question": "BOOST audio (x1.5): how many beeps?",
+              "answer": "Two",
+              "boost": true,
+              "audio": "media/beeps.wav"
+            }
+          ]
+        },
+        {
+          "name": "Reveal & Links",
+          "questions": [
+            {
+              "id": "b2c4q1",
+              "type": "audio_video_reveal",
+              "question": "Guess the show; the answer video reveals after judging.",
+              "answer": "MYSTERY SHOW",
+              "boost": false,
+              "audio": "media/mystery_audio.wav",
+              "video": "media/mystery_reveal.mp4"
+            },
+            {
+              "id": "b2c4q2",
+              "type": "spotify",
+              "question": "Open this Spotify link from the moderator panel (t=30).",
+              "answer": "Manual Spotify playback",
+              "boost": false,
+              "url": "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?t=30"
+            },
+            {
+              "id": "b2c4q3",
+              "type": "video",
+              "question": "Pause on buzz and resume after judging.",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            },
+            {
+              "id": "b2c4q4",
+              "type": "audio",
+              "question": "Pause and resume this audio from the moderator panel.",
+              "answer": "Two beeps",
+              "boost": false,
+              "audio": "media/beeps.wav"
+            },
+            {
+              "id": "b2c4q5",
+              "type": "image",
+              "question": "How many stripes are in this image?",
+              "answer": "Seven",
+              "boost": false,
+              "image": "media/image_rainbow.png"
+            }
+          ]
+        },
+        {
+          "name": "Text Only",
+          "questions": [
+            {
+              "id": "b2c5q1",
+              "type": "text",
+              "question": "What is 2 + 2?",
+              "answer": "4",
+              "boost": false
+            },
+            {
+              "id": "b2c5q2",
+              "type": "text",
+              "question": "Which direction does the sun rise from?",
+              "answer": "East",
+              "boost": false
+            },
+            {
+              "id": "b2c5q3",
+              "type": "text",
+              "question": "How many sides does a hexagon have?",
+              "answer": "Six",
+              "boost": false
+            },
+            {
+              "id": "b2c5q4",
+              "type": "text",
+              "question": "What is the capital of France?",
+              "answer": "Paris",
+              "boost": false
+            },
+            {
+              "id": "b2c5q5",
+              "type": "text",
+              "question": "How many minutes are in an hour?",
+              "answer": "60",
+              "boost": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "board-3",
+      "name": "Champion Round",
+      "multiplier": 2.0,
+      "categories": [
+        {
+          "name": "Double Points",
+          "questions": [
+            {
+              "id": "b3c1q1",
+              "type": "text",
+              "question": "At x2 this clue is worth 200 points. How much for a correct answer?",
+              "answer": "+200",
+              "boost": false
+            },
+            {
+              "id": "b3c1q2",
+              "type": "text",
+              "question": "At x2 this clue is worth 400 points. How much for a correct answer?",
+              "answer": "+400",
+              "boost": false
+            },
+            {
+              "id": "b3c1q3",
+              "type": "text",
+              "question": "At x2 this clue is worth 600 points. How much for a correct answer?",
+              "answer": "+600",
+              "boost": false
+            },
+            {
+              "id": "b3c1q4",
+              "type": "text",
+              "question": "At x2 this clue is worth 800 points. How much for a correct answer?",
+              "answer": "+800",
+              "boost": false
+            },
+            {
+              "id": "b3c1q5",
+              "type": "text",
+              "question": "At x2 this clue is worth 1000 points. How much for a correct answer?",
+              "answer": "+1000",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Media Remix",
+          "questions": [
+            {
+              "id": "b3c2q1",
+              "type": "image",
+              "question": "Name the colours of the middle stripe.",
+              "answer": "Yellow",
+              "boost": false,
+              "image": "media/image_rainbow.png"
+            },
+            {
+              "id": "b3c2q2",
+              "type": "pixel_image",
+              "question": "Pixel reveal (x2): what colour is the big circle?",
+              "answer": "Orange",
+              "boost": false,
+              "image": "media/pixel_sunset.png",
+              "pixel_size": 45,
+              "duration": 8
+            },
+            {
+              "id": "b3c2q3",
+              "type": "zoom_image",
+              "question": "Zoom (x2): what colour is the bullseye centre?",
+              "answer": "Red",
+              "boost": false,
+              "image": "media/zoom_target.png",
+              "start_zoom": 10,
+              "end_zoom": 1,
+              "duration": 9
+            },
+            {
+              "id": "b3c2q4",
+              "type": "audio",
+              "question": "How many beeps?",
+              "answer": "Two",
+              "boost": false,
+              "audio": "media/beeps.wav"
+            },
+            {
+              "id": "b3c2q5",
+              "type": "video",
+              "question": "What words are in the clip?",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            }
+          ]
+        },
+        {
+          "name": "Boost Zone",
+          "questions": [
+            {
+              "id": "b3c3q1",
+              "type": "text",
+              "question": "BOOST (x2): assign it, wait for the captain's wager, and only that team may buzz.",
+              "answer": "Boost",
+              "boost": true
+            },
+            {
+              "id": "b3c3q2",
+              "type": "image",
+              "question": "BOOST image (x2): how many stripes?",
+              "answer": "Seven",
+              "boost": true,
+              "image": "media/image_rainbow.png"
+            },
+            {
+              "id": "b3c3q3",
+              "type": "audio_video_reveal",
+              "question": "BOOST audio→video (x2): the answer video reveals after judging.",
+              "answer": "MYSTERY SHOW",
+              "boost": true,
+              "audio": "media/mystery_audio.wav",
+              "video": "media/mystery_reveal.mp4"
+            },
+            {
+              "id": "b3c3q4",
+              "type": "text",
+              "question": "Normal clue between boosts.",
+              "answer": "Normal",
+              "boost": false
+            },
+            {
+              "id": "b3c3q5",
+              "type": "text",
+              "question": "Another normal clue.",
+              "answer": "Normal",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Final Prep",
+          "questions": [
+            {
+              "id": "b3c4q1",
+              "type": "audio_video_reveal",
+              "question": "Name the show from the audio; video reveals on judging.",
+              "answer": "MYSTERY SHOW",
+              "boost": false,
+              "audio": "media/mystery_audio.wav",
+              "video": "media/mystery_reveal.mp4"
+            },
+            {
+              "id": "b3c4q2",
+              "type": "spotify",
+              "question": "Open the Spotify link manually from the host panel.",
+              "answer": "Manual Spotify playback",
+              "boost": false,
+              "url": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?t=15"
+            },
+            {
+              "id": "b3c4q3",
+              "type": "video",
+              "question": "Pause this video with a buzz.",
+              "answer": "TEST VIDEO CLIP",
+              "boost": false,
+              "video": "media/video_clip.mp4"
+            },
+            {
+              "id": "b3c4q4",
+              "type": "audio",
+              "question": "Missing audio by design (warning only).",
+              "answer": "Audio is optional",
+              "boost": false,
+              "audio": "media/optional_missing_audio.wav"
+            },
+            {
+              "id": "b3c4q5",
+              "type": "image",
+              "question": "How many stripes?",
+              "answer": "Seven",
+              "boost": false,
+              "image": "media/image_rainbow.png"
+            }
+          ]
+        },
+        {
+          "name": "Odd One Out",
+          "questions": [
+            {
+              "id": "b3c5q1",
+              "type": "text",
+              "question": "Which is heavier: a kilogram of feathers or a kilogram of steel?",
+              "answer": "The same",
+              "boost": false
+            },
+            {
+              "id": "b3c5q2",
+              "type": "text",
+              "question": "How many continents are there?",
+              "answer": "Seven",
+              "boost": false
+            },
+            {
+              "id": "b3c5q3",
+              "type": "text",
+              "question": "Which planet is known as the Red Planet?",
+              "answer": "Mars",
+              "boost": false
+            },
+            {
+              "id": "b3c5q4",
+              "type": "text",
+              "question": "What is 10 x 10?",
+              "answer": "100",
+              "boost": false
+            },
+            {
+              "id": "b3c5q5",
+              "type": "text",
+              "question": "Name the closest star to Earth.",
+              "answer": "The Sun",
+              "boost": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "final_jeopardy": {
+    "category": "Test Finale",
+    "question": "What round comes after the last board, where captains wager 0 up to their score (or up to 1000 if negative) and submit an answer, reviewed in ascending score order?",
+    "answer": "Final Jeopardy"
+  }
+}

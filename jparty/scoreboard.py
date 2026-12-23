@@ -33,6 +33,7 @@ class ScoreBoard(QWidget):
         game.teams_changed.connect(self.refresh)
         game.session_changed.connect(self.refresh)
         game.buzz_winner.connect(lambda *_: self.refresh())
+        game.buzz_released.connect(lambda *_: self.refresh())
         game.answer_resolved.connect(lambda *_: self.refresh())
         game.boost_assigned.connect(lambda *_: self.refresh())
         game.fj_review_team.connect(lambda *_: self.refresh())

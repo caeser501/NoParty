@@ -132,9 +132,9 @@ class BuzzerController(QObject):
     Emits ``event(kind, payload)`` on the GUI thread for:
       ``"join"``      {"device": Device, "rebound": bool}
       ``"leave"``     {"device": Device}
-      ``"buzz"``      {"device": Device}
-      ``"wager"``     {"device": Device, "amount": int}
-      ``"fj_answer"`` {"device": Device, "wager": int, "answer": str}
+      ``"buzz"``      {"device": DeviceSnapshot, "round": int}
+      ``"wager"``     {"device": DeviceSnapshot, "amount": int, "round": int}
+      ``"fj_answer"`` {"device": DeviceSnapshot, "wager": int, "answer": str}
     """
 
     event = pyqtSignal(str, dict)
@@ -718,6 +718,7 @@ class BuzzerController(QObject):
             if kind in ("buzz", "wager", "fj_answer") and not self._device_active(
                 payload
             ):
+                self._rollback_dropped_event(kind, payload)
                 logger.debug("dropping stale %s event from inactive device", kind)
                 continue
             try:
@@ -735,7 +736,40 @@ class BuzzerController(QObject):
             for dev in self.devices.values():
                 if dev.id == device_id:
                     return (not dev.kicked) and dev.team_id in self.teams
-        return True
+        return False
+
+    def _rollback_dropped_event(self, kind: str, payload: dict):
+        """Undo controller-side consumption for an event dropped as stale."""
+        snap = payload.get("device")
+        team_id = getattr(snap, "team_id", None)
+        with self._lock:
+            if kind == "buzz":
+                if self._buzz_winner == getattr(snap, "id", None):
+                    # Release the first-buzz lock so another team can still
+                    # buzz on this clue.
+                    self._buzz_winner = None
+            elif kind == "wager":
+                # The prompt was consumed by _on_wager; reopen it for the
+                # team's remaining captain (or for one the host appoints).
+                if team_id in self.teams:
+                    self._wager_team_id = team_id
+                    lo, hi = self._wager_range
+                    for dev in list(self.devices.values()):
+                        if (
+                            dev.team_id == team_id
+                            and dev.captain
+                            and not dev.kicked
+                        ):
+                            self._send(dev, {
+                                "type": "prompt_wager",
+                                "min": lo,
+                                "max": hi,
+                                "question": self._wager_label,
+                            })
+            elif kind == "fj_answer":
+                # Free the submission slot so the team can answer again.
+                if team_id is not None:
+                    self._fj_submitted.discard(team_id)
 
     def make_poll_timer(self):
         from PyQt6.QtCore import QTimer

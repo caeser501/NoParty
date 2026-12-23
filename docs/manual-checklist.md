@@ -79,9 +79,9 @@ audio_video_reveal or spotify).
 
 ## 6. Read-confirm, buzzing and pause-on-buzz
 
-- [ ] Open a clue from the host board. — Expected: display switches to the question stage; clue text is hidden/not yet readable on the player display; moderator panel shows category, value, type, question and answer, with "Question read" enabled and ✓Correct/✗Wrong disabled; scoreboard visible on both windows.
-- [ ] Buzz from a phone before pressing "Question read". — Expected: moderator status reports "<device> buzzed before the reading was confirmed"; other phones are too late; judging stays disabled.
-- [ ] Press "Question read" (normal path, no early buzz). — Expected: button flips to "Question read ✓" and disables; clue text appears on the player display; status prompts to open buzzers.
+- [ ] Open a clue from the host board. — Expected: display switches to the question stage; the clue text is visible while the host reads it; moderator panel shows category, value, type, question and answer, with "Question read" enabled and ✓Correct/✗Wrong disabled; scoreboard visible on both windows.
+- [ ] Buzz from a phone before pressing "Question read". — Expected: the question disappears on the player display (status shows the early buzzer), moderator status reports "<device> buzzed before the reading was confirmed"; other phones are too late; judging stays disabled.
+- [ ] Press "Question read" (normal path, no early buzz). — Expected: button flips to "Question read ✓" and disables; status prompts to open buzzers. With an early buzz held, the question reappears on the player display and that team gets the floor.
 - [ ] Press "Open buzzers", then buzz with two phones on different teams almost together. — Expected: button flips to "Close buzzers"; first phone wins (accepted, device named in the moderator panel), the other is rejected `too_late`; a second phone on the winning team is also rejected.
 - [ ] Close buzzers, then buzz. — Expected: buzz rejected with reason `closed` on the phone; no winner is recorded.
 - [ ] Try to open buzzers with no clue live, after answering, or after a winner. — Expected: moderator note explains buzzers can only open while a clue waits for a buzz; state unchanged.

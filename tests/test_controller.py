@@ -654,6 +654,8 @@ class TestDeviceLifecycle:
                 harness.events.clear()
                 harness.controller.poll_events()
                 assert harness.events_of("buzz") == []
+                # the dropped buzz must not keep the first-buzz lock
+                assert harness.controller._buzz_winner is None
             finally:
                 ws.close()
 

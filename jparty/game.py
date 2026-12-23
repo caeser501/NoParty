@@ -14,11 +14,13 @@ Clue flow (moderator-driven — there is no "player in control" logic):
 
 1. The moderator picks a clue on the board (:meth:`Game.select_clue`).
    Its media loads and starts; the buzzers open for every team; the question
-   text stays *hidden* on the player display until the host confirms the
-   reading (:meth:`Game.confirm_read`, the ``read_confirmed`` flag).
+   is visible on the player display while the host reads it.
 2. A buzz pauses all media/effects (buzz rule 2.3) and marks the winning
-   team. A buzz that arrives *before* the reading was confirmed is held and
-   resolved the moment the host confirms.
+   team. A buzz that arrives *before* the host confirms the reading
+   (:meth:`Game.confirm_read`, the ``read_confirmed`` flag) hides the
+   question on the player display and is held; the host's "Question read"
+   confirms the reading, makes the question visible again and hands the
+   floor to the held buzzer.
 3. The host judges correct/wrong (:meth:`Game.resolve_answer`):
    ``+value`` / ``-value`` (negative scoring), or ``±wager`` for a resolved
    boost question.
@@ -89,6 +91,7 @@ class Game(QObject):
     fj_submissions_changed = pyqtSignal()    # a captain submitted / team removed
     fj_judged = pyqtSignal(bool, str)        # (correct, team_id)
     buzz_released = pyqtSignal()             # floor freed (kicked/removed buzzer)
+    pending_buzz_changed = pyqtSignal()      # pre-read buzz held/released
     game_finished = pyqtSignal(object)       # dict(winners, tie, standings)
     moderator_note = pyqtSignal(str)         # transient status line
     session_changed = pyqtSignal(object)     # Session (loaded in the lobby)
@@ -284,10 +287,11 @@ class Game(QObject):
         self.read_confirmed = True
         self.read_confirmed_changed.emit()
         if self.pending_buzz is not None:
-            # Someone buzzed while the question was still hidden — hand them
-            # the floor as soon as the reading is confirmed.
+            # Someone buzzed before the reading was confirmed — hand them the
+            # floor as soon as the host confirms the reading.
             device = self.pending_buzz
             self.pending_buzz = None
+            self.pending_buzz_changed.emit()
             self._start_answering(device)
 
     def cancel_boost(self):
@@ -302,9 +306,12 @@ class Game(QObject):
         self.active_wager = None
         # The clue becomes a normal clue: drop any pre-read buzz that the old
         # boost team was holding so everyone starts level.
+        had_pending = self.pending_buzz is not None
         self.pending_buzz = None
         self._boost_cancelled = True
         self.controller.open_buzzers()
+        if had_pending:
+            self.pending_buzz_changed.emit()
         self.boost_cancelled.emit()
         self.moderator_note.emit("Boost cancelled — clue plays for everyone.")
 
@@ -382,7 +389,10 @@ class Game(QObject):
         self.buzz_team_id = None
         self.buzz_device_name = None
         self.buzz_device_id = None
+        had_pending = self.pending_buzz is not None
         self.pending_buzz = None
+        if had_pending:
+            self.pending_buzz_changed.emit()
         self.answered = False
         self.boost_team_id = None
         self.active_wager = None
@@ -430,6 +440,7 @@ class Game(QObject):
             self.active_wager = None
         if was_pending:
             self.pending_buzz = None
+            self.pending_buzz_changed.emit()
 
         if (
             self.phase is Phase.PLAYING
@@ -491,6 +502,7 @@ class Game(QObject):
             self.pending_buzz, "id", None
         ) == device_id:
             self.pending_buzz = None
+            self.pending_buzz_changed.emit()
             if self.buzz_team_id is None:
                 self.controller.clear_buzz_winner()
                 self.moderator_note.emit(
@@ -527,6 +539,14 @@ class Game(QObject):
     def stop_media(self):
         self._media_paused_by_buzz = False
         self.media.stop()
+
+    def open_spotify(self):
+        """Open the current question's Spotify link (manual playback)."""
+        if self.current_question is None or self.current_question.type != "spotify":
+            return
+        opener = getattr(self.media, "open_spotify", None)
+        if callable(opener):
+            opener()
 
     # ------------------------------------------------------------------
     # buzzer events (GUI thread, via controller.event)
@@ -591,8 +611,9 @@ class Game(QObject):
                 return
         if not self.read_confirmed:
             # Hold the buzz until the host confirms the reading — the question
-            # is still hidden on the player display.
+            # is hidden on the player display while the buzz is held.
             self.pending_buzz = device
+            self.pending_buzz_changed.emit()
             self.moderator_note.emit(
                 f"{device.name} buzzed before the reading was confirmed — "
                 "press 'Question read' to continue."

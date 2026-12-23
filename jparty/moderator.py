@@ -257,6 +257,10 @@ class ModeratorPanel(QWidget):
         self._restart_btn = QPushButton("Restart")
         self._restart_btn.clicked.connect(self.game.restart_media)
         media_row.addWidget(self._restart_btn)
+        self._spotify_btn = QPushButton("Open in Spotify")
+        self._spotify_btn.setToolTip("Open this question's link on the host laptop")
+        self._spotify_btn.clicked.connect(self.game.open_spotify)
+        media_row.addWidget(self._spotify_btn)
         right.addLayout(media_row)
 
         teams_header = QHBoxLayout()
@@ -297,7 +301,9 @@ class ModeratorPanel(QWidget):
         g.teams_changed.connect(self._refresh)
         g.question_selected.connect(self._on_question_selected)
         g.read_confirmed_changed.connect(self._refresh)
+        g.pending_buzz_changed.connect(self._refresh)
         g.buzz_winner.connect(self._refresh)
+        g.buzz_released.connect(self._refresh)
         g.answer_resolved.connect(self._refresh)
         g.question_closed.connect(self._refresh)
         g.scores_changed.connect(self._refresh)
@@ -662,7 +668,11 @@ class ModeratorPanel(QWidget):
                 "only that team can buzz."
             )
         if not g.read_confirmed:
-            return "Reading not confirmed — the clue text is hidden on screen."
+            if g.pending_buzz is None:
+                return (
+                    "Reading not confirmed — the clue is visible; an early buzz "
+                    "hides it until you press “Question read”."
+                )
         return "Buzzers open — waiting for a buzz."
 
     def _populate_boost_combo(self):
@@ -753,10 +763,13 @@ class ModeratorPanel(QWidget):
         self._buzzer_btn.setText(
             "Close buzzers" if self.controller.buzz_open else "Open buzzers"
         )
-        has_media = g.current_question is not None and g.media.has_media
+        q = g.current_question
+        is_spotify = q is not None and getattr(q, "type", None) == "spotify"
+        has_media = q is not None and g.media.has_media and not is_spotify
         self._pause_btn.setEnabled(has_media)
         self._stop_btn.setEnabled(has_media)
         self._restart_btn.setEnabled(has_media)
+        self._spotify_btn.setEnabled(is_spotify)
         self._pause_btn.setText(
             "Resume media" if g.media.paused else "Pause media"
         )

@@ -80,19 +80,62 @@ def env(qapp, monkeypatch):
 
 
 class TestQuestionWidget:
-    def test_question_hidden_until_read_confirmed(self, env):
+    def test_question_visible_until_early_buzz_hides_it(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
         do_play(game)
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
-        assert widget.question_label.text() == HIDDEN_TEXT
-        assert q.question not in widget.question_label.text()
+        # visible while the host reads the question aloud
+        assert widget.question_label.text() == q.question
         assert q.boost is False
         assert widget.category_label.text() != ""
         assert widget.value_label.text() == f"${q.value}"
 
+        # an early buzz hides the question until the host confirms the read
+        game.handle_event("buzz", {"device": make_device()})
+        assert game.pending_buzz is not None
+        assert widget.question_label.text() == HIDDEN_TEXT
+        assert q.question not in widget.question_label.text()
+
         game.confirm_read()
+        assert widget.question_label.text() == q.question
+        assert game.buzz_team_id == TEAM_A
+        widget.deleteLater()
+
+    def test_boost_early_buzz_hides_and_cancel_shows_question(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        board_idx = next(
+            i
+            for i, b in enumerate(game.session.boards)
+            if any(q.boost for c in b.categories for q in c.questions)
+        )
+        do_play(game, board_idx)
+        q = first_clue(game.session, board_index=board_idx, boost=True)
+        game.select_clue(q)
+        game.assign_boost(TEAM_B)
+        bob = make_device("Bob", TEAM_B, captain=True)
+        game.handle_event("wager", {"device": bob, "amount": 100})
+        game.handle_event("buzz", {"device": bob})  # held before read confirm
+        assert game.pending_buzz is not None
+        assert widget.question_label.text() == HIDDEN_TEXT
+        game.cancel_boost()
+        assert game.pending_buzz is None
+        assert widget.question_label.text() == q.question
+        widget.deleteLater()
+
+    def test_kick_clears_early_buzz_and_shows_question_again(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        alice = make_device("Alice", TEAM_A)
+        game.handle_event("buzz", {"device": alice})
+        assert widget.question_label.text() == HIDDEN_TEXT
+        game.handle_device_kicked(alice.id)
+        assert game.read_confirmed is False
         assert widget.question_label.text() == q.question
         widget.deleteLater()
 
@@ -327,12 +370,13 @@ class TestWindows:
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
         assert win.current_page == "question"
+        assert win.question_widget.question_label.text() == q.question
+        game.handle_event("buzz", {"device": make_device()})
         assert win.question_widget.question_label.text() == HIDDEN_TEXT
         game.confirm_read()
         assert win.question_widget.question_label.text() == q.question
-
-        game.handle_event("buzz", {"device": make_device()})
         assert game.buzz_team_id == TEAM_A
+
         game.resolve_answer(True)
         assert game.scores[TEAM_A] == q.value
         assert win.question_widget.status_label.property("result") == "correct"
