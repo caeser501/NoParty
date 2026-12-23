@@ -1,235 +1,742 @@
+"""Tornado buzzer server (protocol v2 — see docs/buzzer-protocol.md).
+
+Runs the WebSocket server in a background thread. Events arriving from
+phones are queued and drained by the Qt main thread (see :meth:`poll_events`
+/ the ``event`` pyqtSignal), so game logic always executes on the GUI
+thread. Host-side API methods may be called from the GUI thread and
+marshal sends onto the tornado loop with ``call_soon_threadsafe``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
 import logging
+import queue
+import secrets
+import socket
+import threading
+import uuid
+
 import tornado.escape
-import tornado.ioloop
 import tornado.web
 import tornado.websocket
-from tornado.options import define, options
 
-import os
-from threading import Thread
-import socket
+from PyQt6.QtCore import QObject, pyqtSignal
 
-from jparty.environ import root
-from jparty.game import Player
-from jparty.constants import MAXPLAYERS, PORT
+from jparty.constants import EVENT_POLL_MS, PORT, ROOM_CODE_LENGTH
 
+logger = logging.getLogger(__name__)
 
-define("port", default=PORT, help="run on the given port", type=int)
+_ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 
 
-class Application(tornado.web.Application):
-    def __init__(self, controller):
-        handlers = [
-            (r"/", WelcomeHandler),
-            (r"/buzzersocket", BuzzerSocketHandler),
-        ]
-        settings = dict(
-            cookie_secret="",
-            template_path=os.path.join(os.path.join(root, "buzzer", "templates")),
-            static_path=os.path.join(root, "buzzer", "static"),
-            xsrf_cookies=False,
-            websocket_ping_interval=0.19,
-            websocket_ping_timeout=0
+def generate_room_code() -> str:
+    return "".join(secrets.choice(_ROOM_ALPHABET) for _ in range(ROOM_CODE_LENGTH))
+
+
+def local_ip() -> str:
+    """Best-effort LAN IP of this machine (no packet is actually sent)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+        finally:
+            s.close()
+    except OSError:
+        return "127.0.0.1"
+
+
+class Device:
+    """One phone (or browser tab) registered with a team."""
+
+    def __init__(self, device_id: str, name: str, token: str, team_id: str):
+        self.id = device_id
+        self.name = name
+        self.token = token
+        self.team_id = team_id
+        self.captain = False
+        self.ws: tornado.websocket.WebSocketHandler | None = None
+        self.kicked = False
+
+    def snapshot(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "team_id": self.team_id,
+            "captain": self.captain,
+            "connected": self.ws is not None,
+            "kicked": self.kicked,
+        }
+
+
+class DeviceSnapshot:
+    """Immutable copy of a device taken when an event is enqueued.
+
+    GUI-thread handlers use this so later host edits (rename / move / kick)
+    cannot retroactively change who buzzed or wagered. Carries ``ws`` and
+    ``kicked`` so it stays duck-compatible with :class:`Device`.
+    """
+
+    __slots__ = ("id", "name", "team_id", "captain", "ws", "kicked")
+
+    def __init__(self, device: "Device"):
+        self.id = device.id
+        self.name = device.name
+        self.team_id = device.team_id
+        self.captain = device.captain
+        self.ws = device.ws
+        self.kicked = device.kicked
+
+
+class BuzzerController(QObject):
+    """Owns the WebSocket server and the device registry.
+
+    Emits ``event(kind, payload)`` on the GUI thread for:
+      ``"join"``      {"device": Device, "rebound": bool}
+      ``"leave"``     {"device": Device}
+      ``"buzz"``      {"device": Device}
+      ``"wager"``     {"device": Device, "amount": int}
+      ``"fj_answer"`` {"device": Device, "wager": int, "answer": str}
+    """
+
+    event = pyqtSignal(str, dict)
+
+    def __init__(self, port: int = PORT, public_url: str | None = None):
+        super().__init__()
+        self.port = port
+        self.public_url = public_url.strip().rstrip("/") if public_url else None
+        self.room_code = generate_room_code()
+
+        #: guards the shared registry/state between the GUI and tornado threads
+        self._lock = threading.RLock()
+
+        #: team_id -> {"id": ..., "name": ...}  (mirrors session teams)
+        self.teams: dict[str, dict] = {}
+        #: device token -> Device
+        self.devices: dict[str, Device] = {}
+
+        # buzz gating state (set by the game)
+        self.buzz_open = False
+        self.allowed_team_ids: set[str] | None = None  # None = every team
+        self._buzz_winner: str | None = None  # device id of first valid buzz
+        # incremented every time buzzers open; stamped on accepted buzz events
+        # so a stale queued buzz cannot attach to the next clue
+        self.buzz_round = 0
+
+        # open prompts
+        self._wager_team_id: str | None = None
+        self._wager_range: tuple[int, int] = (0, 1000)
+        self._wager_label = "BOOST!"
+        self._fj_open = False
+        self._fj_max_wager = 0
+        self._fj_submitted: set[str] = set()
+
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._server = None
+        self._events: queue.Queue = queue.Queue()
+        self._stopped = threading.Event()
+        self._ready = threading.Event()
+        self._startup_error: BaseException | None = None
+
+    # ------------------------------------------------------------------
+    # join URLs (QR code / welcome screen)
+    # ------------------------------------------------------------------
+
+    def _with_room(self, base: str) -> str:
+        return f"{base.rstrip('/')}/?room={self.room_code}"
+
+    def join_urls(self) -> list[tuple[str, str]]:
+        """``[(label, url), ...]`` — public tunnel URL first (if configured),
+        then the direct LAN fallback. Both include ``?room=CODE``."""
+        urls: list[tuple[str, str]] = []
+        if self.public_url:
+            urls.append(("Public link", self._with_room(self.public_url)))
+        urls.append(
+            ("Local network", self._with_room(f"http://{local_ip()}:{self.port}"))
         )
-        super(Application, self).__init__(handlers, **settings)
-        self.controller = controller
+        return urls
+
+    # ------------------------------------------------------------------
+    # lifecycle
+    # ------------------------------------------------------------------
+
+    def start(self):
+        """Start the tornado server in a daemon thread.
+
+        Waits until the listening socket is bound and re-raises any startup
+        error (e.g. ``PermissionError`` or ``OSError`` for a busy port) on the
+        calling thread.
+        """
+        if self._thread is not None:
+            return
+        self._ready.clear()
+        self._startup_error = None
+        self._thread = threading.Thread(
+            target=self._run, daemon=True, name="buzzer-server"
+        )
+        self._thread.start()
+        if not self._ready.wait(timeout=5.0):
+            raise RuntimeError("buzzer server did not start in time")
+        if self._startup_error is not None:
+            err = self._startup_error
+            self._thread.join(timeout=2.0)
+            self._thread = None
+            raise err
+        logger.info(
+            "buzzer server starting on port %s (room %s)", self.port, self.room_code
+        )
+
+    def stop(self):
+        """Stop the tornado server and join its thread (GUI shutdown)."""
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except RuntimeError:
+                pass
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+            self._thread = None
+
+    def _run(self):
+        try:
+            self._loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(self._loop)
+            app = self._make_app()
+            self._listen(app)
+        except BaseException as e:  # noqa: BLE001 — reported to start()
+            self._startup_error = e
+            self._ready.set()
+            logger.exception("buzzer server failed to start on port %s", self.port)
+            if self._loop is not None and not self._loop.is_closed():
+                try:
+                    self._loop.close()
+                except Exception:
+                    pass
+            return
+        self._ready.set()
+        try:
+            self._loop.run_forever()
+        finally:
+            try:
+                self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+            except Exception:
+                pass
+            self._loop.close()
+
+    def _listen(self, app):
+        self._server = app.listen(self.port)
+        logger.info("buzzer server listening on :%s", self.port)
+
+    def _make_app(self) -> tornado.web.Application:
+        import os
+
+        from jparty import environ  # noqa: F401  (sets up static paths)
+
+        template_path = environ.get_template_path()
+        static_path = environ.get_static_path()
+        app = tornado.web.Application(
+            [
+                (r"/", MainHandler),
+                (r"/buzzersocket", BuzzerSocketHandler),
+            ],
+            template_path=template_path,
+            static_path=static_path,
+            cookie_secret=secrets.token_hex(32),
+        )
+        app.controller = self
+        return app
+
+    # ------------------------------------------------------------------
+    # host-side team management
+    # ------------------------------------------------------------------
+
+    def set_teams(self, teams):
+        """Replace the team roster from the session (lobby reset)."""
+        with self._lock:
+            self.teams = {t.id: {"id": t.id, "name": t.name} for t in teams}
+
+    def add_team(self, name: str) -> dict | None:
+        team_id = "team-" + uuid.uuid4().hex[:8]
+        with self._lock:
+            self.teams[team_id] = {"id": team_id, "name": name}
+        return {"id": team_id, "name": name}
+
+    def rename_team(self, team_id: str, name: str):
+        with self._lock:
+            if team_id not in self.teams:
+                return
+            self.teams[team_id]["name"] = name
+            for dev in self.devices_for_team(team_id):
+                if not dev.kicked:
+                    self._send(dev, {"type": "team_changed", "team": dict(self.teams[team_id]),
+                                     "captain": dev.captain})
+
+    def remove_team(self, team_id: str):
+        with self._lock:
+            self.teams.pop(team_id, None)
+            for dev in list(self.devices.values()):
+                if dev.team_id == team_id:
+                    self.kick(dev)
+
+    def devices_for_team(self, team_id: str) -> list[Device]:
+        with self._lock:
+            return [d for d in self.devices.values() if d.team_id == team_id]
+
+    def set_captain(self, device: Device, captain: bool):
+        """Designate (or clear) the captain of a device's team."""
+        with self._lock:
+            if device.kicked:
+                return
+            if captain:
+                for other in self.devices_for_team(device.team_id):
+                    if other is not device and other.captain:
+                        other.captain = False
+                        self._send(other, {"type": "captain_changed", "captain": False})
+            device.captain = captain
+            self._send(device, {"type": "captain_changed", "captain": captain})
+            if captain and not device.kicked:
+                # Replay an open wager/FJ prompt to the newly appointed captain.
+                if self._wager_team_id == device.team_id:
+                    lo, hi = self._wager_range
+                    self._send(device, {
+                        "type": "prompt_wager", "min": lo, "max": hi,
+                        "question": self._wager_label,
+                    })
+                elif self._fj_open and device.team_id not in self._fj_submitted:
+                    self._send(device, {
+                        "type": "prompt_fj",
+                        "max_wager": self._fj_cap_for(device),
+                    })
+
+    def move_device(self, device: Device, team_id: str):
+        with self._lock:
+            if team_id not in self.teams or device.kicked:
+                return
+            device.team_id = team_id
+            device.captain = False
+            self._send(device, {
+                "type": "team_changed", "team": dict(self.teams[team_id]),
+                "captain": False,
+            })
+
+    def kick(self, device: Device):
+        with self._lock:
+            device.kicked = True
+            device.captain = False
+            ws, device.ws = device.ws, None
+        if ws is not None:
+            self._send_and_close(ws, {"type": "kicked", "reason": "Removed by host"})
+
+    # ------------------------------------------------------------------
+    # host-side game state
+    # ------------------------------------------------------------------
+
+    def game_started(self, session_name: str):
+        with self._lock:
+            for dev in list(self.devices.values()):
+                if not dev.kicked:
+                    self._send(dev, {"type": "game_started", "session": session_name})
+
+    def game_reset(self):
+        with self._lock:
+            self.buzz_open = False
+            self.allowed_team_ids = None
+            self._buzz_winner = None
+            self._wager_team_id = None
+            self._fj_open = False
+            self._fj_submitted = set()
+            for dev in list(self.devices.values()):
+                if not dev.kicked:
+                    self._send(dev, {"type": "game_reset"})
+
+    def open_buzzers(self, allowed_team_ids: set[str] | None = None):
+        with self._lock:
+            self.buzz_round += 1
+            self._buzz_winner = None
+            self.allowed_team_ids = allowed_team_ids
+            self.buzz_open = True
+            self._broadcast({"type": "buzz_open", "open": True})
+
+    def close_buzzers(self):
+        with self._lock:
+            self.buzz_open = False
+            self._buzz_winner = None
+            self._broadcast({"type": "buzz_open", "open": False})
+
+    def clear_buzz_winner(self):
+        """Release the first-buzz lock while keeping buzzers open.
+
+        Used when the device that buzzed is removed by the host: other teams
+        should still be able to buzz on the same clue.
+        """
+        with self._lock:
+            self._buzz_winner = None
+
+    def prompt_wager(self, team_id: str, lo: int, hi: int, label: str = "BOOST!"):
+        with self._lock:
+            self._wager_team_id = team_id
+            self._wager_range = (lo, hi)
+            self._wager_label = label
+            for dev in self.devices_for_team(team_id):
+                if dev.captain and not dev.kicked:
+                    self._send(dev, {
+                        "type": "prompt_wager", "min": lo, "max": hi, "question": label,
+                    })
+
+    def close_prompts(self):
+        with self._lock:
+            self._wager_team_id = None
+            self._fj_open = False
+            self._broadcast({"type": "prompt_closed"})
+
+    def prompt_fj(self, max_wager):
+        """Open Final Jeopardy submission for all team captains.
+
+        ``max_wager`` is either a single int applied to every team, or a
+        ``{team_id: max_wager}`` dict — the game uses the per-team form so
+        each captain can wager 0 to their team's score (up to 1000 when a
+        team's score is negative).
+        """
+        with self._lock:
+            self._fj_open = True
+            self._fj_max_wager = max_wager
+            self._fj_submitted = set()
+            for dev in list(self.devices.values()):
+                if dev.captain and not dev.kicked:
+                    cap = self._fj_cap_for(dev)
+                    self._send(dev, {"type": "prompt_fj", "max_wager": cap})
+
+    def _fj_cap_for(self, dev) -> int:
+        if isinstance(self._fj_max_wager, dict):
+            return int(self._fj_max_wager.get(dev.team_id, 0))
+        return int(self._fj_max_wager)
+
+    def send_answer_result(self, team_id: str, correct: bool, answer: str):
+        with self._lock:
+            for dev in self.devices_for_team(team_id):
+                if not dev.kicked:
+                    self._send(dev, {
+                        "type": "answer_result", "correct": correct, "answer": answer,
+                    })
+
+    # ------------------------------------------------------------------
+    # incoming messages (run on the tornado loop thread)
+    # ------------------------------------------------------------------
+
+    def _handle(self, ws: tornado.websocket.WebSocketHandler, msg: dict):
+        mtype = msg.get("type")
+        try:
+            with self._lock:
+                if mtype == "get_teams":
+                    self._on_get_teams(ws, msg)
+                elif mtype == "join":
+                    self._on_join(ws, msg)
+                elif mtype == "buzz":
+                    self._on_buzz(ws, msg)
+                elif mtype == "wager":
+                    self._on_wager(ws, msg)
+                elif mtype == "fj_answer":
+                    self._on_fj_answer(ws, msg)
+                elif mtype == "detach":
+                    self._on_detach(ws)
+                else:
+                    self._send(ws, {"type": "error", "code": "unknown_type",
+                                    "message": f"unknown message type {mtype!r}"})
+        except Exception:
+            logger.exception("error handling buzzer message %r", msg)
+            self._send(ws, {"type": "error", "code": "server_error",
+                            "message": "internal server error"})
+
+    def _find_device(self, ws) -> Device | None:
+        with self._lock:
+            for dev in self.devices.values():
+                if dev.ws is ws:
+                    return dev
+            return None
+
+    @staticmethod
+    def _snapshot(device: Device) -> DeviceSnapshot:
+        return DeviceSnapshot(device)
+
+    def _on_get_teams(self, ws, msg):
+        if msg.get("room_code", "").upper() != self.room_code:
+            self._send(ws, {"type": "error", "code": "bad_room",
+                            "message": "Wrong room code. Check the host screen."})
+            return
+        self._send(ws, {"type": "teams",
+                        "teams": [self.teams[k] for k in self.teams]})
+
+    def _on_join(self, ws, msg):
+        if msg.get("room_code", "").upper() != self.room_code:
+            self._send(ws, {"type": "error", "code": "bad_room",
+                            "message": "Wrong room code. Check the host screen."})
+            return
+        team_id = msg.get("team_id")
+        if team_id not in self.teams:
+            self._send(ws, {"type": "error", "code": "bad_team",
+                            "message": "That team does not exist."})
+            return
+        name = str(msg.get("name") or "").strip()
+        if not name or len(name) > 40:
+            self._send(ws, {"type": "error", "code": "bad_name",
+                            "message": "Please enter a name (1-40 characters)."})
+            return
+
+        token = str(msg.get("token") or "")
+        device = self.devices.get(token) if token and len(token) == 32 else None
+        rebound = False
+        if device is not None:
+            if device.kicked:
+                self._send(ws, {"type": "kicked", "reason": "Removed by host"})
+                return
+            # rebind: update name/team, but keep captaincy when not changing team
+            device.name = name
+            if device.team_id != team_id:
+                device.team_id = team_id
+                device.captain = False
+            rebound = True
+        else:
+            device = Device(uuid.uuid4().hex, name, secrets.token_hex(16), team_id)
+            self.devices[device.token] = device
+
+        # close any previous socket for this device
+        old_ws = device.ws
+        device.ws = ws
+
+        self._send(ws, {
+            "type": "joined",
+            "token": device.token,
+            "device": {"id": device.id, "name": device.name},
+            "team": dict(self.teams[team_id]),
+            "captain": device.captain,
+        })
+        self._events.put(("join", {"device": self._snapshot(device), "rebound": rebound}))
+        logger.info("device joined: %s (%s) team=%s", name, device.id[:8], team_id)
+        if old_ws is not None and old_ws is not ws:
+            try:
+                old_ws.close()
+            except Exception:
+                pass
+
+    def _on_buzz(self, ws, msg):
+        device = self._find_device(ws)
+        if device is None or device.kicked:
+            return
+        if not self.buzz_open:
+            self._send(ws, {"type": "buzz_result", "accepted": False, "reason": "closed"})
+            return
+        if self._buzz_winner is not None:
+            self._send(ws, {"type": "buzz_result", "accepted": False, "reason": "too_late"})
+            return
+        if self.allowed_team_ids is not None and device.team_id not in self.allowed_team_ids:
+            self._send(ws, {"type": "buzz_result", "accepted": False, "reason": "locked"})
+            return
+        self._buzz_winner = device.id
+        self._send(ws, {"type": "buzz_result", "accepted": True})
+        self._events.put(("buzz", {
+            "device": self._snapshot(device), "round": self.buzz_round,
+        }))
+        logger.info("buzz by %s (%s)", device.name, device.id[:8])
+
+    def _on_wager(self, ws, msg):
+        device = self._find_device(ws)
+        if device is None or device.kicked:
+            return
+        if not device.captain:
+            self._send(ws, {"type": "error", "code": "not_captain",
+                            "message": "Only the team captain can wager."})
+            return
+        if self._wager_team_id is None or device.team_id != self._wager_team_id:
+            self._send(ws, {"type": "error", "code": "no_prompt",
+                            "message": "No wager is open right now."})
+            return
+        amount = msg.get("amount")
+        lo, hi = self._wager_range
+        if not isinstance(amount, int) or isinstance(amount, bool) or not (lo <= amount <= hi):
+            self._send(ws, {"type": "error", "code": "bad_wager",
+                            "message": f"Wager must be a whole number between {lo} and {hi}."})
+            return
+        self._wager_team_id = None  # one wager only
+        self._send(ws, {"type": "wager_accepted", "amount": amount})
+        self._events.put(("wager", {"device": self._snapshot(device), "amount": amount}))
+        logger.info("wager %s by %s", amount, device.name)
+
+    def _on_fj_answer(self, ws, msg):
+        device = self._find_device(ws)
+        if device is None or device.kicked:
+            return
+        if not device.captain:
+            self._send(ws, {"type": "error", "code": "not_captain",
+                            "message": "Only the team captain can submit Final Jeopardy."})
+            return
+        if not self._fj_open:
+            self._send(ws, {"type": "error", "code": "no_prompt",
+                            "message": "Final Jeopardy submission is closed."})
+            return
+        if device.team_id in self._fj_submitted:
+            self._send(ws, {"type": "error", "code": "duplicate",
+                            "message": "Your team already submitted."})
+            return
+        wager = msg.get("wager")
+        answer = str(msg.get("answer") or "").strip()
+        cap = self._fj_cap_for(device)
+        if not isinstance(wager, int) or isinstance(wager, bool) or not (0 <= wager <= cap):
+            self._send(ws, {"type": "error", "code": "bad_wager",
+                            "message": f"Wager must be between 0 and {cap}."})
+            return
+        if not answer:
+            self._send(ws, {"type": "error", "code": "bad_answer",
+                            "message": "Please enter your response."})
+            return
+        self._fj_submitted.add(device.team_id)
+        self._send(ws, {"type": "fj_accepted"})
+        self._events.put(("fj_answer", {
+            "device": self._snapshot(device), "wager": wager, "answer": answer,
+        }))
+        logger.info("FJ submission from %s: wager=%s", device.name, wager)
+
+    def _on_detach(self, ws):
+        device = self._find_device(ws)
+        if device is not None:
+            device.ws = None
+            self._events.put(("leave", {"device": self._snapshot(device)}))
+
+    # ------------------------------------------------------------------
+    # sending (thread-safe from the GUI thread)
+    # ------------------------------------------------------------------
+
+    def _send(self, target, msg: dict):
+        """Send a JSON message to a Device or WebSocketHandler."""
+        ws = target.ws if isinstance(target, Device) else target
+        if ws is None:
+            return
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+
+        def do_send():
+            try:
+                ws.write_message(msg)
+            except Exception:
+                logger.debug("failed to send to client", exc_info=True)
+
+        try:
+            loop.call_soon_threadsafe(do_send)
+        except RuntimeError:
+            pass  # loop shutting down
+
+    def _send_and_close(self, ws: tornado.websocket.WebSocketHandler, msg: dict):
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+
+        def do():
+            try:
+                ws.write_message(msg)
+            except Exception:
+                pass
+            try:
+                ws.close()
+            except Exception:
+                pass
+
+        try:
+            loop.call_soon_threadsafe(do)
+        except RuntimeError:
+            pass
+
+    def _broadcast(self, msg: dict):
+        with self._lock:
+            for dev in list(self.devices.values()):
+                if not dev.kicked:
+                    self._send(dev, msg)
+
+    # ------------------------------------------------------------------
+    # GUI-thread event pump
+    # ------------------------------------------------------------------
+
+    def poll_events(self):
+        """Drain pending events; called from the GUI thread on a QTimer."""
+        while True:
+            try:
+                kind, payload = self._events.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self.event.emit(kind, payload)
+            except RuntimeError:
+                logger.exception("failed to emit buzzer event %s", kind)
+
+    def make_poll_timer(self):
+        from PyQt6.QtCore import QTimer
+
+        timer = QTimer()
+        timer.setInterval(EVENT_POLL_MS)
+        timer.timeout.connect(self.poll_events)
+        return timer
 
 
-class WelcomeHandler(tornado.web.RequestHandler):
+# ----------------------------------------------------------------------
+# Tornado handlers
+# ----------------------------------------------------------------------
+
+
+class MainHandler(tornado.web.RequestHandler):
+    """Serve the buzzer web app (join page)."""
+
     def get(self):
-        self.render("index.html", messages=BuzzerSocketHandler.cache)
-
-
-
+        self.render("index.html")
 
 
 class BuzzerSocketHandler(tornado.websocket.WebSocketHandler):
-    cache = []
-    cache_size = 400
+    """One websocket connection per phone.
+
+    All protocol logic lives on :class:`BuzzerController`; the handler only
+    decodes/validates JSON and forwards lifecycle events. Everything here runs
+    on the tornado loop thread.
+    """
 
     def initialize(self):
-        # self.name = None
-        self.controller = self.application.controller
-        self.player = None
+        self.controller: BuzzerController = self.application.controller
 
     def get_compression_options(self):
-        # Non-None enables compression with default options.
+        # Non-None enables compression with the default options.
         return {}
 
     def open(self):
         self.set_nodelay(True)
 
-    def send(self, msg, text=""):
-        data = {"message": msg, "text": text}
-        try:
-            self.write_message(data)
-            logging.info(f"Sent {data}")
-        except Exception:
-            logging.error(f"Error sending message {msg}", exc_info=True)
-
-    def check_if_exists(self, token):
-
-        p = self.controller.player_with_token(token)
-        if p is None:
-            logging.info("NEW")
-            self.send("NEW")
-        else:
-            logging.info(f"Reconnected {p}")
-            self.player = p
-            p.connected = True
-            p.waiter = self
-            self.send("EXISTS", tornado.escape.json_encode(p.state()))
-
     def on_message(self, message):
-        # do this first to kill latency
-        if "BUZZ" in message:
-            self.buzz()
+        try:
+            msg = tornado.escape.json_decode(message)
+        except Exception:
+            self.controller._send(
+                self,
+                {"type": "error", "code": "bad_json", "message": "invalid JSON"},
+            )
             return
-        parsed = tornado.escape.json_decode(message)
-        msg = parsed["message"]
-        text = parsed["text"]
-        if msg == "NAME":
-            self.init_player(text)
-        elif msg == "CHECK_IF_EXISTS":
-            logging.info(f"Checking if {text} exists")
-            self.check_if_exists(text)
-        elif msg == "WAGER":
-            self.wager(text)
-        elif msg == "ANSWER":
-            self.application.controller.answer(self.player, text)
-
-        else:
-            raise Exception("Unknown message")
-
-    def init_player(self, name):
-
-        if not self.controller.accepting_players:
-            logging.info("Game started!")
-            self.send("GAMESTARTED")
+        if not isinstance(msg, dict):
+            self.controller._send(
+                self,
+                {
+                    "type": "error",
+                    "code": "bad_message",
+                    "message": "expected a JSON object",
+                },
+            )
             return
-
-        if len(self.controller.connected_players) >= MAXPLAYERS:
-            self.send("FULL")
-            return
-
-        self.player = Player(name, self)
-        self.application.controller.new_player(self.player)
-        logging.info(
-            f"New Player: {self.player} {self.request.remote_ip} {self.player.token.hex()}"
-        )
-        self.send("TOKEN", self.player.token.hex())
-
-    def buzz(self):
-        self.application.controller.buzz(self.player)
-
-    def wager(self, text):
-        self.application.controller.wager(self.player, int(text))
-        self.player.page = "null"
-
-    def toolate(self):
-        self.send("TOOLATE")
+        self.controller._handle(self, msg)
 
     def on_close(self):
-        pass
-
-
-class BuzzerController:
-    def __init__(self, game):
-        self.thread = None
-        self.game = game
-        tornado.options.parse_command_line()
-        self.app = Application(
-            self
-        )  # this is to remove sleep mode on Macbook network card
-        self.port = options.port
-        self.connected_players = []
-        self.accepting_players = True
-
-    def start(self, threaded=True, tries=0):
-        try:
-            self.app.listen(self.port)
-        except OSError:
-            if tries > 10:
-                raise Exception("Cannot find open port")
-            self.port += 1
-            self.start(threaded, tries + 1)
-            return
-
-        if threaded:
-            self.thread = Thread(target=tornado.ioloop.IOLoop.current().start)
-            self.thread.setDaemon(True)
-            self.thread.start()
-        else:
-            tornado.ioloop.IOLoop.current().start()
-
-    def restart(self):
-        for p in self.connected_players:
-            p.waiter.close()
-        self.connected_players = []
-
-    def buzz(self, player):
-        if self.game:
-            i_player = self.game.players.index(player)
-            self.game.buzz_trigger.emit(i_player)
-        else:
-            i_player = self.connected_players.index(player)
-            self.game.buzz_hint_trigger.emit(i_player)
-
-    def wager(self, player, amount):
-        i_player = self.game.players.index(player)
-        self.game.wager_trigger.emit(i_player, amount)
-
-    def answer(self, player, guess):
-        if self.game:
-            self.game.answer(player, guess)
-            player.page = "null"
-
-    def new_player(self, player):
-        self.connected_players.append(player)
-        self.game.new_player_trigger.emit()
-
-    @classmethod
-    def localip(self):
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", options.port))
-        return s.getsockname()[0]
-
-    def host(self):
-        localip = BuzzerController.localip()
-        if self.port == 80:
-            return f"{localip}"
-        else:
-            return f"{localip}:{self.port}"
-
-    def player_with_token(self, token):
-        for p in self.connected_players:
-            logging.info(f"{p.token}, {token}")
-            if p.token.hex() == token:
-                logging.info("MATCH")
-                return p
-        return None
-
-    def open_wagers(self, players=None):
-        if players is None:
-            players = self.connected_players
-
-        for p in players:
-            p.waiter.send("PROMPTWAGER", str(max(p.score, 0)))
-            p.page = "wager"
-
-    def close_wagers(self, players=None):
-        if players is None:
-            players = self.connected_players
-
-        for p in players:
-            p.waiter.send("BACK")
-            p.page = "buzz"
-
-    def prompt_answers(self):
-        for p in self.connected_players:
-            p.waiter.send("PROMPTANSWER")
-            p.page = "answer"
-
-    def toolate(self):
-        for p in self.connected_players:
-            p.waiter.send("TOOLATE")
+        controller = self.controller
+        with controller._lock:
+            dev = controller._find_device(self)
+            if dev is None or dev.kicked:
+                return
+            dev.ws = None
+            controller._events.put(("leave", {"device": controller._snapshot(dev)}))
+            logger.info("device disconnected: %s (%s)", dev.name, dev.id[:8])

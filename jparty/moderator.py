@@ -1,0 +1,946 @@
+"""Moderator control panel (host laptop window).
+
+One dockable widget that gives the host everything needed to run a game:
+
+* clue flow — ``Question read``, judge correct/wrong, close clue, skip board;
+* boost flow — assign the current boost clue to a team / cancel it;
+* Final Jeopardy — start submissions, start the ascending-score review,
+  judge each team, advance to the next team;
+* buzzer master switch — open/close buzzers manually;
+* media transport — pause/resume, stop, restart;
+* team management — add/rename/remove teams, arbitrary point award/deduct,
+  manage phones (online status, captain, kick) and reassign strays;
+* game reset back to the lobby.
+
+The panel only observes :class:`jparty.game.Game` through its signals and
+drives it through its public methods; it never manipulates game state
+directly (except keeping ``session.teams`` / ``game.scores`` in sync when the
+moderator creates, renames or removes a team — team management lives here).
+"""
+
+from __future__ import annotations
+
+import logging
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jparty.game import Phase
+from jparty.session import Team
+
+logger = logging.getLogger(__name__)
+
+
+def _bold(label: QLabel) -> QLabel:
+    font = label.font()
+    font.setBold(True)
+    label.setFont(font)
+    return label
+
+
+class ModeratorPanel(QWidget):
+    """Host-side control surface. Created once in ``main.py``."""
+
+    def __init__(self, game, controller, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self.controller = controller
+
+        # transient view state
+        self._fj_current: dict | None = None
+        self._fj_pending_judged = False
+        self._fj_last_judged: tuple[bool, str] | None = None
+        self._finished_payload: dict | None = None
+        self._team_sig = None
+        self._delta_buttons: list[tuple[QPushButton, int]] = []
+        self._last_note = ""
+
+        self._build_ui()
+        self._connect_signals()
+        self._refresh()
+
+    @property
+    def session(self):
+        """The session currently loaded in the game (can change in the lobby)."""
+        return self.game.session
+
+    # ------------------------------------------------------------------
+    # construction
+    # ------------------------------------------------------------------
+
+    def _build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
+
+        # ---- header ------------------------------------------------------
+        header = QHBoxLayout()
+        title = _bold(QLabel(f"Moderator — {self.session.name}"))
+        title.setStyleSheet("font-size: 16px;")
+        header.addWidget(title)
+        header.addStretch(1)
+        self._board_label = QLabel()
+        header.addWidget(self._board_label)
+        self._room_label = _bold(QLabel(f"Room: {self.controller.room_code}"))
+        self._room_label.setStyleSheet("font-size: 15px;")
+        header.addSpacing(12)
+        header.addWidget(self._room_label)
+        root.addLayout(header)
+
+        self._note_label = QLabel("")
+        self._note_label.setWordWrap(True)
+        self._note_label.setStyleSheet(
+            "padding: 5px 8px; border-radius: 4px; background: #2b2440; color: #f4ecd8;"
+        )
+        root.addWidget(self._note_label)
+
+        # ---- two columns -------------------------------------------------
+        columns = QHBoxLayout()
+        columns.setSpacing(12)
+        root.addLayout(columns, 1)
+
+        left = QVBoxLayout()
+        left.setSpacing(8)
+        columns.addLayout(left, 3)
+
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        columns.addLayout(right, 2)
+
+        # ================= LEFT: clue + final ============================
+        clue_group = QGroupBox("Current clue")
+        clue_lay = QVBoxLayout(clue_group)
+        clue_lay.setSpacing(6)
+
+        self._clue_meta = QLabel("No clue open.")
+        self._clue_meta.setStyleSheet("color: #8f86b8;")
+        clue_lay.addWidget(self._clue_meta)
+
+        self._clue_text = QLabel("")
+        self._clue_text.setWordWrap(True)
+        self._clue_text.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._clue_text.setStyleSheet("font-size: 15px;")
+        clue_lay.addWidget(self._clue_text)
+
+        self._answer_label = QLabel("")
+        self._answer_label.setWordWrap(True)
+        self._answer_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._answer_label.setStyleSheet(
+            "font-size: 14px; font-weight: bold; color: #ffd479;"
+        )
+        clue_lay.addWidget(self._answer_label)
+
+        self._clue_status = QLabel("")
+        self._clue_status.setWordWrap(True)
+        self._clue_status.setStyleSheet("font-weight: bold;")
+        clue_lay.addWidget(self._clue_status)
+
+        clue_btn_row = QHBoxLayout()
+        self._read_btn = QPushButton("Question read")
+        self._read_btn.clicked.connect(self._on_read_clicked)
+        clue_btn_row.addWidget(self._read_btn)
+        self._correct_btn = QPushButton("✓ Correct")
+        self._correct_btn.clicked.connect(lambda: self._judge_clue(True))
+        clue_btn_row.addWidget(self._correct_btn)
+        self._wrong_btn = QPushButton("✗ Wrong")
+        self._wrong_btn.clicked.connect(lambda: self._judge_clue(False))
+        clue_btn_row.addWidget(self._wrong_btn)
+        self._close_btn = QPushButton("Close clue")
+        self._close_btn.clicked.connect(self._on_close_clue)
+        clue_btn_row.addWidget(self._close_btn)
+        clue_btn_row.addStretch(1)
+        clue_lay.addLayout(clue_btn_row)
+
+        boost_row = QHBoxLayout()
+        self._boost_label = QLabel("Boost team:")
+        boost_row.addWidget(self._boost_label)
+        self._boost_combo = QComboBox()
+        self._boost_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        boost_row.addWidget(self._boost_combo, 1)
+        self._boost_assign_btn = QPushButton("Assign boost")
+        self._boost_assign_btn.clicked.connect(self._on_assign_boost)
+        boost_row.addWidget(self._boost_assign_btn)
+        self._boost_cancel_btn = QPushButton("Cancel boost")
+        self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
+        boost_row.addWidget(self._boost_cancel_btn)
+        self._boost_row_widgets = (
+            self._boost_label,
+            self._boost_combo,
+            self._boost_assign_btn,
+            self._boost_cancel_btn,
+        )
+        clue_lay.addLayout(boost_row)
+
+        left.addWidget(clue_group)
+
+        fj_group = QGroupBox("Final Jeopardy")
+        fj_lay = QVBoxLayout(fj_group)
+        fj_lay.setSpacing(6)
+        self._fj_info = QLabel("Not started.")
+        self._fj_info.setWordWrap(True)
+        self._fj_info.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        fj_lay.addWidget(self._fj_info)
+
+        fj_row = QHBoxLayout()
+        self._start_final_btn = QPushButton("Start Final Jeopardy")
+        self._start_final_btn.clicked.connect(self._on_start_final)
+        fj_row.addWidget(self._start_final_btn)
+        self._start_review_btn = QPushButton("Start review")
+        self._start_review_btn.clicked.connect(self._on_start_review)
+        fj_row.addWidget(self._start_review_btn)
+        fj_row.addStretch(1)
+        fj_lay.addLayout(fj_row)
+
+        fj_judge_row = QHBoxLayout()
+        self._fj_correct_btn = QPushButton("✓ Correct")
+        self._fj_correct_btn.clicked.connect(lambda: self._judge_fj(True))
+        fj_judge_row.addWidget(self._fj_correct_btn)
+        self._fj_wrong_btn = QPushButton("✗ Wrong")
+        self._fj_wrong_btn.clicked.connect(lambda: self._judge_fj(False))
+        fj_judge_row.addWidget(self._fj_wrong_btn)
+        self._fj_next_btn = QPushButton("Next team →")
+        self._fj_next_btn.clicked.connect(self._on_fj_next)
+        fj_judge_row.addWidget(self._fj_next_btn)
+        fj_judge_row.addStretch(1)
+        fj_lay.addLayout(fj_judge_row)
+
+        left.addWidget(fj_group)
+
+        game_row = QHBoxLayout()
+        self._skip_board_btn = QPushButton("Skip board…")
+        self._skip_board_btn.clicked.connect(self._on_skip_board)
+        game_row.addWidget(self._skip_board_btn)
+        self._reset_btn = QPushButton("Reset to lobby…")
+        self._reset_btn.clicked.connect(self._on_reset)
+        game_row.addWidget(self._reset_btn)
+        game_row.addStretch(1)
+        left.addLayout(game_row)
+        left.addStretch(1)
+
+        # ================= RIGHT: buzzers, media, teams ==================
+        controls_row = QHBoxLayout()
+        self._buzzer_btn = QPushButton("Open buzzers")
+        self._buzzer_btn.clicked.connect(self._on_toggle_buzzers)
+        controls_row.addWidget(self._buzzer_btn)
+        right.addLayout(controls_row)
+
+        media_row = QHBoxLayout()
+        self._pause_btn = QPushButton("Pause media")
+        self._pause_btn.clicked.connect(self._on_pause_resume)
+        media_row.addWidget(self._pause_btn)
+        self._stop_btn = QPushButton("Stop")
+        self._stop_btn.clicked.connect(self.game.stop_media)
+        media_row.addWidget(self._stop_btn)
+        self._restart_btn = QPushButton("Restart")
+        self._restart_btn.clicked.connect(self.game.restart_media)
+        media_row.addWidget(self._restart_btn)
+        right.addLayout(media_row)
+
+        teams_header = QHBoxLayout()
+        delta_lbl = QLabel("Point adjust:")
+        teams_header.addWidget(delta_lbl)
+        self._delta_spin = QSpinBox()
+        self._delta_spin.setRange(1, 1_000_000)
+        self._delta_spin.setValue(100)
+        self._delta_spin.valueChanged.connect(self._update_delta_labels)
+        teams_header.addWidget(self._delta_spin)
+        teams_header.addStretch(1)
+        right.addLayout(teams_header)
+
+        self._teams_scroll = QScrollArea()
+        self._teams_scroll.setWidgetResizable(True)
+        self._teams_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._teams_container = QWidget()
+        self._teams_layout = QVBoxLayout(self._teams_container)
+        self._teams_layout.setContentsMargins(0, 0, 0, 0)
+        self._teams_layout.setSpacing(6)
+        self._teams_scroll.setWidget(self._teams_container)
+        right.addWidget(self._teams_scroll, 1)
+
+        add_row = QHBoxLayout()
+        self._add_team_edit = QLineEdit()
+        self._add_team_edit.setPlaceholderText("New team name")
+        self._add_team_edit.returnPressed.connect(self._on_add_team)
+        add_row.addWidget(self._add_team_edit, 1)
+        self._add_team_btn = QPushButton("Add team")
+        self._add_team_btn.clicked.connect(self._on_add_team)
+        add_row.addWidget(self._add_team_btn)
+        right.addLayout(add_row)
+
+    def _connect_signals(self):
+        g = self.game
+        g.phase_changed.connect(self._refresh)
+        g.session_changed.connect(self._refresh)
+        g.teams_changed.connect(self._refresh)
+        g.question_selected.connect(self._on_question_selected)
+        g.read_confirmed_changed.connect(self._refresh)
+        g.buzz_winner.connect(self._refresh)
+        g.answer_resolved.connect(self._refresh)
+        g.question_closed.connect(self._refresh)
+        g.scores_changed.connect(self._refresh)
+        g.board_finished.connect(self._refresh)
+        g.boost_assigned.connect(self._refresh)
+        g.boost_wagered.connect(self._refresh)
+        g.fj_review_team.connect(self._on_fj_review_team)
+        g.fj_judged.connect(self._on_fj_judged)
+        g.game_finished.connect(self._on_game_finished)
+        g.moderator_note.connect(self._on_note)
+        self.controller.event.connect(self._on_controller_event)
+
+    # ------------------------------------------------------------------
+    # slot helpers
+    # ------------------------------------------------------------------
+
+    def _on_note(self, text: str):
+        self._last_note = text
+        self._note_label.setText(text)
+
+    def _on_controller_event(self, kind: str, payload: dict):
+        if kind in ("join", "leave"):
+            self._refresh()
+
+    def _on_question_selected(self, question, board):
+        self._boost_combo.setCurrentIndex(0)
+        self._refresh()
+
+    def _on_fj_review_team(self, info: dict):
+        self._fj_current = dict(info)
+        self._fj_pending_judged = False
+        self._fj_last_judged = None
+        self._refresh()
+
+    def _on_fj_judged(self, correct: bool, team_id: str):
+        self._fj_last_judged = (correct, team_id)
+        self._refresh()
+
+    def _on_game_finished(self, payload: dict):
+        self._finished_payload = dict(payload)
+        self._fj_current = None
+        self._fj_pending_judged = False
+        self._refresh()
+
+    # ------------------------------------------------------------------
+    # button handlers
+    # ------------------------------------------------------------------
+
+    def _on_read_clicked(self):
+        self.game.confirm_read()
+        self._refresh()
+
+    def _judge_clue(self, correct: bool):
+        self.game.resolve_answer(correct)
+        self._refresh()
+
+    def _on_close_clue(self):
+        self.game.close_question()
+        self._refresh()
+
+    def _on_assign_boost(self):
+        team_id = self._boost_combo.currentData()
+        if team_id:
+            self.game.assign_boost(team_id)
+        self._refresh()
+
+    def _on_cancel_boost(self):
+        self.game.cancel_boost()
+        self._refresh()
+
+    def _on_skip_board(self):
+        if self.game.current_board is None:
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "Skip board",
+                f"End “{self.game.current_board.name}” now? "
+                "Remaining clues stay unplayed.",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        self.game.skip_board()
+        self._refresh()
+
+    def _on_reset(self):
+        if (
+            QMessageBox.question(
+                self,
+                "Reset to lobby",
+                "End the current game and return to the lobby?",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        self.game.reset()
+        self._refresh()
+
+    def _on_start_final(self):
+        if self.game.phase is not Phase.PLAYING:
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "Final Jeopardy",
+                "Open Final Jeopardy submissions for every team?",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        self.game.start_final()
+        self._refresh()
+
+    def _on_start_review(self):
+        self.game.start_final_review()
+        self._refresh()
+
+    def _judge_fj(self, correct: bool):
+        if self.game.phase is not Phase.FINAL or self._fj_current is None:
+            return
+        if self._fj_pending_judged:
+            return
+        self._fj_pending_judged = True
+        self.game.fj_judge(correct)
+        self._refresh()
+
+    def _on_fj_next(self):
+        if not self._fj_pending_judged:
+            return
+        self._fj_pending_judged = False
+        self.game.fj_advance()
+        self._refresh()
+
+    def _on_toggle_buzzers(self):
+        g = self.game
+        if self.controller.buzz_open:
+            self.controller.close_buzzers()
+        else:
+            if (
+                g.phase is not Phase.PLAYING
+                or g.current_question is None
+                or g.buzz_team_id is not None
+                or g.answered
+            ):
+                g.moderator_note.emit(
+                    "Buzzers can only be opened while a clue is waiting for a buzz."
+                )
+                self._refresh()
+                return
+            allowed = None
+            if g.current_question.boost and not g._boost_cancelled:
+                if g.boost_team_id is None or g.active_wager is None:
+                    g.moderator_note.emit(
+                        "Waiting for the boost wager before buzzers can open."
+                    )
+                    self._refresh()
+                    return
+                allowed = {g.boost_team_id}
+            self.controller.open_buzzers(allowed)
+        self._refresh()
+
+    def _on_pause_resume(self):
+        if self.game.media.paused:
+            self.game.resume_media()
+        else:
+            self.game.pause_media()
+        self._refresh()
+
+    # ---- team management ------------------------------------------------
+
+    def _can_edit_roster(self) -> bool:
+        return self.game.phase in (Phase.LOBBY, Phase.PLAYING)
+
+    def _on_add_team(self):
+        if not self._can_edit_roster():
+            return
+        name = self._add_team_edit.text().strip()
+        if not name:
+            return
+        entry = self.controller.add_team(name)
+        if entry is None:
+            return
+        team_id = entry["id"]
+        if team_id not in self.session.teams_by_id():
+            self.session.teams.append(Team(id=team_id, name=name))
+        if self.game.phase is Phase.PLAYING:
+            self.game.scores.setdefault(team_id, 0)
+        self.game.teams_changed.emit()
+        self.game.scores_changed.emit()
+        self._add_team_edit.clear()
+        self._refresh()
+
+    def _on_rename_team(self, team_id: str):
+        if not self._can_edit_roster():
+            return
+        team = self.session.teams_by_id().get(team_id)
+        if team is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, "Rename team", "Team name:", text=team.name
+        )
+        name = name.strip()
+        if not ok or not name:
+            return
+        team.name = name
+        self.controller.rename_team(team_id, name)
+        self.game.teams_changed.emit()
+        self._refresh()
+
+    def _on_remove_team(self, team_id: str):
+        if not self._can_edit_roster():
+            return
+        team = self.session.teams_by_id().get(team_id)
+        if team is None:
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "Remove team",
+                f"Remove “{team.name}” and disconnect its phones?",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        self.controller.remove_team(team_id)
+        self.session.teams[:] = [t for t in self.session.teams if t.id != team_id]
+        self.game.forget_team(team_id)
+        self.game.teams_changed.emit()
+        self._refresh()
+
+    def _adjust_score(self, team_id: str, sign: int):
+        self.game.adjust_score(team_id, sign * self._delta_spin.value())
+        self._refresh()
+
+    def _on_toggle_captain(self, device):
+        self.controller.set_captain(device, not device.captain)
+        self._refresh()
+
+    def _on_kick_device(self, device):
+        self.controller.kick(device)
+        self._refresh()
+
+    def _on_move_device(self, device, team_id: str):
+        if team_id:
+            self.controller.move_device(device, team_id)
+        self._refresh()
+
+    # ------------------------------------------------------------------
+    # refresh / rendering
+    # ------------------------------------------------------------------
+
+    def _refresh(self):
+        self._refresh_header()
+        self._refresh_clue()
+        self._refresh_final()
+        self._refresh_controls()
+        self._rebuild_teams()
+
+    def _refresh_header(self):
+        g = self.game
+        parts = [f"Phase: {g.phase.value.upper()}"]
+        if g.board_order:
+            parts.append(
+                f"Board {min(g.board_index + 1, len(g.board_order))}/{len(g.board_order)}"
+            )
+            board = g.current_board
+            if board is not None:
+                parts.append(f"{board.name} (×{board.multiplier:g})")
+        self._board_label.setText(" · ".join(parts))
+
+    def _category_name(self, question) -> str:
+        board = self.game.current_board
+        if board is None or question is None:
+            return ""
+        for category in board.categories:
+            if question in category.questions:
+                return category.name
+        return ""
+
+    def _refresh_clue(self):
+        g = self.game
+        q = g.current_question
+        playing = g.phase is Phase.PLAYING
+
+        if q is None:
+            self._clue_meta.setText(
+                "No clue open — pick a clue on the board."
+                if playing
+                else "No clue open."
+            )
+            self._clue_text.setText("")
+            self._answer_label.setText("")
+            self._clue_status.setText("")
+        else:
+            cat = self._category_name(q)
+            meta = [f"${q.value}", q.type.upper()]
+            if cat:
+                meta.insert(0, cat)
+            if q.boost:
+                meta.append("BOOST")
+            self._clue_meta.setText(" · ".join(meta))
+            self._clue_text.setText(q.question)
+            self._answer_label.setText(f"Answer: {q.answer}")
+            self._clue_status.setText(self._clue_status_text(g, q))
+
+        self._read_btn.setEnabled(
+            playing and q is not None and not g.read_confirmed
+        )
+        self._read_btn.setText(
+            "Question read ✓" if g.read_confirmed else "Question read"
+        )
+        can_judge = q is not None and g.buzz_team_id is not None and not g.answered
+        self._correct_btn.setEnabled(can_judge)
+        self._wrong_btn.setEnabled(can_judge)
+        self._close_btn.setEnabled(q is not None)
+
+        is_boost = (
+            q is not None and q.boost and playing and not g._boost_cancelled
+        )
+        for widget in self._boost_row_widgets:
+            widget.setVisible(is_boost)
+        if not is_boost:
+            self._boost_assign_btn.setEnabled(False)
+            self._boost_cancel_btn.setEnabled(False)
+        if is_boost:
+            self._populate_boost_combo()
+            self._boost_combo.setEnabled(g.boost_team_id is None)
+            self._boost_assign_btn.setEnabled(
+                g.boost_team_id is None and self._boost_combo.count() > 0
+            )
+            self._boost_cancel_btn.setEnabled(
+                g.buzz_team_id is None and not g.answered
+            )
+
+    def _clue_status_text(self, g, q) -> str:
+        if g.answered:
+            return "Answer judged — press “Close clue” to go back to the board."
+        if g.buzz_team_id is not None:
+            text = (
+                f"{g.team_name(g.buzz_team_id)} buzzed "
+                f"({g.buzz_device_name}) — judge the answer."
+            )
+            if g.active_wager is not None:
+                text += f" Boost wager: {g.active_wager}."
+            return text
+        if g.pending_buzz is not None:
+            return (
+                f"{g.pending_buzz.name} buzzed before the reading was confirmed "
+                "— press “Question read” to continue."
+            )
+        if q.boost and not g._boost_cancelled:
+            if g.boost_team_id is None:
+                return "BOOST — assign the clue to a team so its captain can wager."
+            name = g.team_name(g.boost_team_id)
+            if g.active_wager is None:
+                return f"BOOST assigned to {name} — waiting for the captain's wager…"
+            return (
+                f"BOOST wager {g.active_wager} by {name} — "
+                "only that team can buzz."
+            )
+        if not g.read_confirmed:
+            return "Reading not confirmed — the clue text is hidden on screen."
+        return "Buzzers open — waiting for a buzz."
+
+    def _populate_boost_combo(self):
+        current = self._boost_combo.currentData()
+        teams = list(self.session.teams)
+        entries = [(t.id, t.name) for t in teams]
+        existing = [
+            (self._boost_combo.itemData(i), self._boost_combo.itemText(i))
+            for i in range(self._boost_combo.count())
+        ]
+        if existing != entries:
+            self._boost_combo.blockSignals(True)
+            self._boost_combo.clear()
+            for team in teams:
+                self._boost_combo.addItem(team.name, team.id)
+            ids = [t.id for t in teams]
+            if current in ids:
+                self._boost_combo.setCurrentIndex(ids.index(current))
+            self._boost_combo.blockSignals(False)
+
+    def _refresh_final(self):
+        g = self.game
+        phase = g.phase
+        self._start_final_btn.setEnabled(phase is Phase.PLAYING)
+        self._skip_board_btn.setEnabled(
+            phase is Phase.PLAYING and g.current_board is not None
+        )
+        self._reset_btn.setEnabled(
+            phase is not Phase.LOBBY or bool(g.board_order)
+        )
+
+        reviewing = phase is Phase.FINAL and g.fj_review_index >= 0
+        self._start_review_btn.setEnabled(
+            phase is Phase.FINAL and g.fj_review_index < 0
+        )
+        self._start_review_btn.setVisible(
+            phase is Phase.FINAL and g.fj_review_index < 0
+        )
+
+        can_judge_fj = (
+            reviewing and self._fj_current is not None and not self._fj_pending_judged
+        )
+        self._fj_correct_btn.setEnabled(can_judge_fj)
+        self._fj_wrong_btn.setEnabled(can_judge_fj)
+        self._fj_next_btn.setEnabled(reviewing and self._fj_pending_judged)
+        self._fj_next_btn.setVisible(reviewing)
+
+        if phase is Phase.LOBBY:
+            text = "Not started — final follows the last board."
+        elif phase is Phase.PLAYING:
+            text = (
+                "Not started. Captains will wager 0 to their score "
+                "(up to 1000 when negative)."
+            )
+        elif phase is Phase.FINAL:
+            if g.fj_review_index < 0:
+                got = len(g.fj_submissions)
+                text = (
+                    f"Submissions open — {got}/{len(self.session.teams)} teams "
+                    "have submitted."
+                )
+            elif self._fj_current is not None:
+                cur = self._fj_current
+                text = (
+                    f"[{cur['index'] + 1}/{cur['total']}] {cur['team_name']}\n"
+                    f"Wager: {cur['wager']}\n"
+                    f"Answer: {cur['answer']}"
+                )
+                if self._fj_pending_judged and self._fj_last_judged is not None:
+                    ok = self._fj_last_judged[0]
+                    text += "\nJudged: ✓ Correct" if ok else "\nJudged: ✗ Wrong"
+            else:
+                text = "Reviewing…"
+        else:  # FINISHED
+            payload = self._finished_payload or {}
+            winners = payload.get("winners") or []
+            names = [g.team_name(tid) for tid in winners]
+            if payload.get("tie"):
+                text = "Tie: " + ", ".join(names) if names else "Game finished."
+            elif names:
+                text = f"Winner: {names[0]}"
+            else:
+                text = "Game finished."
+        self._fj_info.setText(text)
+
+    def _refresh_controls(self):
+        g = self.game
+        self._buzzer_btn.setText(
+            "Close buzzers" if self.controller.buzz_open else "Open buzzers"
+        )
+        has_media = g.current_question is not None and g.media.has_media
+        self._pause_btn.setEnabled(has_media)
+        self._stop_btn.setEnabled(has_media)
+        self._restart_btn.setEnabled(has_media)
+        self._pause_btn.setText(
+            "Resume media" if g.media.paused else "Pause media"
+        )
+
+    # ---- team cards ------------------------------------------------------
+
+    def _teams_signature(self):
+        g = self.game
+        with self.controller._lock:
+            devices = tuple(
+                sorted(
+                    (
+                        d.id,
+                        d.name,
+                        d.team_id,
+                        d.captain,
+                        d.ws is not None,
+                        d.kicked,
+                    )
+                    for d in self.controller.devices.values()
+                )
+            )
+        teams = tuple((t.id, t.name) for t in self.session.teams)
+        scores = tuple(sorted(g.scores.items()))
+        phase = g.phase.value
+        return teams, scores, devices, phase
+
+    def _rebuild_teams(self):
+        sig = self._teams_signature()
+        # Always keep the combo in sync even if the cards didn't change
+        if sig == self._team_sig:
+            return
+        self._team_sig = sig
+        self._delta_buttons = []
+
+        layout = self._teams_layout
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        g = self.game
+        can_adjust = g.phase is Phase.PLAYING
+        can_edit_roster = self._can_edit_roster()
+        teams = list(self.session.teams)
+        assigned_ids = {team.id for team in teams}
+        with self.controller._lock:
+            known = list(self.controller.devices.values())
+        by_team: dict[str, list] = {}
+        for d in known:
+            if d.kicked:
+                continue
+            by_team.setdefault(d.team_id, []).append(d)
+        for team in teams:
+            devices = sorted(
+                by_team.get(team.id, []), key=lambda d: d.name.lower()
+            )
+            layout.addWidget(
+                self._make_team_card(team, devices, can_adjust, can_edit_roster)
+            )
+
+        strays = sorted(
+            (d for d in known if not d.kicked and d.team_id not in assigned_ids),
+            key=lambda d: d.name.lower(),
+        )
+        if strays:
+            layout.addWidget(self._make_strays_card(strays))
+        layout.addStretch(1)
+
+        self._delta_spin.setEnabled(can_adjust)
+        self._add_team_btn.setEnabled(can_edit_roster)
+        self._add_team_edit.setEnabled(can_edit_roster)
+        self._update_delta_labels()
+
+    def _make_team_card(
+        self, team: Team, devices: list, can_adjust: bool, can_edit_roster: bool = True
+    ) -> QFrame:
+        card = QFrame()
+        card.setFrameShape(QFrame.Shape.StyledPanel)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setSpacing(4)
+
+        row = QHBoxLayout()
+        name_lbl = _bold(QLabel(team.name))
+        name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        row.addWidget(name_lbl, 1)
+        score = self.game.scores.get(team.id, 0)
+        score_lbl = _bold(QLabel(f"{score:,}"))
+        row.addWidget(score_lbl)
+        row.addSpacing(6)
+
+        minus_btn = QPushButton("−")
+        minus_btn.setToolTip("Deduct the adjustment amount")
+        minus_btn.clicked.connect(
+            lambda _=False, tid=team.id: self._adjust_score(tid, -1)
+        )
+        row.addWidget(minus_btn)
+
+        plus_btn = QPushButton("+")
+        plus_btn.setToolTip("Add the adjustment amount")
+        plus_btn.clicked.connect(
+            lambda _=False, tid=team.id: self._adjust_score(tid, 1)
+        )
+        row.addWidget(plus_btn)
+        self._delta_buttons.extend([(minus_btn, -1), (plus_btn, 1)])
+
+        minus_btn.setEnabled(can_adjust)
+        plus_btn.setEnabled(can_adjust)
+
+        rename_btn = QPushButton("Rename")
+        rename_btn.setEnabled(can_edit_roster)
+        rename_btn.clicked.connect(
+            lambda _=False, tid=team.id: self._on_rename_team(tid)
+        )
+        row.addWidget(rename_btn)
+        remove_btn = QPushButton("Remove")
+        remove_btn.setEnabled(can_edit_roster)
+        remove_btn.clicked.connect(
+            lambda _=False, tid=team.id: self._on_remove_team(tid)
+        )
+        row.addWidget(remove_btn)
+        lay.addLayout(row)
+
+        if devices:
+            for dev in devices:
+                lay.addLayout(self._make_device_row(dev, compact=False))
+        else:
+            empty = QLabel("No phones connected yet.")
+            empty.setStyleSheet("color: #8f86b8; font-style: italic;")
+            lay.addWidget(empty)
+        return card
+
+    def _make_device_row(self, device, compact: bool) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        online = device.ws is not None
+        status_lbl = QLabel(
+            f"{'●' if online else '○'} {device.name}"
+            + ("  ★ captain" if device.captain else "")
+        )
+        status_lbl.setToolTip("online" if online else "offline")
+        status_lbl.setStyleSheet(
+            "color: #7be08a;" if online else "color: #8f86b8;"
+        )
+        row.addWidget(status_lbl)
+        row.addStretch(1)
+
+        if compact:
+            combo = QComboBox()
+            for team in self.session.teams:
+                combo.addItem(team.name, team.id)
+            combo.setCurrentIndex(-1)
+            combo.setPlaceholderText("Move to…")
+            combo.activated.connect(
+                lambda idx, d=device, c=combo: self._on_move_device(
+                    d, c.itemData(idx)
+                )
+            )
+            row.addWidget(combo)
+
+        cap_btn = QPushButton("Captain ✓" if device.captain else "Make captain")
+        cap_btn.setEnabled(online)
+        cap_btn.clicked.connect(
+            lambda _=False, d=device: self._on_toggle_captain(d)
+        )
+        row.addWidget(cap_btn)
+
+        kick_btn = QPushButton("Kick")
+        kick_btn.clicked.connect(lambda _=False, d=device: self._on_kick_device(d))
+        row.addWidget(kick_btn)
+        return row
+
+    def _make_strays_card(self, devices) -> QFrame:
+        card = QFrame()
+        card.setFrameShape(QFrame.Shape.StyledPanel)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setSpacing(4)
+        lay.addWidget(_bold(QLabel(f"Unassigned phones ({len(devices)})")))
+        for dev in devices:
+            lay.addLayout(self._make_device_row(dev, compact=True))
+        return card
+
+    def _update_delta_labels(self, *_args):
+        delta = self._delta_spin.value()
+        for btn, sign in self._delta_buttons:
+            btn.setText(f"−{delta}" if sign < 0 else f"+{delta}")

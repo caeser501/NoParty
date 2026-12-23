@@ -1,223 +1,587 @@
+/* NoParty! buzzer client — pure vanilla JS.
+ * Protocol: docs/buzzer-protocol.md (v2). All messages are JSON over
+ * ws(s)://host/buzzersocket. */
+(function () {
+    "use strict";
 
+    // ---------------------------------------------------------------- DOM
+    var $ = function (id) { return document.getElementById(id); };
 
-function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-var last_buzz = new Date().getTime();
-
-async function buzz() {
-    if (!$("#buzzer").prop("disabled")) {
-        send("BUZZ");
-        $("#buzzer").prop("disabled", true);
-
-        setTimeout(function () {
-            $("#buzzer").prop("disabled", false);
-        }, 250);
-    };
-}
-
-var current_page = "";
-function load_page(pagename) {
-    console.log("loading page "+pagename);
-    if (!!current_page) {
-        console.log("hiding page "+current_page);
-        $("."+current_page+"-page").hide();
-    }
-    try {
-        if (pagename !== null && pagename != "null") {
-            console.log("showing page "+pagename);
-            $("."+pagename+"-page").show();
-        }
-    } catch {
-        console.log("failed");
-        return 1;
-    }
-    current_page = pagename;
-    return 0;
-}
-
-function setToken(token) {
-  var d = new Date();
-  d.setTime(d.getTime() + (24*60*60*1000)); // lasts 24 hour
-  var expires = "expires="+ d.toUTCString();
-  document.cookie = "token=" + token + ";" + expires + ";path=/";
-}
-
-function getToken() {
-  var name = "token=";
-  var decodedCookie = decodeURIComponent(document.cookie);
-  var ca = decodedCookie.split(';');
-  for(var i = 0; i <ca.length; i++) {
-    var c = ca[i];
-    while (c.charAt(0) == ' ') {
-      c = c.substring(1);
-    }
-    if (c.indexOf(name) == 0) {
-      return c.substring(name.length, c.length);
-    }
-  }
-  return "";
-}
-
-function send(msg, text="") {
-    var message = {message:msg, text: text};
-    updater.socket.send(JSON.stringify(message));
-}
-function wagerForm() {
-    var amount =$("input[name='wager']").val().replace(/[\s,]/g, '');
-    if (amount != "") {
-        send("WAGER", amount);
-        load_page(null);
-    }
-    return false;
-}
-function answerForm() {
-    var answer = $("input[name='answer']").val();
-    send("ANSWER",answer);
-    document.activeElement.blur();
-    load_page(null);
-    return false;
-}
-
-function nameForm(name) {
-    console.log(name);
-    send("NAME",name);
-}
-
-function set_max_wager(score) {
-    $(".wager_input").attr("max", Math.max(0, score));
-    $(".wager_input").attr("min",0);
-    console.log("Max wager:" + $(".wager_input").attr("max"));
-}
-
-const padding = 2;
-const canvasratio = 1.3422;
-
-var signaturePad;
-
-function resizeCanvas() {
-    const ratio =  Math.max(window.devicePixelRatio || 1, 1);
-    const canvas = document.querySelector("canvas");
-    canvas.width = canvas.offsetWidth * ratio;
-    canvas.height = canvas.width / canvasratio;
-    canvas.getContext("2d").scale(ratio, ratio);
-    signaturePad.clear(); // otherwise isEmpty() might return incorrect value
-}
-
-
-$(document).ready(function() {
-    if (!window.console) window.console = {};
-    if (!window.console.log) window.console.log = function() {};
-
-    updater.start();
-
-    const canvas = document.querySelector("canvas");
-    canvas.style.width = "100%";
-
-    signaturePad = new SignaturePad(canvas, {
-        penColor: "#ffffff",
-        backgroundColor: "#1010a1"
-    });
-
-
-    window.addEventListener("resize", resizeCanvas);
-    // resizeCanvas();
-
-    var cookie = getToken();
-    if (cookie != "") {
-        console.log("checking token "+cookie)
-        updater.socket.onopen = function (event) {
-            updater.socket.send(JSON.stringify({message:"CHECK_IF_EXISTS", text:cookie}));
-        };
-    } else {
-        console.log("no cookie")
-        load_page("name");
-        resizeCanvas();
+    var els = {
+        connDot: $("conn-dot"), connLabel: $("conn-label"),
+        connDot2: $("conn-dot-2"), connLabel2: $("conn-label-2"),
+        sessionLabel: $("session-label"),
+        errorBanner: $("error-banner"),
+        pages: {
+            join: $("page-join"), waiting: $("page-waiting"), buzz: $("page-buzz"),
+            wager: $("page-wager"), fj: $("page-fj"), kicked: $("page-kicked")
+        },
+        joinForm: $("join-form"), roomCode: $("room-code"), playerName: $("player-name"),
+        teamSelect: $("team-select"), joinError: $("join-error"), joinButton: $("join-button"),
+        waitingTeam: $("waiting-team-name"), captainBadge: $("captain-badge"),
+        buzzButton: $("buzz-button"), buzzTeam: $("buzz-team-name"),
+        buzzCaptainBadge: $("buzz-captain-badge"),
+        wagerQuestion: $("wager-question"), wagerInput: $("wager-input"),
+        wagerMaxLabel: $("wager-max-label"), wagerError: $("wager-error"),
+        wagerChips: $("wager-chips"), wagerForm: $("wager-form"),
+        fjForm: $("fj-form"), fjWagerInput: $("fj-wager-input"), fjAnswerInput: $("fj-answer-input"),
+        fjMaxLabel: $("fj-max-label"), fjError: $("fj-error"),
+        kickedReason: $("kicked-reason"),
+        toast: $("toast")
     };
 
+    // ------------------------------------------------------------- state
+    var state = {
+        ws: null,
+        connected: false,
+        kicked: false,          // stop reconnecting forever once true
+        joined: false,
+        teamId: null,
+        teamName: "",
+        captain: false,
+        teamsLoaded: false,     // team list fetched for the current room code
+        wagerPrompt: null,      // {min, max} while a wager prompt is open
+        fjPrompt: null,         // {max_wager} while FJ submission is open
+        lastJoin: null          // last join message, for re-binding on reconnect
+    };
 
-    $("#clear-button").on("click", function () {
-        signaturePad.clear()
-    });
+    var reconnectAttempts = 0;
+    var reconnectTimer = null;
+    var toastTimer = null;
+    var lastBuzzAt = 0;
+    var BUZZ_DEBOUNCE_MS = 300;
 
-    $("#undo-button").on("click", function () {
-        const data = signaturePad.toData();
+    // ------------------------------------------------------------- pages
+    function showPage(name) {
+        Object.keys(els.pages).forEach(function (key) {
+            els.pages[key].classList.toggle("hidden", key !== name);
+        });
+        document.body.dataset.page = name;
+    }
 
-        if (data) {
-            data.pop(); // remove the last dot or line
-            signaturePad.fromData(data);
+    // Refresh whichever "current" page depends on joined/team/captain state.
+    function refreshCurrentPage() {
+        if (!state.joined) {
+            showPage("join");
+            return;
         }
-    });
-
-    $("#prompt-button").on("click", function () {
-        let name = prompt("Enter name", "");
-        if (name != null) {
-            nameForm(name);
-        };
-    });
-
-    $("#submit-button").on("click", function () {
-        if (!signaturePad.isEmpty()) {
-            let image = signaturePad.toDataURL();
-            console.log(image);
-            nameForm(image);
-        };
-    });
-});
-
-
-
-
-
-var updater = {
-    socket: null,
-
-    start: function() {
-        var url = "ws://" + location.host + "/buzzersocket";
-        updater.socket = new WebSocket(url);
-        updater.socket.onclose = function(event) { location.reload(true); };
-        updater.socket.onmessage = function(event) {
-            jsondata = JSON.parse(event.data);
-            switch (jsondata.message) {
-                case "GAMEFULL":
-                    alert("Game has too many players!")
-                    window.location.reload()
-                    break;
-                case "GAMESTARTED":
-                    alert("Game has started!")
-                    break;
-                case "TOKEN":
-                    load_page("buzz");
-                    setToken(jsondata.text);
-                    break;
-                case "NEW":
-                    load_page("name");
-                    resizeCanvas();
-                    break;
-                case "EXISTS":
-                    console.log("Already exists" + jsondata.text);
-                    state = JSON.parse(jsondata.text);
-                    set_max_wager(state.score);
-                    load_page(state.page);
-                    break;
-                case "PROMPTWAGER":
-                    set_max_wager(jsondata.text);
-                    load_page("wager");
-                    break;
-                case "BACK":
-                    load_page("buzz");
-                    break;
-                case "PROMPTANSWER":
-                    load_page("answer");
-                    break;
-                case "TOOLATE":
-                    answerForm();
-                    break;
+        var page = document.body.dataset.page;
+        if (page === "buzz" || page === "waiting" || page === "wager" || page === "fj") {
+            // update identity bits
+            els.waitingTeam.textContent = state.teamName || "…";
+            els.buzzTeam.textContent = state.teamName || "…";
+            els.captainBadge.classList.toggle("hidden", !state.captain);
+            els.buzzCaptainBadge.classList.toggle("hidden", !state.captain);
+            if (page === "buzz") {
+                els.buzzButton.disabled = false;
             }
         }
     }
-};
 
+    // ------------------------------------------------------------- toast
+    function showToast(message, kind) {
+        els.toast.textContent = message;
+        els.toast.className = "toast toast-" + (kind || "info");
+        els.toast.classList.remove("hidden");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            els.toast.classList.add("hidden");
+        }, 2600);
+    }
 
+    function showErrorBanner(message) {
+        els.errorBanner.textContent = message;
+        els.errorBanner.classList.remove("hidden");
+    }
 
+    function hideErrorBanner() {
+        els.errorBanner.classList.add("hidden");
+    }
+
+    // --------------------------------------------------- connection UI
+    function setConnectionUI(status) {
+        // status: "connected" | "connecting" | "lost" | "dead"
+        var dotCls = "conn-dot conn-" + status;
+        var label;
+        if (status === "connected") label = "Connected";
+        else if (status === "connecting") label = "Connecting…";
+        else if (status === "lost") label = "Connection lost — reconnecting…";
+        else label = "Disconnected";
+        [els.connDot, els.connDot2].forEach(function (d) { d.className = dotCls; });
+        [els.connLabel, els.connLabel2].forEach(function (l) { l.textContent = label; });
+    }
+
+    // --------------------------------------------------------- device token
+    function randomHex32() {
+        var bytes = new Uint8Array(16);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (var i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        var hex = "";
+        for (var j = 0; j < bytes.length; j++) {
+            hex += (bytes[j] + 0x100).toString(16).slice(1);
+        }
+        return hex; // 32 hex chars
+    }
+
+    function getDeviceToken() {
+        var name = "noparty_token=";
+        var parts = document.cookie ? document.cookie.split(";") : [];
+        for (var i = 0; i < parts.length; i++) {
+            var c = parts[i].replace(/^\s+/, "");
+            if (c.indexOf(name) === 0) return decodeURIComponent(c.substring(name.length));
+        }
+        return "";
+    }
+
+    function setDeviceToken(token) {
+        var d = new Date();
+        d.setTime(d.getTime() + 30 * 24 * 60 * 60 * 1000); // ~30 days
+        document.cookie = "noparty_token=" + encodeURIComponent(token) +
+            "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
+    }
+
+    function ensureDeviceToken() {
+        var token = getDeviceToken();
+        if (!/^[0-9a-f]{32}$/i.test(token)) {
+            token = randomHex32();
+            setDeviceToken(token);
+        }
+        return token;
+    }
+
+    // ------------------------------------------------------------ websocket
+    function wsUrl() {
+        return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/buzzersocket";
+    }
+
+    function send(msg) {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+            state.ws.send(JSON.stringify(msg));
+            return true;
+        }
+        return false;
+    }
+
+    function scheduleReconnect() {
+        if (state.kicked || reconnectTimer !== null) return;
+        var delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000); // 1s,2s,4s,…,30s
+        reconnectAttempts += 1;
+        setConnectionUI("lost");
+        reconnectTimer = setTimeout(function () {
+            reconnectTimer = null;
+            connect();
+        }, delay);
+    }
+
+    function connect() {
+        if (state.kicked) return;
+        setConnectionUI("connecting");
+        var ws;
+        try {
+            ws = new WebSocket(wsUrl());
+        } catch (e) {
+            scheduleReconnect();
+            return;
+        }
+        state.ws = ws;
+
+        ws.onopen = function () {
+            state.connected = true;
+            reconnectAttempts = 0;
+            setConnectionUI("connected");
+            // After an unexpected drop, re-bind this device (the server
+            // re-binds by token instead of creating a duplicate).
+            if (state.joined && state.lastJoin) {
+                send(state.lastJoin);
+            }
+        };
+
+        ws.onmessage = function (event) {
+            var msg;
+            try {
+                msg = JSON.parse(event.data);
+            } catch (e) {
+                return;
+            }
+            handleServerMessage(msg);
+        };
+
+        ws.onclose = function () {
+            state.connected = false;
+            if (state.kicked) {
+                setConnectionUI("dead");
+                return;
+            }
+            scheduleReconnect();
+        };
+
+        ws.onerror = function () {
+            // onclose always follows; nothing to do here.
+        };
+    }
+
+    // ------------------------------------------------------ server messages
+    function handleServerMessage(msg) {
+        switch (msg.type) {
+            case "teams":
+                populateTeams(msg.teams || []);
+                break;
+
+            case "error":
+                handleServerError(msg);
+                break;
+
+            case "joined":
+                state.joined = true;
+                state.teamId = msg.team ? msg.team.id : null;
+                state.teamName = msg.team ? msg.team.name : "";
+                state.captain = !!msg.captain;
+                if (msg.token) setDeviceToken(msg.token);
+                refreshCurrentPage();
+                showPage("waiting");
+                break;
+
+            case "game_started":
+                els.sessionLabel.textContent = msg.session ? ("— " + msg.session) : "";
+                if (state.joined) showPage("buzz");
+                break;
+
+            case "game_reset":
+                els.sessionLabel.textContent = "";
+                if (state.joined) {
+                    state.wagerPrompt = null;
+                    state.fjPrompt = null;
+                    showPage("waiting");
+                }
+                break;
+
+            case "buzz_open":
+                // Buzzer state is purely server-side; feedback comes via buzz_result.
+                break;
+
+            case "buzz_result":
+                handleBuzzResult(msg);
+                break;
+
+            case "prompt_wager":
+                if (state.captain) openWagerPrompt(msg);
+                break;
+
+            case "prompt_fj":
+                if (state.captain) openFJPrompt(msg);
+                break;
+
+            case "prompt_closed":
+                state.wagerPrompt = null;
+                state.fjPrompt = null;
+                // Forms go back to waiting: return to the current main page.
+                if (state.joined) {
+                    var page = document.body.dataset.page;
+                    if (page === "wager" || page === "fj") showPage("buzz");
+                }
+                break;
+
+            case "wager_accepted":
+                showToast("Wager accepted: " + msg.amount, "success");
+                break;
+
+            case "fj_accepted":
+                showToast("Final Jeopardy answer submitted!", "success");
+                break;
+
+            case "answer_result":
+                if (msg.correct) {
+                    showToast("Correct! " + (msg.answer || ""), "success");
+                } else {
+                    showToast("Not quite — " + (msg.answer || ""), "error");
+                }
+                break;
+
+            case "team_changed":
+                if (msg.team) {
+                    state.teamId = msg.team.id;
+                    state.teamName = msg.team.name;
+                }
+                if (typeof msg.captain === "boolean") state.captain = msg.captain;
+                refreshCurrentPage();
+                break;
+
+            case "captain_changed":
+                state.captain = !!msg.captain;
+                refreshCurrentPage();
+                break;
+
+            case "kicked":
+                state.kicked = true;
+                state.connected = false;
+                if (reconnectTimer !== null) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+                setConnectionUI("dead");
+                els.kickedReason.textContent = msg.reason || "The host removed this device.";
+                showPage("kicked");
+                break;
+
+            default:
+                // Unknown message types are ignored on purpose.
+                break;
+        }
+    }
+
+    function handleServerError(msg) {
+        var code = msg.code || "";
+        var message = msg.message || "Something went wrong.";
+        if (code === "bad_room" || code === "bad_team" || code === "bad_name") {
+            showJoinError(message);
+        } else {
+            showErrorBanner(message);
+            setTimeout(hideErrorBanner, 4000);
+        }
+    }
+
+    var BUZZ_RESULT_TEXT = {
+        too_late: "Too late",
+        closed: "Buzzer closed",
+        not_open: "Buzzer closed",
+        locked: "Locked"
+    };
+
+    function handleBuzzResult(msg) {
+        if (msg.accepted) {
+            showToast("Buzz accepted!", "success");
+        } else {
+            showToast(BUZZ_RESULT_TEXT[msg.reason] || "Buzz not accepted", "error");
+        }
+    }
+
+    // ---------------------------------------------------------- join flow
+    function showJoinError(message) {
+        els.joinError.textContent = message;
+        els.joinError.classList.remove("hidden");
+    }
+
+    function hideJoinError() {
+        els.joinError.classList.add("hidden");
+    }
+
+    function populateTeams(teams) {
+        els.teamSelect.innerHTML = "";
+        var placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.disabled = true;
+        placeholder.selected = true;
+        placeholder.textContent = "Pick a team";
+        els.teamSelect.appendChild(placeholder);
+        teams.forEach(function (team) {
+            var opt = document.createElement("option");
+            opt.value = team.id;
+            opt.textContent = team.name;
+            els.teamSelect.appendChild(opt);
+        });
+        els.teamSelect.disabled = false;
+        state.teamsLoaded = true;
+        hideJoinError();
+    }
+
+    function handleJoinSubmit(event) {
+        event.preventDefault();
+        hideJoinError();
+        hideErrorBanner();
+
+        var room = (els.roomCode.value || "").trim().toUpperCase();
+        var name = (els.playerName.value || "").trim();
+
+        if (!room) { showJoinError("Please enter the room code."); return; }
+        if (!name) { showJoinError("Please enter your name."); return; }
+
+        if (!state.teamsLoaded) {
+            // First step: validate the room by fetching its team list.
+            if (!send({ type: "get_teams", room_code: room })) {
+                showJoinError("Not connected to the server yet — try again.");
+            }
+            return;
+        }
+
+        var teamId = els.teamSelect.value;
+        if (!teamId) { showJoinError("Please pick a team."); return; }
+
+        var ok = send({
+            type: "join",
+            room_code: room,
+            name: name,
+            team_id: teamId,
+            token: ensureDeviceToken()
+        });
+        if (!ok) {
+            showJoinError("Not connected to the server yet — try again.");
+        } else {
+            state.lastJoin = {
+                type: "join",
+                room_code: room,
+                name: name,
+                team_id: teamId,
+                token: getDeviceToken()
+            };
+        }
+    }
+
+    // Room code changed → team list must be fetched again.
+    function handleRoomCodeInput() {
+        state.teamsLoaded = false;
+        els.teamSelect.innerHTML = '<option value="" disabled selected>Pick a team</option>';
+        els.teamSelect.disabled = true;
+        hideJoinError();
+    }
+
+    // ----------------------------------------------------------- buzz button
+    function doBuzz() {
+        if (!state.joined) return;
+        var now = Date.now();
+        if (now - lastBuzzAt < BUZZ_DEBOUNCE_MS) return;
+        lastBuzzAt = now;
+        els.buzzButton.classList.remove("pressed");
+        // force reflow so the animation can replay
+        void els.buzzButton.offsetWidth;
+        els.buzzButton.classList.add("pressed");
+        send({ type: "buzz" });
+    }
+
+    function handleBuzzKeydown(event) {
+        if (event.code === "Space" || event.key === " " || event.key === "Enter") {
+            if (document.body.dataset.page === "buzz") {
+                event.preventDefault();
+                doBuzz();
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- wager
+    function openWagerPrompt(msg) {
+        var min = typeof msg.min === "number" ? msg.min : 0;
+        var max = typeof msg.max === "number" ? msg.max : 1000;
+        state.wagerPrompt = { min: min, max: max };
+        els.wagerQuestion.textContent = msg.question || "BOOST!";
+        els.wagerMaxLabel.textContent = max;
+        els.wagerInput.value = "";
+        els.wagerInput.setAttribute("min", min);
+        els.wagerInput.setAttribute("max", max);
+        hideInlineError(els.wagerError);
+        showPage("wager");
+    }
+
+    function validateWagerInput(raw, min, max) {
+        var text = (raw || "").trim().replace(/[\s,]/g, "");
+        if (!/^\d+$/.test(text)) return null;
+        var value = parseInt(text, 10);
+        if (value < min || value > max) return null;
+        return value;
+    }
+
+    function hideInlineError(el) { el.classList.add("hidden"); }
+
+    function showInlineError(el, message) {
+        el.textContent = message;
+        el.classList.remove("hidden");
+    }
+
+    function handleWagerSubmit(event) {
+        event.preventDefault();
+        if (!state.wagerPrompt) return;
+        var value = validateWagerInput(
+            els.wagerInput.value, state.wagerPrompt.min, state.wagerPrompt.max);
+        if (value === null) {
+            showInlineError(els.wagerError,
+                "Enter a whole number between " + state.wagerPrompt.min +
+                " and " + state.wagerPrompt.max + ".");
+            return;
+        }
+        hideInlineError(els.wagerError);
+        send({ type: "wager", amount: value });
+        state.wagerPrompt = null;
+        showPage("buzz");
+    }
+
+    function handleWagerChip(event) {
+        var btn = event.target.closest ? event.target.closest(".chip") : null;
+        if (!btn || !state.wagerPrompt) return;
+        var pick = btn.getAttribute("data-pick");
+        var min = state.wagerPrompt.min;
+        var max = state.wagerPrompt.max;
+        var value;
+        if (pick === "max") {
+            value = max;
+        } else if (pick === "25") {
+            value = Math.round(min + (max - min) * 0.25);
+        } else if (pick === "50") {
+            value = Math.round(min + (max - min) * 0.5);
+        } else {
+            value = min; // "0"
+        }
+        els.wagerInput.value = value;
+        hideInlineError(els.wagerError);
+    }
+
+    // -------------------------------------------------- Final Jeopardy form
+    function openFJPrompt(msg) {
+        var maxWager = typeof msg.max_wager === "number" ? msg.max_wager : 1000;
+        state.fjPrompt = { max_wager: maxWager };
+        els.fjMaxLabel.textContent = maxWager;
+        els.fjWagerInput.value = "";
+        els.fjAnswerInput.value = "";
+        els.fjWagerInput.setAttribute("min", 0);
+        els.fjWagerInput.setAttribute("max", maxWager);
+        hideInlineError(els.fjError);
+        showPage("fj");
+    }
+
+    function handleFJSubmit(event) {
+        event.preventDefault();
+        if (!state.fjPrompt) return;
+        var value = validateWagerInput(els.fjWagerInput.value, 0, state.fjPrompt.max_wager);
+        if (value === null) {
+            showInlineError(els.fjError,
+                "Enter a whole number between 0 and " + state.fjPrompt.max_wager + ".");
+            return;
+        }
+        var answer = (els.fjAnswerInput.value || "").trim();
+        if (!answer) {
+            showInlineError(els.fjError, "Please enter your answer.");
+            return;
+        }
+        hideInlineError(els.fjError);
+        send({ type: "fj_answer", wager: value, answer: answer });
+        state.fjPrompt = null;
+        showPage("buzz");
+    }
+
+    // --------------------------------------------------------------- init
+    function init() {
+        // Pre-fill room code from ?room= query param.
+        var params = new URLSearchParams(location.search);
+        var roomParam = params.get("room");
+        if (roomParam) els.roomCode.value = roomParam.trim().toUpperCase();
+
+        ensureDeviceToken();
+
+        els.joinForm.addEventListener("submit", handleJoinSubmit);
+        els.roomCode.addEventListener("input", handleRoomCodeInput);
+        els.buzzButton.addEventListener("click", doBuzz);
+        els.wagerForm.addEventListener("submit", handleWagerSubmit);
+        els.wagerChips.addEventListener("click", handleWagerChip);
+        els.fjForm.addEventListener("submit", handleFJSubmit);
+        document.addEventListener("keydown", handleBuzzKeydown);
+
+        showPage("join");
+        connect();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+    } else {
+        init();
+    }
+})();

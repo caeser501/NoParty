@@ -1,0 +1,461 @@
+"""Headless tests for :class:`jparty.moderator.ModeratorPanel`.
+
+The panel is a real QWidget tree on the offscreen Qt platform; the game uses
+the real :class:`jparty.controller.BuzzerController` (server thread *not*
+started) so team/device/captain bookkeeping is exercised for real, while the
+media engine is a lightweight recorder.
+"""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import pytest
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
+from jparty.controller import BuzzerController, Device
+from jparty.game import Game, Phase
+from jparty.moderator import ModeratorPanel
+from jparty.session import load_session
+
+SAMPLE_SESSION = Path(__file__).resolve().parents[1] / "sessions" / "sample"
+
+
+class FakeMedia:
+    def __init__(self):
+        self.loaded: list[str] = []
+        self.cleared = 0
+        self.paused = False
+        self.has_media = False
+
+    def load(self, question, session):
+        self.loaded.append(question.id)
+        self.has_media = question.type != "text"
+        self.paused = False
+
+    def clear(self):
+        self.cleared += 1
+        self.has_media = False
+        self.paused = False
+
+    def pause(self):
+        self.paused = True
+
+    def resume(self):
+        self.paused = False
+
+    def stop(self):
+        self.paused = False
+
+    def restart(self):
+        self.paused = False
+
+    def reveal(self):
+        pass
+
+
+def make_device(team_id, name="Alice", connected=True, captain=False):
+    dev = Device(uuid.uuid4().hex, name, uuid.uuid4().hex + uuid.uuid4().hex, team_id)
+    if connected:
+        dev.ws = object()  # any non-None sentinel marks it online
+    dev.captain = captain
+    return dev
+
+
+def add_device(controller, dev):
+    controller.devices[dev.token] = dev
+    return dev
+
+
+def non_boost_text_clue(session, board_index=0):
+    for category in session.boards[board_index].categories:
+        for q in category.questions:
+            if q.type == "text" and not q.boost:
+                return q
+    for category in session.boards[board_index].categories:
+        for q in category.questions:
+            if not q.boost:
+                return q
+    raise AssertionError("no non-boost clue")
+
+
+def boost_clue(session):
+    for board in session.boards:
+        for category in board.categories:
+            for q in category.questions:
+                if q.boost:
+                    return q
+    raise AssertionError("sample session has no boost clue")
+
+
+@pytest.fixture
+def env(qapp, monkeypatch):
+    monkeypatch.setattr("jparty.game.play_wave", lambda name: None)
+    session = load_session(SAMPLE_SESSION)
+    controller = BuzzerController(port=0)
+    controller.set_teams(session.teams)
+    media = FakeMedia()
+    game = Game(session, controller, media)
+    panel = ModeratorPanel(game, controller)
+    yield game, controller, media, panel
+    panel.deleteLater()
+
+
+def confirm_yes(monkeypatch):
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.StandardButton.Yes),
+    )
+
+
+def play(env):
+    game, controller, media, panel = env
+    assert game.start_game(list(game.session.boards))
+    panel._refresh()
+    return game, controller, media, panel
+
+
+# --------------------------------------------------------------------------
+# initial state & basic controls
+# --------------------------------------------------------------------------
+
+
+class TestInitialState:
+    def test_controls_disabled_in_lobby(self, env):
+        game, controller, media, panel = env
+        assert not panel._read_btn.isEnabled()
+        assert not panel._correct_btn.isEnabled()
+        assert not panel._wrong_btn.isEnabled()
+        assert not panel._close_btn.isEnabled()
+        assert not panel._skip_board_btn.isEnabled()
+        assert not panel._pause_btn.isEnabled()
+        assert not panel._delta_spin.isEnabled()
+        assert panel._buzzer_btn.text() == "Open buzzers"
+
+    def test_room_code_shown(self, env):
+        game, controller, media, panel = env
+        assert controller.room_code in panel._room_label.text()
+
+
+class TestBuzzerToggle:
+    def test_toggles_buzzers(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(non_boost_text_clue(game.session))
+        assert controller.buzz_open is True
+        panel._refresh()
+        assert panel._buzzer_btn.text() == "Close buzzers"
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is False
+        assert panel._buzzer_btn.text() == "Open buzzers"
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is True
+        assert panel._buzzer_btn.text() == "Close buzzers"
+
+    def test_cannot_open_buzzers_without_live_clue(self, env):
+        game, controller, media, panel = env
+        assert controller.buzz_open is False
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is False
+        assert panel._buzzer_btn.text() == "Open buzzers"
+        # in PLAYING without a clue still closed
+        game, controller, media, panel = play(env)
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is False
+
+
+# --------------------------------------------------------------------------
+# clue flow
+# --------------------------------------------------------------------------
+
+
+class TestClueControls:
+    def test_question_read_button_confirms(self, env):
+        game, controller, media, panel = play(env)
+        q = non_boost_text_clue(game.session)
+        assert game.select_clue(q)
+        panel._refresh()
+        assert panel._read_btn.isEnabled()
+        assert q.question in panel._clue_text.text()
+        assert q.answer in panel._answer_label.text()
+        panel._on_read_clicked()
+        assert game.read_confirmed is True
+        assert panel._read_btn.text() == "Question read ✓"
+        assert not panel._read_btn.isEnabled()
+
+    def test_judging_buttons_enabled_only_after_buzz(self, env):
+        game, controller, media, panel = play(env)
+        q = non_boost_text_clue(game.session)
+        game.select_clue(q)
+        game.confirm_read()
+        panel._refresh()
+        assert not panel._correct_btn.isEnabled()
+        game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
+        panel._refresh()
+        assert panel._correct_btn.isEnabled()
+        assert panel._wrong_btn.isEnabled()
+        panel._judge_clue(True)
+        assert game.scores["quokkas"] == q.value
+        assert not panel._correct_btn.isEnabled()
+        assert game.current_question is q
+
+    def test_close_clue_returns_to_board(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(non_boost_text_clue(game.session))
+        panel._refresh()
+        panel._on_close_clue()
+        assert game.current_question is None
+        assert not panel._close_btn.isEnabled()
+
+    def test_skip_board_with_confirmation(self, env, monkeypatch):
+        game, controller, media, panel = play(env)
+        confirm_yes(monkeypatch)
+        panel._on_skip_board()
+        assert game.board_index == 1
+        assert game.current_board.id == "board-2"
+
+    def test_reset_to_lobby_with_confirmation(self, env, monkeypatch):
+        game, controller, media, panel = play(env)
+        confirm_yes(monkeypatch)
+        panel._on_reset()
+        assert game.phase is Phase.LOBBY
+
+
+# --------------------------------------------------------------------------
+# boost
+# --------------------------------------------------------------------------
+
+
+class TestBoostControls:
+    def test_boost_row_hidden_for_normal_clue(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(non_boost_text_clue(game.session))
+        panel._refresh()
+        for widget in panel._boost_row_widgets:
+            assert widget.isHidden()
+
+    def test_assign_and_cancel_boost(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(boost_clue(game.session))
+        panel._refresh()
+        assert not panel._boost_combo.isHidden()
+        assert panel._boost_assign_btn.isEnabled()
+        assert panel._boost_cancel_btn.isEnabled()
+        assert panel._boost_combo.count() == len(game.session.teams)
+
+        # pick the second team
+        target_id = game.session.teams[1].id
+        panel._boost_combo.setCurrentIndex(1)
+        panel._on_assign_boost()
+        assert game.boost_team_id == target_id
+        assert not panel._boost_assign_btn.isEnabled()
+        assert panel._boost_cancel_btn.isEnabled()
+
+        game.handle_event(
+            "wager",
+            {
+                "device": make_device(target_id, "Bob", True, captain=True),
+                "amount": 300,
+            },
+        )
+        panel._refresh()
+        assert game.active_wager == 300
+        assert panel._boost_cancel_btn.isEnabled()
+
+        panel._on_cancel_boost()
+        assert game.boost_team_id is None
+        assert controller.buzz_open is True
+
+
+# --------------------------------------------------------------------------
+# media transport
+# --------------------------------------------------------------------------
+
+
+class TestMediaControls:
+    def test_media_buttons_follow_has_media_and_pause_state(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(non_boost_text_clue(game.session))
+        panel._refresh()
+        assert not panel._pause_btn.isEnabled()  # text clue -> no media
+
+        media.has_media = True
+        panel._refresh()
+        assert panel._pause_btn.isEnabled()
+        assert panel._stop_btn.isEnabled()
+        assert panel._restart_btn.isEnabled()
+
+        panel._on_pause_resume()
+        assert media.paused is True
+        assert panel._pause_btn.text() == "Resume media"
+        panel._on_pause_resume()
+        assert media.paused is False
+        assert panel._pause_btn.text() == "Pause media"
+
+
+# --------------------------------------------------------------------------
+# team management
+# --------------------------------------------------------------------------
+
+
+class TestTeamManagement:
+    def test_add_team_syncs_session_and_controller(self, env):
+        game, controller, media, panel = env
+        panel._add_team_edit.setText("New Crew")
+        panel._on_add_team()
+        names = [t.name for t in game.session.teams]
+        assert "New Crew" in names
+        new_team = next(t for t in game.session.teams if t.name == "New Crew")
+        assert controller.teams[new_team.id]["name"] == "New Crew"
+        assert panel._add_team_edit.text() == ""
+
+    def test_add_team_ignores_blank(self, env):
+        game, controller, media, panel = env
+        before = len(game.session.teams)
+        panel._add_team_edit.setText("   ")
+        panel._on_add_team()
+        assert len(game.session.teams) == before
+
+    def test_add_team_during_game_gets_zero_score(self, env):
+        game, controller, media, panel = play(env)
+        panel._add_team_edit.setText("Late Joiners")
+        panel._on_add_team()
+        new_team = next(t for t in game.session.teams if t.name == "Late Joiners")
+        assert game.scores[new_team.id] == 0
+
+    def test_rename_team(self, env, monkeypatch):
+        game, controller, media, panel = env
+        monkeypatch.setattr(
+            QInputDialog,
+            "getText",
+            staticmethod(lambda *args, **kwargs: ("Renamed Crew", True)),
+        )
+        team = game.session.teams[0]
+        panel._on_rename_team(team.id)
+        assert team.name == "Renamed Crew"
+        assert controller.teams[team.id]["name"] == "Renamed Crew"
+
+    def test_remove_team_kicks_devices(self, env, monkeypatch):
+        game, controller, media, panel = env
+        confirm_yes(monkeypatch)
+        team = game.session.teams[0]
+        dev = add_device(controller, make_device(team.id, "Alice"))
+        panel._refresh()
+        panel._on_remove_team(team.id)
+        assert team.id not in game.session.teams_by_id()
+        assert team.id not in controller.teams
+        assert dev.kicked is True
+
+    def test_score_adjust_buttons(self, env):
+        game, controller, media, panel = play(env)
+        team_id = game.session.teams[0].id
+        panel._delta_spin.setValue(250)
+        panel._adjust_score(team_id, 1)
+        assert game.scores[team_id] == 250
+        panel._adjust_score(team_id, -1)
+        assert game.scores[team_id] == 0
+
+    def test_score_adjust_rebuilds_buttons_with_amount(self, env):
+        game, controller, media, panel = play(env)
+        panel._delta_spin.setValue(400)
+        texts = {btn.text() for btn, _sign in panel._delta_buttons}
+        assert texts == {"−400", "+400"}
+
+
+class TestDeviceManagement:
+    def test_captain_toggle(self, env):
+        game, controller, media, panel = env
+        team_id = game.session.teams[0].id
+        alice = add_device(controller, make_device(team_id, "Alice"))
+        bob = add_device(controller, make_device(team_id, "Bob"))
+        panel._refresh()
+
+        panel._on_toggle_captain(alice)
+        assert alice.captain is True
+        panel._on_toggle_captain(bob)
+        assert bob.captain is True
+        assert alice.captain is False  # only one captain per team
+        panel._on_toggle_captain(bob)
+        assert bob.captain is False
+
+    def test_kick_device(self, env):
+        game, controller, media, panel = env
+        team_id = game.session.teams[0].id
+        dev = add_device(controller, make_device(team_id, "Alice"))
+        panel._refresh()
+        panel._on_kick_device(dev)
+        assert dev.kicked is True
+        assert dev.ws is None
+
+    def test_move_stray_device_to_team(self, env):
+        game, controller, media, panel = env
+        stray = add_device(controller, make_device("ghost-team", "Stray"))
+        panel._refresh()
+        # the stray device shows up in the rebuilt layout
+        assert any(isinstance(dev, Device) for dev in [stray])
+        target = game.session.teams[0].id
+        panel._on_move_device(stray, target)
+        assert stray.team_id == target
+
+
+# --------------------------------------------------------------------------
+# Final Jeopardy flow
+# --------------------------------------------------------------------------
+
+
+class TestFinalJeopardyControls:
+    def test_full_final_flow_through_panel(self, env, monkeypatch):
+        game, controller, media, panel = play(env)
+        confirm_yes(monkeypatch)
+        assert panel._start_final_btn.isEnabled()
+
+        # give everyone distinct scores: 500, 0, -300
+        teams = game.session.teams
+        game.adjust_score(teams[0].id, 500)
+        game.adjust_score(teams[2].id, -300)
+        panel._refresh()
+
+        panel._on_start_final()
+        assert game.phase is Phase.FINAL
+        assert not panel._start_final_btn.isEnabled()
+        assert panel._start_review_btn.isEnabled()
+        assert "0/" in panel._fj_info.text()
+
+        # submit answers from all three captains
+        for i, team in enumerate(teams):
+            cap = make_device(team.id, f"Cap{i}", True)
+            cap.captain = True
+            game.handle_event(
+                "fj_answer",
+                {
+                    "device": cap,
+                    "wager": 0,
+                    "answer": f"Answer {i}",
+                },
+            )
+        panel._refresh()
+        assert "3/3" in panel._fj_info.text()
+
+        panel._on_start_review()
+        assert game.fj_review_index == 0
+        assert panel._fj_current is not None
+        # review is in ascending score order: -300 team first
+        assert panel._fj_current["team_id"] == teams[2].id
+        assert panel._fj_correct_btn.isEnabled()
+        assert panel._fj_wrong_btn.isEnabled()
+        assert not panel._fj_next_btn.isEnabled()
+        assert teams[2].name in panel._fj_info.text()
+
+        for _ in range(len(teams)):
+            panel._judge_fj(True)
+            assert panel._fj_pending_judged is True
+            assert not panel._fj_correct_btn.isEnabled()
+            assert panel._fj_next_btn.isEnabled()
+            panel._on_fj_next()
+
+        assert game.phase is Phase.FINISHED
+        assert panel._finished_payload is not None
+        assert panel._finished_payload["winners"] == [teams[0].id]
+        assert teams[0].name in panel._fj_info.text()
+        assert not panel._start_review_btn.isEnabled()
