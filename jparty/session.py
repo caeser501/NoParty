@@ -1,0 +1,694 @@
+"""NoParty session schema, loader and validator.
+
+A *session* is a folder containing a ``session.json`` file and (optionally)
+a ``media/`` directory holding the media files referenced by questions.
+
+Schema (``schema_version: 1``)::
+
+    {
+      "schema_version": 1,
+      "name": "Game Night 2026",
+      "teams": [
+        {"id": "alpha", "name": "Team Alpha"},
+        {"id": "beta",  "name": "Team Beta"}
+      ],
+      "boards": [
+        {
+          "id": "board-1",
+          "name": "Round 1",
+          "multiplier": 1.0,
+          "categories": [
+            {
+              "name": "History",
+              "questions": [
+                {
+                  "id": "b1c1q1",
+                  "type": "text",
+                  "question": "The clue as read aloud by the moderator.",
+                  "answer": "The correct response.",
+                  "boost": false
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "final_jeopardy": {
+        "category": "Final Topic",
+        "question": "...",
+        "answer": "..."
+      }
+    }
+
+Rules enforced by the validator:
+  - ``teams``: 1 or more, unique string ``id``, non-empty ``name``.
+  - ``boards``: 1 or more, unique ``id``; each board has exactly **5
+    categories** with exactly **5 questions** each (a 5x5 board).
+    ``multiplier`` > 0; clue values are computed as
+    ``[100, 200, 300, 400, 500][row] * multiplier`` (rounded to int),
+    so they are *not* stored in the JSON.
+  - question ``id``s are unique across the whole session.
+  - ``final_jeopardy``: non-empty ``category``/``question``/``answer``.
+  - media paths are relative to the session folder and must not escape it.
+
+Question types and their extra fields (all paths relative to the session
+folder; see :data:`QUESTION_TYPES`):
+  - ``text``              — question + answer only.
+  - ``image``             — ``image`` (required).
+  - ``pixel_image``       — ``image`` (required); optional ``pixel_size``
+    (starting block size in px, >= 2, default 40) and ``duration``
+    (seconds for the full reveal, default 12).
+  - ``zoom_image``        — ``image`` (required); optional ``start_zoom``
+    (> ``end_zoom``, default 6), ``end_zoom`` (>= 1, default 1) and
+    ``duration`` (default 12).
+  - ``video``             — ``video`` (required).
+  - ``audio``             — ``audio`` (required at authoring time, but a
+    missing audio file is only a *warning* so sessions still load).
+  - ``audio_video_reveal``— ``audio`` + ``video`` (required); audio plays
+    during the question, the video is revealed when the answer resolves.
+  - ``spotify``           — ``url`` (required); opened manually on the host.
+
+Usage::
+
+    from jparty.session import load_session
+    session = load_session("sessions/sample")
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 1
+
+#: Base clue values per row (steps of 100). The board ``multiplier`` scales
+#: them, e.g. 1.5 -> 150/300/450/600/750.
+BASE_VALUES = (100, 200, 300, 400, 500)
+
+#: A board is exactly this many categories x this many questions.
+BOARD_CATEGORIES = 5
+BOARD_QUESTIONS = 5
+
+QUESTION_TYPES = (
+    "text",
+    "image",
+    "pixel_image",
+    "zoom_image",
+    "video",
+    "audio",
+    "audio_video_reveal",
+    "spotify",
+)
+
+#: question fields that hold media paths relative to the session folder
+_MEDIA_FIELDS = ("image", "video", "audio")
+
+
+class SessionError(Exception):
+    """Raised when a session folder/JSON is missing or invalid.
+
+    ``errors`` carries every problem found by the validator so authors get
+    one complete list instead of fixing errors one run at a time.
+    """
+
+    def __init__(self, message, errors=None):
+        super().__init__(message)
+        self.errors = list(errors or [])
+
+
+# --------------------------------------------------------------------------
+# data model
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class Question:
+    """One clue. ``value`` is computed from the board multiplier at load time."""
+
+    id: str
+    type: str
+    question: str
+    answer: str
+    value: int = 0
+    boost: bool = False
+
+    # media (relative to the session folder; None when unused)
+    image: str | None = None
+    video: str | None = None
+    audio: str | None = None
+    url: str | None = None  # spotify
+
+    # effect configuration
+    pixel_size: int = 40  # pixel_image: starting block size in px
+    duration: float = 12.0  # pixel_image/zoom_image: reveal time in seconds
+    start_zoom: float = 6.0  # zoom_image
+    end_zoom: float = 1.0  # zoom_image
+
+    def media_path(self, session: "Session", which: str) -> Path | None:
+        """Absolute path of the ``which`` media file, or None if unset."""
+        rel = getattr(self, which, None)
+        if not rel:
+            return None
+        return session.media_path(rel)
+
+
+@dataclass
+class Category:
+    name: str
+    questions: list[Question] = field(default_factory=list)
+
+
+@dataclass
+class Board:
+    id: str
+    name: str
+    multiplier: float
+    categories: list[Category] = field(default_factory=list)
+
+    @property
+    def value_rows(self):
+        """The five clue values of this board, e.g. [100, 200, ...] * multiplier."""
+        return [round(v * self.multiplier) for v in BASE_VALUES]
+
+    def complete(self):
+        """True once every clue of the board has been played (25 clues)."""
+        return all(
+            getattr(q, "_played", False) for cat in self.categories for q in cat.questions
+        )
+
+
+@dataclass
+class Team:
+    id: str
+    name: str
+
+
+@dataclass
+class FinalJeopardy:
+    category: str
+    question: str
+    answer: str
+
+
+@dataclass
+class Session:
+    """A loaded session: teams, boards and the Final Jeopardy question."""
+
+    path: Path
+    name: str
+    schema_version: int
+    teams: list[Team]
+    boards: list[Board]
+    final_jeopardy: FinalJeopardy
+
+    def media_path(self, relative: str) -> Path:
+        """Resolve a media path relative to the session folder.
+
+        Raises ``SessionError`` if the path would escape the session folder.
+        """
+        p = (self.path / relative).resolve()
+        try:
+            p.relative_to(self.path.resolve())
+        except ValueError:
+            raise SessionError(f"media path escapes session folder: {relative}")
+        return p
+
+    def teams_by_id(self) -> dict:
+        """{team_id: Team} for quick membership lookups."""
+        return {team.id: team for team in self.teams}
+
+
+# --------------------------------------------------------------------------
+# validation
+# --------------------------------------------------------------------------
+
+
+def _is_str(value) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def validate_session(data) -> list[str]:
+    """Validate a decoded ``session.json``. Returns a list of error strings
+    (empty list == valid). Audio-file existence is only a warning and is
+    therefore *not* reported here; see :func:`warn_missing_media`."""
+    errors: list[str] = []
+
+    if not isinstance(data, dict):
+        return ["session.json must contain a JSON object"]
+
+    version = data.get("schema_version")
+    if not (isinstance(version, int) and not isinstance(version, bool)
+            and version == SCHEMA_VERSION):
+        errors.append(f"schema_version must be {SCHEMA_VERSION}, got {version!r}")
+
+    if not _is_str(data.get("name")):
+        errors.append("'name' must be a non-empty string")
+
+    # ---- teams ----
+    teams = data.get("teams")
+    if not isinstance(teams, list) or not teams:
+        errors.append("'teams' must be a non-empty list")
+        teams = []
+    team_ids = set()
+    for i, team in enumerate(teams):
+        where = f"teams[{i}]"
+        if not isinstance(team, dict):
+            errors.append(f"{where}: must be an object")
+            continue
+        tid = team.get("id")
+        if not _is_str(tid):
+            errors.append(f"{where}: 'id' must be a non-empty string")
+        elif tid in team_ids:
+            errors.append(f"{where}: duplicate team id {tid!r}")
+        else:
+            team_ids.add(tid)
+        if not _is_str(team.get("name")):
+            errors.append(f"{where}: 'name' must be a non-empty string")
+
+    # ---- boards ----
+    boards = data.get("boards")
+    if not isinstance(boards, list) or not boards:
+        errors.append("'boards' must be a non-empty list")
+        boards = []
+    board_ids = set()
+    question_ids = set()
+    for bi, board in enumerate(boards):
+        bwhere = f"boards[{bi}]"
+        if not isinstance(board, dict):
+            errors.append(f"{bwhere}: must be an object")
+            continue
+        bid = board.get("id")
+        if not _is_str(bid):
+            errors.append(f"{bwhere}: 'id' must be a non-empty string")
+        elif bid in board_ids:
+            errors.append(f"{bwhere}: duplicate board id {bid!r}")
+        else:
+            board_ids.add(bid)
+        if not _is_str(board.get("name")):
+            errors.append(f"{bwhere}: 'name' must be a non-empty string")
+        multiplier = board.get("multiplier", 1.0)
+        if (
+            not isinstance(multiplier, (int, float))
+            or isinstance(multiplier, bool)
+            or not math.isfinite(multiplier)
+            or round(100 * multiplier) < 1  # would round every clue value to 0
+        ):
+            errors.append(f"{bwhere}: 'multiplier' must be a finite number >= 0.005")
+
+        categories = board.get("categories")
+        if not isinstance(categories, list) or len(categories) != BOARD_CATEGORIES:
+            errors.append(
+                f"{bwhere}: 'categories' must have exactly {BOARD_CATEGORIES} entries"
+            )
+            categories = categories if isinstance(categories, list) else []
+        for ci, category in enumerate(categories[:BOARD_CATEGORIES]):
+            cwhere = f"{bwhere}.categories[{ci}]"
+            if not isinstance(category, dict):
+                errors.append(f"{cwhere}: must be an object")
+                continue
+            if not _is_str(category.get("name")):
+                errors.append(f"{cwhere}: 'name' must be a non-empty string")
+            questions = category.get("questions")
+            if not isinstance(questions, list) or len(questions) != BOARD_QUESTIONS:
+                errors.append(
+                    f"{cwhere}: 'questions' must have exactly {BOARD_QUESTIONS} entries"
+                )
+                questions = questions if isinstance(questions, list) else []
+            for qi, q in enumerate(questions[:BOARD_QUESTIONS]):
+                qwhere = f"{cwhere}.questions[{qi}]"
+                errors.extend(_validate_question(q, qwhere, question_ids))
+
+    # ---- final jeopardy ----
+    fj = data.get("final_jeopardy")
+    if not isinstance(fj, dict):
+        errors.append("'final_jeopardy' must be an object")
+    else:
+        for key in ("category", "question", "answer"):
+            if not _is_str(fj.get(key)):
+                errors.append(f"final_jeopardy: '{key}' must be a non-empty string")
+
+    return errors
+
+
+def _validate_question(q, where: str, question_ids: set) -> list[str]:
+    errors: list[str] = []
+    if not isinstance(q, dict):
+        return [f"{where}: must be an object"]
+
+    qid = q.get("id")
+    if not _is_str(qid):
+        errors.append(f"{where}: 'id' must be a non-empty string")
+    elif qid in question_ids:
+        errors.append(f"{where}: duplicate question id {qid!r}")
+    else:
+        question_ids.add(qid)
+
+    if not _is_str(q.get("question")):
+        errors.append(f"{where}: 'question' must be a non-empty string")
+    if not _is_str(q.get("answer")):
+        errors.append(f"{where}: 'answer' must be a non-empty string")
+
+    boost = q.get("boost", False)
+    if not isinstance(boost, bool):
+        errors.append(f"{where}: 'boost' must be a boolean")
+
+    qtype = q.get("type")
+    if qtype not in QUESTION_TYPES:
+        errors.append(f"{where}: 'type' must be one of {', '.join(QUESTION_TYPES)}")
+        return errors
+
+    # media requirements per type
+    required = {
+        "image": ("image",),
+        "pixel_image": ("image",),
+        "zoom_image": ("image",),
+        "video": ("video",),
+        "audio": ("audio",),
+        "audio_video_reveal": ("audio", "video"),
+        "spotify": ("url",),
+        "text": (),
+    }[qtype]
+    for key in required:
+        if not _is_str(q.get(key)):
+            errors.append(f"{where}: '{key}' is required for type {qtype!r}")
+
+    # reject media fields that don't belong to the type (typos): only the
+    # fields this question type actually uses are allowed
+    allowed = set(required)
+    if qtype in ("pixel_image", "zoom_image"):
+        allowed |= {"pixel_size", "duration"}
+    if qtype == "zoom_image":
+        allowed |= {"start_zoom", "end_zoom"}
+    for key in q:
+        if key in ("id", "type", "question", "answer", "boost"):
+            continue
+        if key not in allowed:
+            errors.append(f"{where}: unknown field {key!r} for type {qtype!r}")
+
+    # effect configuration ranges
+    if "pixel_size" in q:
+        ps = q["pixel_size"]
+        if not isinstance(ps, int) or isinstance(ps, bool) or ps < 2:
+            errors.append(f"{where}: 'pixel_size' must be an integer >= 2")
+    if "duration" in q:
+        dur = q["duration"]
+        if (
+            not isinstance(dur, (int, float))
+            or isinstance(dur, bool)
+            or not math.isfinite(dur)
+            or dur <= 0
+        ):
+            errors.append(f"{where}: 'duration' must be a finite number > 0")
+    if "start_zoom" in q or "end_zoom" in q:
+        sz = q.get("start_zoom", 6.0)
+        ez = q.get("end_zoom", 1.0)
+        ok = (
+            isinstance(sz, (int, float))
+            and not isinstance(sz, bool)
+            and isinstance(ez, (int, float))
+            and not isinstance(ez, bool)
+            and math.isfinite(sz)
+            and math.isfinite(ez)
+            and sz > ez
+            and ez >= 1.0
+        )
+        if not ok:
+            errors.append(
+                f"{where}: zoom requires start_zoom > end_zoom >= 1.0 (got "
+                f"start_zoom={sz!r}, end_zoom={ez!r})"
+            )
+
+    # media paths must stay inside the session folder (checked structurally
+    # here; existence is checked by the loader)
+    for key in _MEDIA_FIELDS:
+        val = q.get(key)
+        if isinstance(val, str) and val:
+            if Path(val).is_absolute() or ".." in Path(val).parts:
+                errors.append(f"{where}: '{key}' must be a relative path inside the session folder")
+
+    if isinstance(q.get("url"), str) and q["url"]:
+        url = q["url"]
+        if not (url.startswith("https://open.spotify.com/") or url.startswith("spotify:")):
+            errors.append(f"{where}: 'url' should be a spotify link (https://open.spotify.com/... or spotify:...)")
+
+    return errors
+
+
+def warn_missing_media(session: Session) -> list[str]:
+    """Check that referenced media files exist. Returns *warnings* (missing
+    audio is tolerated — the question still loads, it just plays silently)."""
+    warnings: list[str] = []
+    for board in session.boards:
+        for category in board.categories:
+            for question in category.questions:
+                for which in _MEDIA_FIELDS:
+                    rel = getattr(question, which)
+                    if not rel:
+                        continue
+                    # media_path() enforces the path-escape check
+                    path = question.media_path(session, which)
+                    if not path.is_file():
+                        msg = f"{board.id}/{category.name}/{question.id}: media file missing: {rel}"
+                        if which == "audio":
+                            warnings.append(msg)
+                        else:
+                            raise SessionError(msg)
+    return warnings
+
+
+# --------------------------------------------------------------------------
+# loading
+# --------------------------------------------------------------------------
+
+
+def _reject_nonfinite(name):
+    raise ValueError(f"{name} is not valid JSON (NaN/Infinity are not allowed)")
+
+
+def load_session(folder) -> Session:
+    """Load and validate the session in ``folder``.
+
+    Raises :class:`SessionError` with a full list of problems on failure.
+    """
+    folder = Path(folder).resolve()
+    path = folder / "session.json"
+    if not folder.is_dir():
+        raise SessionError(f"session folder not found: {folder}")
+    if not path.is_file():
+        raise SessionError(f"no session.json in {folder}")
+
+    try:
+        data = json.loads(
+            path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite
+        )
+    except ValueError as e:
+        # ValueError covers JSONDecodeError and our NaN/Infinity rejection
+        raise SessionError(f"session.json is not valid JSON: {e}")
+    except OSError as e:
+        raise SessionError(f"cannot read {path}: {e}")
+
+    errors = validate_session(data)
+    if errors:
+        raise SessionError("invalid session", errors)
+
+    return build_session(folder, data)
+
+
+def build_session(folder: Path, data: dict) -> Session:
+    """Build the typed :class:`Session` from already-validated JSON."""
+    folder = Path(folder).resolve()
+
+    teams = [Team(id=t["id"], name=t["name"]) for t in data["teams"]]
+
+    boards = []
+    for board_data in data["boards"]:
+        multiplier = float(board_data.get("multiplier", 1.0))
+        categories = []
+        for ci, category_data in enumerate(board_data["categories"]):
+            questions = []
+            for qi, q in enumerate(category_data["questions"]):
+                # NOTE: round() is banker's rounding (round(2.5) == 2);
+                # values are multiples of 100 * multiplier, so halves only
+                # occur with odd multipliers and are rounded to even.
+                value = round(BASE_VALUES[qi] * multiplier)
+                questions.append(
+                    Question(
+                        id=q["id"],
+                        type=q["type"],
+                        question=q["question"],
+                        answer=q["answer"],
+                        value=value,
+                        boost=bool(q.get("boost", False)),
+                        image=q.get("image"),
+                        video=q.get("video"),
+                        audio=q.get("audio"),
+                        url=q.get("url"),
+                        pixel_size=int(q.get("pixel_size", 40)),
+                        duration=float(q.get("duration", 12.0)),
+                        start_zoom=float(q.get("start_zoom", 6.0)),
+                        end_zoom=float(q.get("end_zoom", 1.0)),
+                    )
+                )
+            categories.append(Category(name=category_data["name"], questions=questions))
+        boards.append(
+            Board(
+                id=board_data["id"],
+                name=board_data["name"],
+                multiplier=multiplier,
+                categories=categories,
+            )
+        )
+
+    fj_data = data["final_jeopardy"]
+    session = Session(
+        path=folder,
+        name=data["name"],
+        schema_version=data["schema_version"],
+        teams=teams,
+        boards=boards,
+        final_jeopardy=FinalJeopardy(
+            category=fj_data["category"],
+            question=fj_data["question"],
+            answer=fj_data["answer"],
+        ),
+    )
+    for warning in warn_missing_media(session):
+        logger.warning("session media warning: %s", warning)
+    return session
+
+
+def session_to_dict(session: Session) -> dict:
+    """Convert a :class:`Session` back into validator-ready JSON data."""
+    boards_data = []
+    for board in session.boards:
+        categories_data = []
+        for category in board.categories:
+            questions_data = []
+            for q in category.questions:
+                qd = {
+                    "id": q.id,
+                    "type": q.type,
+                    "question": q.question,
+                    "answer": q.answer,
+                    "boost": bool(q.boost),
+                }
+                if q.type in ("image", "pixel_image", "zoom_image"):
+                    if q.image:
+                        qd["image"] = q.image
+                if q.type in ("pixel_image", "zoom_image"):
+                    qd["duration"] = q.duration
+                if q.type == "pixel_image":
+                    qd["pixel_size"] = q.pixel_size
+                if q.type == "zoom_image":
+                    qd["start_zoom"] = q.start_zoom
+                    qd["end_zoom"] = q.end_zoom
+                if q.type in ("video", "audio_video_reveal"):
+                    if q.video:
+                        qd["video"] = q.video
+                if q.type in ("audio", "audio_video_reveal"):
+                    if q.audio:
+                        qd["audio"] = q.audio
+                if q.type == "spotify" and q.url:
+                    qd["url"] = q.url
+                questions_data.append(qd)
+            categories_data.append(
+                {"name": category.name, "questions": questions_data}
+            )
+        boards_data.append(
+            {
+                "id": board.id,
+                "name": board.name,
+                "multiplier": board.multiplier,
+                "categories": categories_data,
+            }
+        )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "name": session.name,
+        "teams": [{"id": t.id, "name": t.name} for t in session.teams],
+        "boards": boards_data,
+        "final_jeopardy": {
+            "category": session.final_jeopardy.category,
+            "question": session.final_jeopardy.question,
+            "answer": session.final_jeopardy.answer,
+        },
+    }
+
+
+def write_session_json(folder, data: dict) -> Path:
+    """Validate ``data`` and write it as ``folder/session.json``.
+
+    Raises :class:`SessionError` (with all validator problems) if invalid.
+    Returns the path of the written file.
+    """
+    errors = validate_session(data)
+    if errors:
+        raise SessionError("invalid session", errors)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "session.json"
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def list_sessions(root) -> list[Path]:
+    """Return session folders directly inside ``root`` (those containing a
+    ``session.json``), sorted by name. Missing root -> empty list."""
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    return sorted(
+        (p for p in root.iterdir() if p.is_dir() and (p / "session.json").is_file()),
+        key=lambda p: p.name.lower(),
+    )
+
+
+def default_sessions_root() -> Path:
+    """Where the welcome screen looks for sessions by default: a ``sessions``
+    folder next to the app (frozen) or in the working directory (dev)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "sessions"
+    return Path.cwd() / "sessions"
+
+
+# --------------------------------------------------------------------------
+# CLI: python -m jparty.session <session-folder>
+# --------------------------------------------------------------------------
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print("usage: python -m jparty.session <session-folder> [...]")
+        return 2
+    failures = 0
+    for folder in argv:
+        try:
+            session = load_session(folder)
+        except SessionError as e:
+            failures += 1
+            print(f"FAIL {folder}")
+            print(f"  {e}")
+            for err in e.errors:
+                print(f"  - {err}")
+            continue
+        n_q = sum(len(c.questions) for b in session.boards for c in b.categories)
+        print(
+            f"OK   {folder}: {session.name!r}, {len(session.teams)} teams, "
+            f"{len(session.boards)} boards x {BOARD_CATEGORIES}x{BOARD_QUESTIONS} "
+            f"({n_q} clues), 1 final question"
+        )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

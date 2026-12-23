@@ -1,5 +1,6 @@
 build/**
-jparty/__pycache__/**
+__pycache__/
+*.pyc
 latest.log
 crash_dump.log
 dist**

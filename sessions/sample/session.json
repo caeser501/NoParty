@@ -1,0 +1,656 @@
+{
+  "schema_version": 1,
+  "name": "Sample Game Night",
+  "teams": [
+    {
+      "id": "quokkas",
+      "name": "Quizzy Quokkas"
+    },
+    {
+      "id": "snackpack",
+      "name": "The Snack Pack"
+    },
+    {
+      "id": "narwhals",
+      "name": "Neon Narwhals"
+    }
+  ],
+  "boards": [
+    {
+      "id": "board-1",
+      "name": "Warm-Up Round",
+      "multiplier": 1.0,
+      "categories": [
+        {
+          "name": "Snack Attack",
+          "questions": [
+            {
+              "id": "b1c1q1",
+              "type": "text",
+              "question": "True or false: botanically speaking, a banana is a berry — and a strawberry is not.",
+              "answer": "True! Bananas are berries; strawberries are 'aggregate accessory fruits'.",
+              "boost": false
+            },
+            {
+              "id": "b1c1q2",
+              "type": "text",
+              "question": "Which nut gives marzipan its distinctive flavour?",
+              "answer": "The almond.",
+              "boost": false
+            },
+            {
+              "id": "b1c1q3",
+              "type": "text",
+              "question": "Popcorn pops when the moisture inside turns to steam. Roughly at what temperature in Celsius does that happen?",
+              "answer": "Around 180 °C (about 356 °F).",
+              "boost": false
+            },
+            {
+              "id": "b1c1q4",
+              "type": "text",
+              "question": "Which expensive spice, once worth more than gold by weight, comes from a crocus flower?",
+              "answer": "Saffron.",
+              "boost": false
+            },
+            {
+              "id": "b1c1q5",
+              "type": "text",
+              "question": "In which country were potato chips invented, in 1853, at a resort hotel?",
+              "answer": "The United States (Saratoga Springs).",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Animal Antics",
+          "questions": [
+            {
+              "id": "b1c2q1",
+              "type": "text",
+              "question": "How many hearts does an octopus have?",
+              "answer": "Three — two for the gills, one for the body.",
+              "boost": false
+            },
+            {
+              "id": "b1c2q2",
+              "type": "text",
+              "question": "A group of flamingos is called a 'flamboyance'. What is a group of crows called?",
+              "answer": "A murder.",
+              "boost": false
+            },
+            {
+              "id": "b1c2q3",
+              "type": "text",
+              "question": "What is the only mammal capable of true, powered flight?",
+              "answer": "The bat.",
+              "boost": false
+            },
+            {
+              "id": "b1c2q4",
+              "type": "text",
+              "question": "What do you call a baby kangaroo?",
+              "answer": "A joey.",
+              "boost": false
+            },
+            {
+              "id": "b1c2q5",
+              "type": "pixel_image",
+              "question": "This animal's stripes are as unique as a fingerprint — no two are alike. Which big cat is being revealed?",
+              "answer": "The tiger.",
+              "boost": false,
+              "image": "media/pixel.png",
+              "duration": 8.0,
+              "pixel_size": 24
+            }
+          ]
+        },
+        {
+          "name": "Cartoon Chaos",
+          "questions": [
+            {
+              "id": "b1c3q1",
+              "type": "text",
+              "question": "Which cartoon plumber stars in a long-running series alongside his brother Luigi?",
+              "answer": "Mario.",
+              "boost": false
+            },
+            {
+              "id": "b1c3q2",
+              "type": "text",
+              "question": "Which Disney movie features a cheerful snowman named Olaf?",
+              "answer": "Frozen.",
+              "boost": false
+            },
+            {
+              "id": "b1c3q3",
+              "type": "text",
+              "question": "Which superhero is famous for web-slinging and a red-and-blue suit?",
+              "answer": "Spider-Man.",
+              "boost": false
+            },
+            {
+              "id": "b1c3q4",
+              "type": "text",
+              "question": "Which yellow, square character lives in a pineapple in the underwater city of Bikini Bottom?",
+              "answer": "SpongeBob SquarePants.",
+              "boost": false
+            },
+            {
+              "id": "b1c3q5",
+              "type": "text",
+              "question": "In which frozen kingdom do sisters Elsa and Anna rule?",
+              "answer": "Arendelle (from Frozen).",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Everyday Objects",
+          "questions": [
+            {
+              "id": "b1c4q1",
+              "type": "text",
+              "question": "How many strings does a standard guitar have?",
+              "answer": "Six.",
+              "boost": false
+            },
+            {
+              "id": "b1c4q2",
+              "type": "text",
+              "question": "What does a barometer measure?",
+              "answer": "Atmospheric (air) pressure.",
+              "boost": false
+            },
+            {
+              "id": "b1c4q3",
+              "type": "text",
+              "question": "Pencil 'lead' is not actually a metal. What is it really made of?",
+              "answer": "Graphite (mixed with clay).",
+              "boost": false
+            },
+            {
+              "id": "b1c4q4",
+              "type": "text",
+              "question": "Which kitchen utensil, with a long handle and a flat blade, is perfect for flipping pancakes?",
+              "answer": "A spatula.",
+              "boost": false
+            },
+            {
+              "id": "b1c4q5",
+              "type": "text",
+              "question": "What modern pocket-sized device replaced the camera, the map and the alarm clock all at once?",
+              "answer": "A smartphone.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Silly Science",
+          "questions": [
+            {
+              "id": "b1c5q1",
+              "type": "text",
+              "question": "What force keeps you anchored to the ground and makes thrown balls come back down?",
+              "answer": "Gravity.",
+              "boost": false
+            },
+            {
+              "id": "b1c5q2",
+              "type": "text",
+              "question": "At what temperature, in Celsius, does water boil at sea level?",
+              "answer": "100 °C (212 °F).",
+              "boost": false
+            },
+            {
+              "id": "b1c5q3",
+              "type": "text",
+              "question": "Which gas do plants absorb from the air to make their food?",
+              "answer": "Carbon dioxide.",
+              "boost": false
+            },
+            {
+              "id": "b1c5q4",
+              "type": "text",
+              "question": "How many bones are in the adult human body?",
+              "answer": "206.",
+              "boost": false
+            },
+            {
+              "id": "b1c5q5",
+              "type": "image",
+              "question": "Behold this view of space! Which planet, nicknamed the 'Red Planet', is the fourth from the Sun?",
+              "answer": "Mars.",
+              "boost": false,
+              "image": "media/space.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "board-2",
+      "name": "Double Trouble",
+      "multiplier": 1.5,
+      "categories": [
+        {
+          "name": "Movie Buffoonery",
+          "questions": [
+            {
+              "id": "b2c1q1",
+              "type": "text",
+              "question": "Which 1975 film about a great white shark gave us the line 'You're gonna need a bigger boat'?",
+              "answer": "Jaws.",
+              "boost": false
+            },
+            {
+              "id": "b2c1q2",
+              "type": "text",
+              "question": "Which 1985 film sends Marty McFly back to 1955 in a time-travelling DeLorean?",
+              "answer": "Back to the Future.",
+              "boost": false
+            },
+            {
+              "id": "b2c1q3",
+              "type": "text",
+              "question": "Which DreamWorks film features a boy named Hiccup and a dragon named Toothless?",
+              "answer": "How to Train Your Dragon.",
+              "boost": false
+            },
+            {
+              "id": "b2c1q4",
+              "type": "text",
+              "question": "Which sci-fi classic asks 'What does it mean to be human?' while featuring replicants in a rain-soaked Los Angeles?",
+              "answer": "Blade Runner.",
+              "boost": false
+            },
+            {
+              "id": "b2c1q5",
+              "type": "audio",
+              "question": "You just heard a two-second tone. The famous 'Jaws' theme is built on just two adjacent notes — what is that interval called?",
+              "answer": "A minor second (two neighbouring notes, like E and F).",
+              "boost": false,
+              "audio": "media/tone.wav"
+            }
+          ]
+        },
+        {
+          "name": "Music Mayhem",
+          "questions": [
+            {
+              "id": "b2c2q1",
+              "type": "text",
+              "question": "How many keys does a standard full-size piano have?",
+              "answer": "88 (52 white, 36 black).",
+              "boost": false
+            },
+            {
+              "id": "b2c2q2",
+              "type": "text",
+              "question": "Which British rock band, fronted by Freddie Mercury, released 'Bohemian Rhapsody'?",
+              "answer": "Queen.",
+              "boost": false
+            },
+            {
+              "id": "b2c2q3",
+              "type": "text",
+              "question": "In 4/4 time, how many beats are there in a bar?",
+              "answer": "Four.",
+              "boost": false
+            },
+            {
+              "id": "b2c2q4",
+              "type": "text",
+              "question": "Which pop superstar's fanbase is known as the 'Swifties'?",
+              "answer": "Taylor Swift.",
+              "boost": false
+            },
+            {
+              "id": "b2c2q5",
+              "type": "text",
+              "question": "What is the lowest female singing voice range called?",
+              "answer": "Alto (or contralto).",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Geography Giggle",
+          "questions": [
+            {
+              "id": "b2c3q1",
+              "type": "text",
+              "question": "Which country spans the most time zones, thanks to its overseas territories?",
+              "answer": "France (12 time zones).",
+              "boost": false
+            },
+            {
+              "id": "b2c3q2",
+              "type": "text",
+              "question": "What is the smallest country in the world by both area and population?",
+              "answer": "Vatican City.",
+              "boost": false
+            },
+            {
+              "id": "b2c3q3",
+              "type": "zoom_image",
+              "question": "This image starts far away and slowly zooms in. Which ancient stone circle in England is revealed?",
+              "answer": "Stonehenge.",
+              "boost": false,
+              "image": "media/zoom.png",
+              "duration": 10.0,
+              "start_zoom": 8.0,
+              "end_zoom": 1.5
+            },
+            {
+              "id": "b2c3q4",
+              "type": "text",
+              "question": "Which two countries share the longest international border in the world?",
+              "answer": "The United States and Canada.",
+              "boost": false
+            },
+            {
+              "id": "b2c3q5",
+              "type": "text",
+              "question": "Which is the deepest and largest ocean on Earth?",
+              "answer": "The Pacific Ocean.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Sports Shenanigans",
+          "questions": [
+            {
+              "id": "b2c4q1",
+              "type": "text",
+              "question": "Including the goalkeeper, how many players does a soccer team have on the field?",
+              "answer": "Eleven.",
+              "boost": false
+            },
+            {
+              "id": "b2c4q2",
+              "type": "text",
+              "question": "In bowling, how many pins are set up on the lane?",
+              "answer": "Ten.",
+              "boost": true
+            },
+            {
+              "id": "b2c4q3",
+              "type": "text",
+              "question": "In which racket sport would you hit a 'birdie'?",
+              "answer": "Badminton.",
+              "boost": false
+            },
+            {
+              "id": "b2c4q4",
+              "type": "text",
+              "question": "How often are the Summer Olympic Games held?",
+              "answer": "Every four years.",
+              "boost": false
+            },
+            {
+              "id": "b2c4q5",
+              "type": "text",
+              "question": "In road cycling, what is the main group of riders called?",
+              "answer": "The peloton.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Party History",
+          "questions": [
+            {
+              "id": "b2c5q1",
+              "type": "text",
+              "question": "Which card game, first published in 1971, has you match colours or numbers and shout 'Uno'?",
+              "answer": "Uno.",
+              "boost": false
+            },
+            {
+              "id": "b2c5q2",
+              "type": "text",
+              "question": "Which game begins with the phrase 'I spy with my little eye...'?",
+              "answer": "I Spy.",
+              "boost": false
+            },
+            {
+              "id": "b2c5q3",
+              "type": "text",
+              "question": "In a standard deck of playing cards, which card is traditionally the highest ranking?",
+              "answer": "The Ace.",
+              "boost": false
+            },
+            {
+              "id": "b2c5q4",
+              "type": "text",
+              "question": "Which classic strategy game is played on an 8x8 board with 64 squares?",
+              "answer": "Chess.",
+              "boost": false
+            },
+            {
+              "id": "b2c5q5",
+              "type": "text",
+              "question": "Which playground game has children walk in a circle singing 'Ring a rosies, a pocketful of posies...'?",
+              "answer": "Ring Around the Rosie.",
+              "boost": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "board-3",
+      "name": "Champion Round",
+      "multiplier": 2.0,
+      "categories": [
+        {
+          "name": "World Records",
+          "questions": [
+            {
+              "id": "b3c1q1",
+              "type": "text",
+              "question": "What is the fastest land animal?",
+              "answer": "The cheetah (up to about 120 km/h in short bursts).",
+              "boost": false
+            },
+            {
+              "id": "b3c1q2",
+              "type": "text",
+              "question": "Which country has the most islands — roughly 260,000 of them?",
+              "answer": "Sweden.",
+              "boost": false
+            },
+            {
+              "id": "b3c1q3",
+              "type": "text",
+              "question": "What is the largest organ of the human body?",
+              "answer": "The skin.",
+              "boost": false
+            },
+            {
+              "id": "b3c1q4",
+              "type": "text",
+              "question": "Which mountain is the highest above sea level?",
+              "answer": "Mount Everest (about 8,849 m).",
+              "boost": false
+            },
+            {
+              "id": "b3c1q5",
+              "type": "text",
+              "question": "Approximately how fast does light travel in a vacuum, in kilometres per second?",
+              "answer": "About 300,000 km/s.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Famous Foes & Friends",
+          "questions": [
+            {
+              "id": "b3c2q1",
+              "type": "text",
+              "question": "Which comic book hero is known as the 'Man of Steel' and the Last Son of Krypton?",
+              "answer": "Superman.",
+              "boost": false
+            },
+            {
+              "id": "b3c2q2",
+              "type": "text",
+              "question": "Which fictional detective lives at 221B Baker Street in London?",
+              "answer": "Sherlock Holmes.",
+              "boost": false
+            },
+            {
+              "id": "b3c2q3",
+              "type": "text",
+              "question": "In Greek mythology, who flew too close to the sun on wings made of wax?",
+              "answer": "Icarus.",
+              "boost": false
+            },
+            {
+              "id": "b3c2q4",
+              "type": "text",
+              "question": "Which Shakespearean tragedy features a Danish prince and a famous graveyard scene with a jester's skull?",
+              "answer": "Hamlet.",
+              "boost": true
+            },
+            {
+              "id": "b3c2q5",
+              "type": "text",
+              "question": "In Greek mythology, which creature is half human and half horse?",
+              "answer": "A centaur.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Food Fiascos",
+          "questions": [
+            {
+              "id": "b3c3q1",
+              "type": "text",
+              "question": "What is the main ingredient in hummus?",
+              "answer": "Chickpeas (with tahini, lemon and garlic).",
+              "boost": false
+            },
+            {
+              "id": "b3c3q2",
+              "type": "text",
+              "question": "Which cheese is traditionally melted on a true Margherita pizza?",
+              "answer": "Mozzarella.",
+              "boost": false
+            },
+            {
+              "id": "b3c3q3",
+              "type": "text",
+              "question": "Which country is the birthplace of pizza as we know it?",
+              "answer": "Italy (Naples).",
+              "boost": false
+            },
+            {
+              "id": "b3c3q4",
+              "type": "text",
+              "question": "Which grain is the traditional basis for brewing beer?",
+              "answer": "Barley.",
+              "boost": false
+            },
+            {
+              "id": "b3c3q5",
+              "type": "text",
+              "question": "Which herb is pounded with garlic, pine nuts and parmesan to make pesto?",
+              "answer": "Basil.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Tech Trivia",
+          "questions": [
+            {
+              "id": "b3c4q1",
+              "type": "text",
+              "question": "What does 'HTTP' stand for?",
+              "answer": "HyperText Transfer Protocol.",
+              "boost": false
+            },
+            {
+              "id": "b3c4q2",
+              "type": "text",
+              "question": "Which company released the first iPhone in 2007?",
+              "answer": "Apple.",
+              "boost": false
+            },
+            {
+              "id": "b3c4q3",
+              "type": "text",
+              "question": "What does 'RAM' stand for?",
+              "answer": "Random Access Memory.",
+              "boost": false
+            },
+            {
+              "id": "b3c4q4",
+              "type": "text",
+              "question": "Who is widely considered the first computer programmer?",
+              "answer": "Ada Lovelace (19th century).",
+              "boost": false
+            },
+            {
+              "id": "b3c4q5",
+              "type": "text",
+              "question": "How many bits are there in one byte?",
+              "answer": "Eight.",
+              "boost": false
+            }
+          ]
+        },
+        {
+          "name": "Would You Rather",
+          "questions": [
+            {
+              "id": "b3c5q1",
+              "type": "image",
+              "question": "This checkerboard is the battlefield of a classic strategy game. How many squares does a standard chessboard have?",
+              "answer": "Sixty-four (32 light, 32 dark).",
+              "boost": false,
+              "image": "media/checker.png"
+            },
+            {
+              "id": "b3c5q2",
+              "type": "text",
+              "question": "Would you rather be able to fly, or breathe underwater? Defend your choice!",
+              "answer": "Any answer is fine — bonus points for the most creative excuse.",
+              "boost": false
+            },
+            {
+              "id": "b3c5q3",
+              "type": "text",
+              "question": "Would you rather always be ten minutes late, or always be twenty minutes early?",
+              "answer": "Any answer — but 'twenty minutes early' wins if the party starts on time.",
+              "boost": false
+            },
+            {
+              "id": "b3c5q4",
+              "type": "text",
+              "question": "Would you rather fight one horse-sized duck, or a hundred duck-sized horses?",
+              "answer": "The classic internet dilemma — any well-argued answer counts.",
+              "boost": false
+            },
+            {
+              "id": "b3c5q5",
+              "type": "text",
+              "question": "Would you rather speak every human language, or never need to sleep again?",
+              "answer": "Any answer — the host decides, and the host is never wrong.",
+              "boost": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "final_jeopardy": {
+    "category": "Party Legend",
+    "question": "According to party legend, what do you call a session that loads without a single error?",
+    "answer": "A sample-perfect one! (Anything cheerful counts — it is just a sample.)"
+  }
+}

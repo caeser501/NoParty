@@ -1,8 +1,5 @@
 --prefer-binary
 PyQt6==6.9.1
-requests==2.32.4
-simpleaudio==1.0.4
 tornado==6.5.1
-BeautifulSoup4==4.11.1
+segno==1.6.6
 pyinstaller==6.14.2
-qrcode==7.3.1

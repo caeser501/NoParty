@@ -1,0 +1,322 @@
+"""Tests for :mod:`jparty.session`.
+
+Covers: loading the bundled sample session, clue-value computation from the
+board multiplier, every validation failure path, media path traversal,
+``warn_missing_media`` semantics and ``list_sessions`` discovery.
+
+The repo root is resolved from this file's location, so the suite passes
+regardless of the current working directory.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from jparty.session import (  # noqa: E402
+    BASE_VALUES,
+    BOARD_CATEGORIES,
+    BOARD_QUESTIONS,
+    SessionError,
+    list_sessions,
+    load_session,
+    warn_missing_media,
+)
+
+SAMPLE_SESSION = REPO_ROOT / "sessions" / "sample"
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+
+
+def all_questions(session):
+    for board in session.boards:
+        for category in board.categories:
+            yield from category.questions
+
+
+def minimal_session_data() -> dict:
+    """A minimal but *valid* session dict: 1 team, 1 board, 5x5 text clues."""
+    categories = []
+    for ci in range(BOARD_CATEGORIES):
+        questions = [
+            {
+                "id": f"t{ci}q{qi}",
+                "type": "text",
+                "question": f"Question {ci}-{qi}?",
+                "answer": f"Answer {ci}-{qi}.",
+            }
+            for qi in range(BOARD_QUESTIONS)
+        ]
+        categories.append({"name": f"Category {ci + 1}", "questions": questions})
+    return {
+        "schema_version": 1,
+        "name": "Test Session",
+        "teams": [{"id": "red", "name": "Team Red"}],
+        "boards": [
+            {
+                "id": "board-1",
+                "name": "Board One",
+                "multiplier": 1.0,
+                "categories": categories,
+            }
+        ],
+        "final_jeopardy": {
+            "category": "Final Category",
+            "question": "The final question?",
+            "answer": "The final answer.",
+        },
+    }
+
+
+def write_session(tmp_path: Path, data: dict) -> Path:
+    (tmp_path / "session.json").write_text(json.dumps(data), encoding="utf-8")
+    return tmp_path
+
+
+def assert_rejected(tmp_path: Path, data: dict, *needles: str) -> None:
+    """Assert ``load_session`` rejects ``data`` and every needle appears in
+    the collected error messages."""
+    write_session(tmp_path, data)
+    with pytest.raises(SessionError) as excinfo:
+        load_session(tmp_path)
+    joined = "\n".join(excinfo.value.errors)
+    for needle in needles:
+        assert needle in joined, f"expected {needle!r} in errors:\n{joined}"
+
+
+# --------------------------------------------------------------------------
+# the bundled sample session
+# --------------------------------------------------------------------------
+
+
+class TestSampleSession:
+    def test_loads_successfully(self):
+        session = load_session(SAMPLE_SESSION)
+        assert session.name == "Sample Game Night"
+        assert session.schema_version == 1
+        assert len(session.teams) == 3
+        assert len(session.boards) == 3
+        assert len(session.final_jeopardy.category) > 0
+        assert len(session.final_jeopardy.question) > 0
+        assert len(session.final_jeopardy.answer) > 0
+
+    def test_boards_are_5x5(self):
+        session = load_session(SAMPLE_SESSION)
+        for board in session.boards:
+            assert len(board.categories) == BOARD_CATEGORIES
+            for category in board.categories:
+                assert len(category.questions) == BOARD_QUESTIONS
+
+    def test_question_ids_unique_across_session(self):
+        session = load_session(SAMPLE_SESSION)
+        ids = [q.id for q in all_questions(session)]
+        assert len(ids) == 3 * BOARD_CATEGORIES * BOARD_QUESTIONS
+        assert len(set(ids)) == len(ids)
+
+    def test_mixed_question_types_and_boosts(self):
+        session = load_session(SAMPLE_SESSION)
+        questions = list(all_questions(session))
+        types = {q.type for q in questions}
+        assert {"text", "image", "pixel_image", "zoom_image", "audio"} <= types
+        boosts = [q for q in questions if q.boost]
+        assert 2 <= len(boosts) <= 3
+
+    def test_value_computation(self):
+        """Board multiplier scales BASE_VALUES: 1.0/1.5/2.0 boards."""
+        session = load_session(SAMPLE_SESSION)
+        expected = {
+            "board-1": [round(v * 1.0) for v in BASE_VALUES],
+            "board-2": [150, 300, 450, 600, 750],
+            "board-3": [round(v * 2.0) for v in BASE_VALUES],
+        }
+        by_id = {board.id: board for board in session.boards}
+        assert set(by_id) == set(expected)
+        for board_id, values in expected.items():
+            board = by_id[board_id]
+            assert board.value_rows == values
+            for category in board.categories:
+                assert [q.value for q in category.questions] == values
+
+    def test_multiplier_1_5_values(self):
+        """Explicit check for the 1.5x board: [150, 300, 450, 600, 750]."""
+        session = load_session(SAMPLE_SESSION)
+        board = next(b for b in session.boards if b.id == "board-2")
+        assert board.multiplier == 1.5
+        for category in board.categories:
+            assert [q.value for q in category.questions] == [
+                150,
+                300,
+                450,
+                600,
+                750,
+            ]
+
+    def test_all_referenced_media_files_exist(self):
+        session = load_session(SAMPLE_SESSION)
+        for question in all_questions(session):
+            for which in ("image", "video", "audio"):
+                rel = getattr(question, which)
+                if rel:
+                    assert (session.path / rel).is_file(), f"missing {rel}"
+
+    def test_no_media_warnings(self):
+        session = load_session(SAMPLE_SESSION)
+        assert warn_missing_media(session) == []
+
+
+# --------------------------------------------------------------------------
+# validation failures (each written to tmp_path)
+# --------------------------------------------------------------------------
+
+
+class TestValidationFailures:
+    def test_missing_name(self, tmp_path):
+        data = minimal_session_data()
+        del data["name"]
+        assert_rejected(tmp_path, data, "'name'")
+
+    def test_empty_teams(self, tmp_path):
+        data = minimal_session_data()
+        data["teams"] = []
+        assert_rejected(tmp_path, data, "'teams'")
+
+    def test_board_with_four_categories(self, tmp_path):
+        data = minimal_session_data()
+        data["boards"][0]["categories"] = data["boards"][0]["categories"][:4]
+        assert_rejected(tmp_path, data, "categories", "exactly 5")
+
+    def test_category_with_four_questions(self, tmp_path):
+        data = minimal_session_data()
+        data["boards"][0]["categories"][0]["questions"] = (
+            data["boards"][0]["categories"][0]["questions"][:4]
+        )
+        assert_rejected(tmp_path, data, "questions", "exactly 5")
+
+    def test_duplicate_question_ids(self, tmp_path):
+        data = minimal_session_data()
+        first = data["boards"][0]["categories"][0]["questions"][0]["id"]
+        data["boards"][0]["categories"][1]["questions"][0]["id"] = first
+        assert_rejected(tmp_path, data, "duplicate question id", repr(first))
+
+    def test_unknown_question_type(self, tmp_path):
+        data = minimal_session_data()
+        data["boards"][0]["categories"][0]["questions"][0]["type"] = "hologram"
+        assert_rejected(tmp_path, data, "'type'")
+
+    def test_missing_required_media_field_for_type(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "image"  # but no 'image' field provided
+        assert_rejected(tmp_path, data, "'image' is required")
+
+    def test_zoom_start_must_exceed_end(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "zoom_image"
+        question["image"] = "media/x.png"
+        question["start_zoom"] = 2.0
+        question["end_zoom"] = 3.0
+        assert_rejected(tmp_path, data, "zoom", "start_zoom")
+
+    def test_pixel_size_below_two(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "pixel_image"
+        question["image"] = "media/x.png"
+        question["pixel_size"] = 1
+        assert_rejected(tmp_path, data, "pixel_size")
+
+    def test_absolute_media_path_rejected(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "image"
+        question["image"] = str(tmp_path / "outside.png")  # absolute on any OS
+        assert_rejected(tmp_path, data, "relative path")
+
+    def test_path_traversal_media_path_rejected(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "image"
+        question["image"] = "../../etc/passwd"
+        assert_rejected(
+            tmp_path, data, "relative path inside the session folder"
+        )
+
+    def test_media_path_escape_refused_at_runtime(self):
+        """Even on a loaded session, media_path() refuses to escape."""
+        session = load_session(SAMPLE_SESSION)
+        with pytest.raises(SessionError, match="escapes session folder"):
+            session.media_path("../../etc/passwd")
+
+    def test_missing_final_jeopardy_fields(self, tmp_path):
+        data = minimal_session_data()
+        del data["final_jeopardy"]["answer"]
+        data["final_jeopardy"]["category"] = ""
+        assert_rejected(tmp_path, data, "final_jeopardy", "'answer'", "'category'")
+
+    def test_wrong_schema_version(self, tmp_path):
+        data = minimal_session_data()
+        data["schema_version"] = 99
+        assert_rejected(tmp_path, data, "schema_version")
+
+
+# --------------------------------------------------------------------------
+# warn_missing_media semantics
+# --------------------------------------------------------------------------
+
+
+class TestWarnMissingMedia:
+    def test_missing_audio_is_a_warning_not_an_error(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "audio"
+        question["audio"] = "media/missing.wav"
+        session = load_session(write_session(tmp_path, data))  # must not raise
+        warnings = warn_missing_media(session)
+        assert len(warnings) == 1
+        assert "media/missing.wav" in warnings[0]
+        assert "missing" in warnings[0]
+
+    def test_missing_image_raises_session_error(self, tmp_path):
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question["type"] = "image"
+        question["image"] = "media/missing.png"
+        with pytest.raises(SessionError, match="media file missing"):
+            load_session(write_session(tmp_path, data))
+
+
+# --------------------------------------------------------------------------
+# list_sessions discovery
+# --------------------------------------------------------------------------
+
+
+class TestListSessions:
+    def test_finds_folders_with_session_json_ignores_others(self, tmp_path):
+        good = tmp_path / "good-session"
+        good.mkdir()
+        (good / "session.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "not-a-session").mkdir()  # folder without session.json
+        (tmp_path / "stray.txt").write_text("hello", encoding="utf-8")  # file
+        found = list_sessions(tmp_path)
+        assert found == [good]
+
+    def test_results_sorted_by_name(self, tmp_path):
+        for name in ("zeta", "Alpha"):
+            folder = tmp_path / name
+            folder.mkdir()
+            (folder / "session.json").write_text("{}", encoding="utf-8")
+        assert [p.name for p in list_sessions(tmp_path)] == ["Alpha", "zeta"]
+
+    def test_missing_root_returns_empty_list(self, tmp_path):
+        assert list_sessions(tmp_path / "does-not-exist") == []
