@@ -40,6 +40,7 @@ from jparty.game import Game, Phase
 from jparty.main_display import DisplayWindow, HostWindow
 from jparty.media import QuestionMediaWidget, spotify_uri
 from jparty.session import load_session
+from jparty.welcome_widget import make_qr_pixmap
 
 TESTGAME = Path(__file__).resolve().parents[1] / "sessions" / "testgame"
 
@@ -65,8 +66,12 @@ class _LoopThread:
             target=self._run, name="e2e-websocket-loop", daemon=True
         )
         self._thread.start()
-        if not self._ready.wait(timeout=3):
-            raise RuntimeError("websocket client loop did not start")
+        try:
+            if not self._ready.wait(timeout=3):
+                raise RuntimeError("websocket client loop did not start")
+        except BaseException:
+            self.close()
+            raise
 
     def _run(self):
         asyncio.set_event_loop(self.loop)
@@ -88,9 +93,23 @@ class _LoopThread:
         return future.result(timeout=timeout)
 
     def close(self):
-        if self.loop.is_running():
-            self.loop.call_soon_threadsafe(self.loop.stop)
-        self._thread.join(timeout=3)
+        loop = self.loop
+        if not loop.is_closed() and loop.is_running():
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except RuntimeError:
+                pass
+        if self._thread.is_alive():
+            self._thread.join(timeout=3)
+        if (
+            not loop.is_closed()
+            and not loop.is_running()
+            and not self._thread.is_alive()
+        ):
+            try:
+                loop.close()
+            except Exception:
+                pass
 
 
 class Phone:
@@ -235,6 +254,8 @@ class Night:
         sounds,
         media_toggles,
         opened_urls,
+        open_plan,
+        question_answers,
         reveal_calls,
     ):
         self.qapp = qapp
@@ -251,6 +272,8 @@ class Night:
         self.sounds = sounds
         self.media_toggles = media_toggles
         self.opened_urls = opened_urls
+        self.open_plan = open_plan
+        self.question_answers = question_answers
         self.reveal_calls = reveal_calls
 
     @property
@@ -258,9 +281,9 @@ class Night:
         return f"ws://127.0.0.1:{self.controller.port}/buzzersocket"
 
     def connect(self) -> Phone:
-        phone = Phone(self.loop_thread, self.url).connect()
+        phone = Phone(self.loop_thread, self.url)
         self.phones.append(phone)
-        return phone
+        return phone.connect()
 
     def pump(self, duration=0.05):
         deadline = time.monotonic() + duration
@@ -286,6 +309,18 @@ class Night:
         if not predicate():
             raise AssertionError(f"timed out waiting for {message}")
 
+    def wait_for_timer(self, predicate, timeout=3.0, message="condition"):
+        """Wait using only the real Qt event loop / 30ms poll QTimer."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.qapp.processEvents()
+            if predicate():
+                return
+            QTest.qWait(10)
+        self.qapp.processEvents()
+        if not predicate():
+            raise AssertionError(f"timed out waiting for {message}")
+
 
 @pytest.fixture
 def night(qapp, monkeypatch):
@@ -294,14 +329,18 @@ def night(qapp, monkeypatch):
     monkeypatch.setattr(
         "jparty.board_widget.play_wave", lambda name: sounds.append(name)
     )
-    monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes),
-    )
+    question_answers: list = []
+
+    def fake_question(*_args, **_kwargs):
+        if question_answers:
+            return question_answers.pop(0)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
 
     toggles: list[bool] = []
     opened: list[str] = []
+    open_plan: list[bool] = []
 
     def fake_send_media_play_pause():
         toggles.append(True)
@@ -309,6 +348,8 @@ def night(qapp, monkeypatch):
 
     def fake_open_url(url):
         opened.append(url.toString())
+        if open_plan:
+            return open_plan.pop(0)
         return True
 
     monkeypatch.setattr(
@@ -318,70 +359,116 @@ def night(qapp, monkeypatch):
         media_mod.QDesktopServices, "openUrl", staticmethod(fake_open_url)
     )
 
-    session = load_session(TESTGAME)
-    loop_thread = _LoopThread()
-    controller = BuzzerController(port=free_port())
-    media = QuestionMediaWidget()
-    game = Game(session, controller, media)
-
-    reveal_calls: list[str] = []
-    real_reveal = media.reveal
-
-    def tracked_reveal():
-        reveal_calls.append(game.current_question.id if game.current_question else None)
-        real_reveal()
-
-    media.reveal = tracked_reveal
-
-    poll_timer = controller.make_poll_timer()
-    controller.event.connect(game.handle_event)
-    controller.start()
-    poll_timer.start()
-
-    host = HostWindow(game, controller)
-    display = DisplayWindow(game)
-    host.resize(1500, 950)
-    display.resize(1280, 800)
-    host.show()
-    display.show()
-    qapp.processEvents()
-
-    night_obj = Night(
-        qapp=qapp,
-        session=session,
-        controller=controller,
-        media=media,
-        game=game,
-        host=host,
-        display=display,
-        poll_timer=poll_timer,
-        loop_thread=loop_thread,
-        phones=[],
-        sounds=sounds,
-        media_toggles=toggles,
-        opened_urls=opened,
-        reveal_calls=reveal_calls,
-    )
+    loop_thread = None
+    controller = None
+    media = None
+    game = None
+    poll_timer = None
+    host = None
+    display = None
+    night_obj = None
     try:
+        session = load_session(TESTGAME)
+        loop_thread = _LoopThread()
+        controller = BuzzerController(port=free_port())
+        media = QuestionMediaWidget()
+        game = Game(session, controller, media)
+
+        reveal_calls: list[str] = []
+        real_reveal = media.reveal
+
+        def tracked_reveal():
+            reveal_calls.append(
+                game.current_question.id if game.current_question else None
+            )
+            real_reveal()
+
+        media.reveal = tracked_reveal
+
+        poll_timer = controller.make_poll_timer()
+        controller.event.connect(game.handle_event)
+        controller.start()
+        poll_timer.start()
+
+        host = HostWindow(game, controller)
+        display = DisplayWindow(game)
+        host.resize(1500, 950)
+        display.resize(1280, 800)
+        host.show()
+        display.show()
+        qapp.processEvents()
+
+        night_obj = Night(
+            qapp=qapp,
+            session=session,
+            controller=controller,
+            media=media,
+            game=game,
+            host=host,
+            display=display,
+            poll_timer=poll_timer,
+            loop_thread=loop_thread,
+            phones=[],
+            sounds=sounds,
+            media_toggles=toggles,
+            opened_urls=opened,
+            open_plan=open_plan,
+            question_answers=question_answers,
+            reveal_calls=reveal_calls,
+        )
         yield night_obj
     finally:
-        for phone in list(night_obj.phones):
-            phone.close()
+        phones = list(night_obj.phones) if night_obj is not None else []
+        for phone in phones:
+            try:
+                phone.close()
+            except Exception:
+                pass
+        if poll_timer is not None:
+            try:
+                poll_timer.stop()
+            except Exception:
+                pass
         try:
-            poll_timer.stop()
             qapp.processEvents()
-            game.reset()
-            media.stop()
         except Exception:
             pass
-        controller.stop()
-        loop_thread.close()
-        host.close()
-        display.close()
-        host.deleteLater()
-        display.deleteLater()
-        qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        qapp.processEvents()
+        if game is not None:
+            try:
+                game.reset()
+            except Exception:
+                pass
+        if media is not None:
+            try:
+                media.stop()
+            except Exception:
+                pass
+        if controller is not None:
+            try:
+                controller.stop()
+            except Exception:
+                pass
+        if loop_thread is not None:
+            try:
+                loop_thread.close()
+            except Exception:
+                pass
+        for window in (host, display):
+            if window is None:
+                continue
+            try:
+                window.close()
+            except Exception:
+                pass
+            try:
+                window.deleteLater()
+            except Exception:
+                pass
+        try:
+            qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            qapp.processEvents()
+        except Exception:
+            pass
 
 
 # --------------------------------------------------------------------------
@@ -493,6 +580,20 @@ def _join(night: Night, phone: Phone, team_id: str, name: str, token=None):
     return phone.expect("joined")
 
 
+def _expect_error(phone: Phone, code: str):
+    msg = phone.expect("error", code=code)
+    assert msg["type"] == "error" and msg["code"] == code
+    assert msg.get("message")
+    return msg
+
+
+def _assert_no_text(messages, *texts):
+    for msg in messages:
+        blob = json.dumps(msg)
+        for text in texts:
+            assert text not in blob, f"leaked {text!r} in phone output {msg}"
+
+
 # --------------------------------------------------------------------------
 # Full game night
 # --------------------------------------------------------------------------
@@ -506,6 +607,10 @@ def test_full_game_night_end_to_end(night):
     host = night.host
     display = night.display
     panel = night.panel
+
+    # The real 30ms QTimer must be what pumps controller events in production.
+    assert night.poll_timer.isActive()
+    assert night.poll_timer.interval() == 30
 
     # ---- 1) Lobby: teams over WebSocket, join, Start game click ----------
     teams_expected = {
@@ -557,7 +662,12 @@ def test_full_game_night_end_to_end(night):
     assert host.current_page == "setup"
     assert display.current_page == "welcome"
     assert display.welcome.code_label.text() == c.room_code
-    assert not display.welcome.qr_label.pixmap().isNull()
+    assert display.welcome.qr_label.pixmap().isNull() is False
+    assert display.welcome.url_label.text() == c.join_urls()[0][1]
+    expected_qr = make_qr_pixmap(c.join_urls()[0][1], 300)
+    assert (
+        display.welcome.qr_label.pixmap().toImage() == expected_qr.toImage()
+    ), "welcome QR payload must encode the controller's primary join URL"
 
     start_btn = host.setup.start_btn
     assert start_btn.isEnabled()
@@ -609,6 +719,7 @@ def test_full_game_night_end_to_end(night):
     assert "alpha" in game.locked_out_team_ids
     assert display.question_widget.answer_label.text() == ""
     assert display.question_widget.status_label.property("result") == "wrong"
+    assert night.sounds[-1] == "stumped.wav"
     assert c.buzz_open is True
     assert c.allowed_team_ids == {"beta", "gamma"}
     assert alice.expect("answer_result") == {
@@ -655,6 +766,7 @@ def test_full_game_night_end_to_end(night):
     assert game.buzz_team_id is None
     assert q1.answer in display.question_widget.answer_label.text()
     assert display.question_widget.status_label.property("result") == "correct"
+    assert night.sounds[-1] == "applause.wav"
     assert c.buzz_open is False
     assert bob.expect("answer_result") == {
         "type": "answer_result",
@@ -680,12 +792,16 @@ def test_full_game_night_end_to_end(night):
     qb = _question(night, "b1c1q3")
     assert qb.type == "text" and qb.boost is True and qb.value == 300
     card_b = _card_for(host, qb)
+    for phone in (alice, bob, cara):
+        phone.drain()
     _click(card_b, qapp, visible=True)
     assert game.current_question is qb
     assert game.question_visible is False
     assert display.current_page == "question"
     assert qb.question not in display.question_widget.question_label.text()
     assert "hidden" in display.question_widget.question_label.text().lower()
+    assert display.question_widget.answer_label.text() == ""
+    assert qb.answer not in display.question_widget.answer_label.text()
     assert media.paused is True
     assert media.isHidden() is True
     assert c.buzz_open is False
@@ -696,6 +812,9 @@ def test_full_game_night_end_to_end(night):
     assert host.board_widget._control_card is card_b
     assert controls.reveal_question_btn.isVisible() is False
     assert controls.correct_btn.isVisible() is False
+    night.pump(0.03)
+    for phone in (alice, bob, cara):
+        _assert_no_text(phone.collect(0.02), qb.question, qb.answer)
 
     # Boost buzzers stay closed before the wager.
     alice.drain()
@@ -749,9 +868,14 @@ def test_full_game_night_end_to_end(night):
     assert c.buzz_open is False
     assert media.paused is True
     assert game.question_visible is False
+    assert display.question_widget.question_label.text() != qb.question
+    assert display.question_widget.answer_label.text() == ""
     assert controls.reveal_question_btn.isVisible()
     assert controls.correct_btn.isVisible() is False
     assert panel._correct_btn.isEnabled() is False
+    night.pump(0.05)
+    for phone in (alice, bob, cara):
+        _assert_no_text(phone.collect(0.02), qb.question, qb.answer)
 
     # Host clicks Reveal question inside the clicked clue tile.
     _click(controls.reveal_question_btn, qapp, visible=True)
@@ -907,11 +1031,28 @@ def test_full_game_night_end_to_end(night):
     assert night.opened_urls == []
     assert night.media_toggles == []
 
+    expected_uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT#0:15"
+    assert spotify_uri(qs.url) == expected_uri
     _click(panel._spotify_btn, qapp, visible=True)
-    assert night.opened_urls == [spotify_uri(qs.url)]
-    assert night.opened_urls[0].startswith("spotify:track:")
+    assert night.opened_urls == [expected_uri]
     assert media._spotify_started is True
     assert night.media_toggles == []
+
+    # The media widget has its own Spotify button (shown on the player page).
+    assert media._spotify_button.isVisible()
+    _click(media._spotify_button, qapp, visible=True)
+    assert night.opened_urls == [expected_uri, expected_uri]
+
+    # If the spotify: protocol handler is unavailable, fall back to https.
+    night.open_plan.extend([False, True])
+    _click(panel._spotify_btn, qapp, visible=True)
+    assert night.opened_urls == [
+        expected_uri,
+        expected_uri,
+        expected_uri,
+        qs.url,
+    ]
+    assert media._spotify_started is True
 
     bob.drain()
     bob.send({"type": "buzz"})
@@ -942,14 +1083,31 @@ def test_full_game_night_end_to_end(night):
     assert game.current_question is None
     assert night.media_toggles == [True, True]
 
-    # ---- 6) Show join QR, then a clue hides it ---------------------------
+    # ---- 6) Show/Hide join QR, then a clue hides it ----------------------
     assert game.current_question is None
     assert panel._qr_btn.isEnabled()
     _click(panel._qr_btn, qapp, visible=True)
     assert game.join_screen_requested is True
     assert display.current_page == "welcome"
     assert display.welcome.qr_label.pixmap().isNull() is False
+    qr_image = make_qr_pixmap(c.join_urls()[0][1], 300)
+    assert (
+        display.welcome.qr_label.pixmap().toImage() == qr_image.toImage()
+    ), "re-shown join QR must encode the primary join URL"
     assert display.welcome.code_label.text() == c.room_code
+    assert panel._qr_btn.text() == "Hide join QR"
+
+    # Toggle the join screen off again from the panel.
+    _click(panel._qr_btn, qapp, visible=True)
+    assert game.join_screen_requested is False
+    assert display.current_page == "board"
+    assert panel._qr_btn.text() == "Show join QR"
+    assert panel._qr_btn.isEnabled()
+
+    # Show it once more; selecting a clue must still hide it automatically.
+    _click(panel._qr_btn, qapp, visible=True)
+    assert game.join_screen_requested is True
+    assert display.current_page == "welcome"
     assert panel._qr_btn.text() == "Hide join QR"
 
     qimg = _question(night, "b1c1q4")
@@ -1030,6 +1188,21 @@ def test_full_game_night_end_to_end(night):
     bob.drain()
     cara2.drain()
     assert panel._start_final_btn.isEnabled()
+
+    # Answering No to the confirmation must not start Final Jeopardy.
+    night.question_answers.append(QMessageBox.StandardButton.No)
+    _click(panel._start_final_btn, qapp, visible=True)
+    assert game.phase is Phase.PLAYING
+    assert c._fj_open is False
+    assert game.fj_submissions == {}
+    assert display.current_page == "board"
+    assert panel._start_final_btn.isEnabled()
+    night.pump(0.05)
+    for phone in (alice, bob, cara2):
+        assert not any(
+            m.get("type") == "prompt_fj" for m in phone.collect(0.02)
+        ), "declined Start Final must not prompt captains"
+
     _click(panel._start_final_btn, qapp, visible=True)
     assert game.phase is Phase.FINAL
     assert game._review_started is False
@@ -1137,6 +1310,392 @@ def test_full_game_night_end_to_end(night):
     assert "Alpha Testers" in panel._fj_info.text()
     assert panel._fj_next_btn.isVisible() is False
     assert panel._start_final_btn.isEnabled() is False
+
+
+def test_qtimer_poll_delivers_events_without_manual_poll(night):
+    """Production relies on the 30ms QTimer to drain controller events."""
+    qapp = night.qapp
+    c = night.controller
+    game = night.game
+    host = night.host
+    panel = night.panel
+
+    assert night.poll_timer.isActive()
+    assert night.poll_timer.interval() == 30
+
+    alice = night.connect()
+    bob = night.connect()
+    _join(night, alice, "alpha", "Alice")
+    _join(night, bob, "beta", "Bob")
+    night.wait_for_timer(
+        lambda: len(c.devices) == 2, message="QTimer to deliver join events"
+    )
+    night.wait_for_timer(
+        lambda: _has_device_row(night, "Alice") and _has_device_row(night, "Bob"),
+        message="panel rows from the poll timer",
+    )
+
+    _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.PLAYING
+    for phone in (alice, bob):
+        phone.expect("game_started")
+
+    q1 = _question(night, "b1c1q1")
+    _click(_card_for(host, q1), qapp, visible=True)
+    alice.send({"type": "buzz"})
+    assert alice.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
+    night.wait_for_timer(
+        lambda: game.buzz_team_id == "alpha", message="QTimer to deliver buzz event"
+    )
+    assert game.buzz_device_name == "Alice"
+    assert c.buzz_open is False
+
+    _click(panel._wrong_btn, qapp, visible=True)
+    assert game.scores["alpha"] == -q1.value
+    assert night.sounds[-1] == "stumped.wav"
+
+
+def test_boost_wrong_wager_deducts_via_clue_tile(night):
+    qapp = night.qapp
+    c = night.controller
+    game = night.game
+    host = night.host
+    display = night.display
+
+    cara = night.connect()
+    joined = _join(night, cara, "gamma", "Cara")
+    token = joined["token"]
+    night.wait_for(lambda: len(c.devices) == 1, message="Cara join processed")
+    night.wait_for(lambda: _has_device_row(night, "Cara"), message="Cara panel row")
+    _make_captain(night, cara, token, "Cara")
+
+    _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.PLAYING
+    cara.expect("game_started")
+
+    qb = _question(night, "b1c1q3")
+    assert qb.boost is True and qb.value == 300
+    _click(_card_for(host, qb), qapp, visible=True)
+    assert game.current_question is qb
+    assert game.question_visible is False
+    assert display.question_widget.question_label.text() != qb.question
+    assert display.question_widget.answer_label.text() == ""
+    assert qb.answer not in display.question_widget.answer_label.text()
+
+    combo = night.panel._boost_combo
+    idx = combo.findData("gamma")
+    assert idx >= 0
+    combo.setCurrentIndex(idx)
+    qapp.processEvents()
+    _click(night.panel._boost_assign_btn, qapp, visible=True)
+    assert cara.expect("prompt_wager") == {
+        "type": "prompt_wager",
+        "min": 0,
+        "max": 1000,
+        "question": "BOOST!",
+    }
+    night.wait_for(
+        lambda: night.panel._boost_combo.isEnabled() is False,
+        message="boost combo lock",
+    )
+
+    wager = 250
+    cara.send({"type": "wager", "amount": wager})
+    assert cara.expect("wager_accepted") == {
+        "type": "wager_accepted",
+        "amount": wager,
+    }
+    night.wait_for(
+        lambda: game.buzz_team_id == "gamma", message="boost floor after wager"
+    )
+    assert game.active_wager == wager
+    assert game.scores["gamma"] == 0
+    assert display.question_widget.answer_label.text() == ""
+
+    controls = host.board_widget._controls
+    assert controls.reveal_question_btn.isVisible()
+    _click(controls.reveal_question_btn, qapp, visible=True)
+    assert game.boost_question_revealed is True
+    assert game.question_visible is True
+    assert qb.question in display.question_widget.question_label.text()
+    assert display.question_widget.answer_label.text() == ""
+    assert qb.answer not in display.question_widget.answer_label.text()
+
+    # Wrong on a boost deducts the wager, locks the floor and keeps the answer
+    # hidden until the host explicitly shows it.
+    _click(controls.wrong_btn, qapp, visible=True)
+    assert game.scores["gamma"] == -wager
+    assert game.answer_revealed is False
+    assert game.answered is True
+    assert game.awaiting_rebuzz is False
+    assert game.last_judgment is False
+    assert game.buzz_team_id is None
+    assert "gamma" in game.locked_out_team_ids
+    assert c.buzz_open is False
+    assert display.question_widget.answer_label.text() == ""
+    assert display.question_widget.status_label.property("result") == "wrong"
+    assert night.sounds[-1] == "stumped.wav"
+    assert cara.expect("answer_result") == {
+        "type": "answer_result",
+        "correct": False,
+        "answer": "",
+    }
+
+    assert controls.show_answer_btn.isVisible()
+    _click(controls.show_answer_btn, qapp, visible=True)
+    assert game.answer_revealed is True
+    assert qb.answer in display.question_widget.answer_label.text()
+    _click(controls.close_btn, qapp, visible=True)
+    assert game.current_question is None
+
+
+def test_all_teams_locked_out_after_wrong_answers(night):
+    qapp = night.qapp
+    c = night.controller
+    game = night.game
+    host = night.host
+    display = night.display
+    panel = night.panel
+
+    phones = {}
+    for team_id, name in (
+        ("alpha", "Alice"),
+        ("beta", "Bob"),
+        ("gamma", "Cara"),
+    ):
+        phone = night.connect()
+        _join(night, phone, team_id, name)
+        phones[team_id] = phone
+    night.wait_for(lambda: len(c.devices) == 3, message="all joins processed")
+    night.wait_for(
+        lambda: all(
+            _has_device_row(night, n) for n in ("Alice", "Bob", "Cara")
+        ),
+        message="all device rows",
+    )
+    _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.PLAYING
+    for phone in phones.values():
+        phone.expect("game_started")
+
+    q1 = _question(night, "b1c1q1")
+    _click(_card_for(host, q1), qapp, visible=True)
+    assert game.current_question is q1
+    assert c.buzz_open is True
+
+    controls = host.board_widget._controls
+    locked = set()
+    for i, team_id in enumerate(("alpha", "beta", "gamma")):
+        phone = phones[team_id]
+        phone.drain()
+        phone.send({"type": "buzz"})
+        assert phone.expect("buzz_result") == {
+            "type": "buzz_result",
+            "accepted": True,
+        }
+        night.wait_for(
+            lambda tid=team_id: game.buzz_team_id == tid,
+            message=f"{team_id} buzz delivery",
+        )
+        # Exercise both the sidebar Wrong button and the clue-tile Wrong button.
+        wrong_btn = panel._wrong_btn if i == 0 else controls.wrong_btn
+        _click(wrong_btn, qapp, visible=True)
+        locked.add(team_id)
+        assert game.locked_out_team_ids == locked
+        assert game.scores[team_id] == -q1.value
+        assert game.answer_revealed is False
+        assert display.question_widget.answer_label.text() == ""
+        assert night.sounds[-1] == "stumped.wav"
+        assert phone.expect("answer_result") == {
+            "type": "answer_result",
+            "correct": False,
+            "answer": "",
+        }
+        if i < 2:
+            assert game.answered is False
+            assert game.awaiting_rebuzz is True
+            assert c.buzz_open is True
+            assert game.buzz_team_id is None
+        else:
+            assert game.answered is True
+            assert game.awaiting_rebuzz is False
+            assert c.buzz_open is False
+            assert game.last_judgment is False
+            assert game.buzz_team_id is None
+
+    assert locked == {"alpha", "beta", "gamma"}
+    assert c.buzz_open is False
+    assert game.answer_revealed is False
+    assert display.question_widget.answer_label.text() == ""
+
+    # Every buzzer is closed once all three teams answered wrong.
+    alice = phones["alpha"]
+    alice.drain()
+    alice.send({"type": "buzz"})
+    assert alice.expect("buzz_result") == {
+        "type": "buzz_result",
+        "accepted": False,
+        "reason": "closed",
+    }
+    night.pump(0.03)
+    assert game.buzz_team_id is None
+
+    assert controls.show_answer_btn.isVisible()
+    _click(controls.show_answer_btn, qapp, visible=True)
+    assert game.answer_revealed is True
+    assert game.answered is True
+    assert c.buzz_open is False
+    assert q1.answer in display.question_widget.answer_label.text()
+    _click(controls.close_btn, qapp, visible=True)
+    assert game.current_question is None
+
+
+def test_invalid_wager_and_fj_prompt_errors(night):
+    qapp = night.qapp
+    c = night.controller
+    game = night.game
+    host = night.host
+    display = night.display
+    panel = night.panel
+
+    alice = night.connect()
+    joined_a = _join(night, alice, "alpha", "Alice")
+    bob = night.connect()
+    joined_b = _join(night, bob, "beta", "Bob")
+    cara = night.connect()
+    joined_c = _join(night, cara, "gamma", "Cara")
+    night.wait_for(lambda: len(c.devices) == 3, message="joins processed")
+    night.wait_for(
+        lambda: all(
+            _has_device_row(night, n) for n in ("Alice", "Bob", "Cara")
+        ),
+        message="device rows",
+    )
+    _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.PLAYING
+    for phone in (alice, bob, cara):
+        phone.expect("game_started")
+
+    # Bob and Cara are captains; Alice (non-captain) stays with Alpha.
+    _make_captain(night, bob, joined_b["token"], "Bob")
+    _make_captain(night, cara, joined_c["token"], "Cara")
+    assert joined_a["token"] in c.devices and c.devices[joined_a["token"]].captain is False
+
+    qb = _question(night, "b1c1q3")
+    _click(_card_for(host, qb), qapp, visible=True)
+    combo = panel._boost_combo
+    idx = combo.findData("gamma")
+    assert idx >= 0
+    combo.setCurrentIndex(idx)
+    qapp.processEvents()
+    _click(panel._boost_assign_btn, qapp, visible=True)
+    assert cara.expect("prompt_wager")["type"] == "prompt_wager"
+    night.wait_for(
+        lambda: panel._boost_combo.isEnabled() is False,
+        message="boost assignment lock",
+    )
+    for phone in (alice, bob, cara):
+        phone.drain()
+
+    wager_round = c.wager_round
+
+    def assert_boost_unchanged():
+        assert game.boost_team_id == "gamma"
+        assert game.active_wager is None
+        assert game.buzz_team_id is None
+        assert game.buzz_device_id is None
+        assert game.answered is False
+        assert game.scores == {"alpha": 0, "beta": 0, "gamma": 0}
+        assert c._wager_team_id == "gamma"
+        assert c._wager_accepted_round is None
+        assert c.wager_round == wager_round
+
+    # Non-captain wager.
+    alice.send({"type": "wager", "amount": 100})
+    _expect_error(alice, "not_captain")
+    night.pump(0.03)
+    assert_boost_unchanged()
+
+    # Captain of a different (stray) team.
+    bob.send({"type": "wager", "amount": 100})
+    _expect_error(bob, "no_prompt")
+    night.pump(0.03)
+    assert_boost_unchanged()
+
+    # Out-of-range wagers (too high / negative) leave the prompt open.
+    for bad_amount in (1001, -1):
+        cara.send({"type": "wager", "amount": bad_amount})
+        _expect_error(cara, "bad_wager")
+        night.pump(0.03)
+        assert_boost_unchanged()
+
+    # The valid wager still succeeds, proving earlier errors changed nothing.
+    cara.send({"type": "wager", "amount": 300})
+    assert cara.expect("wager_accepted") == {
+        "type": "wager_accepted",
+        "amount": 300,
+    }
+    night.wait_for(
+        lambda: game.buzz_team_id == "gamma", message="valid boost wager accepted"
+    )
+    assert game.active_wager == 300
+    assert game.scores == {"alpha": 0, "beta": 0, "gamma": 0}
+    assert c._wager_team_id is None
+    _click(panel._close_btn, qapp, visible=True)
+    assert game.current_question is None
+    assert game.phase is Phase.PLAYING
+
+    for phone in (alice, bob, cara):
+        phone.drain()
+    _click(panel._start_final_btn, qapp, visible=True)
+    assert game.phase is Phase.FINAL
+    assert bob.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
+    assert cara.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
+    night.pump(0.03)
+    assert not any(
+        m.get("type") == "prompt_fj" for m in alice.collect(0.05)
+    ), "non-captain must not get a prompt_fj"
+
+    def assert_fj_unchanged(expected=None):
+        assert game.fj_submissions == (expected or {})
+        assert game.phase is Phase.FINAL
+        assert game._review_started is False
+        assert game.scores == {"alpha": 0, "beta": 0, "gamma": 0}
+        assert c._fj_submitted == set((expected or {}).keys())
+        assert c._fj_open is True
+
+    assert_fj_unchanged()
+
+    # Non-captain FJ submission.
+    alice.send({"type": "fj_answer", "wager": 0, "answer": "Alice"})
+    _expect_error(alice, "not_captain")
+    night.pump(0.03)
+    assert_fj_unchanged()
+
+    # Over-cap FJ wager (Beta's cap is 0).
+    bob.send({"type": "fj_answer", "wager": 1, "answer": "Too much"})
+    _expect_error(bob, "bad_wager")
+    night.pump(0.03)
+    assert_fj_unchanged()
+
+    # First valid submission is accepted...
+    bob.send({"type": "fj_answer", "wager": 0, "answer": "Right"})
+    assert bob.expect("fj_accepted") == {"type": "fj_accepted"}
+    night.wait_for(
+        lambda: "beta" in game.fj_submissions,
+        message="valid FJ submission processed",
+    )
+    submitted = {"beta": {"wager": 0, "answer": "Right"}}
+    assert_fj_unchanged(submitted)
+    assert "1 / 3" in display.final_display.submissions_label.text()
+
+    # ...and a duplicate submission is rejected without overwriting it.
+    bob.send({"type": "fj_answer", "wager": 0, "answer": "Duplicate"})
+    _expect_error(bob, "duplicate")
+    night.pump(0.05)
+    assert_fj_unchanged(submitted)
+    assert game.fj_submissions["beta"]["answer"] == "Right"
+    assert "1 / 3" in display.final_display.submissions_label.text()
 
 
 def test_final_jeopardy_tie_page(night):
