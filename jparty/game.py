@@ -88,6 +88,7 @@ class Game(QObject):
                                              #      answer, index, total)
     fj_submissions_changed = pyqtSignal()    # a captain submitted / team removed
     fj_judged = pyqtSignal(bool, str)        # (correct, team_id)
+    buzz_released = pyqtSignal()             # floor freed (kicked/removed buzzer)
     game_finished = pyqtSignal(object)       # dict(winners, tie, standings)
     moderator_note = pyqtSignal(str)         # transient status line
     session_changed = pyqtSignal(object)     # Session (loaded in the lobby)
@@ -442,6 +443,15 @@ class Game(QObject):
             self._reopen_buzzers_for_current_question()
         if was_boost:
             self.boost_cancelled.emit()
+        if was_buzz or was_pending:
+            self.buzz_released.emit()
+        if (
+            self.phase is Phase.FINAL
+            and self._review_started
+            and not self.fj_order
+        ):
+            # Last team removed mid-review: don't strand the game in FINAL.
+            self._finish_game()
         self.scores_changed.emit()
         self.fj_submissions_changed.emit()
 
@@ -486,6 +496,7 @@ class Game(QObject):
                 self.moderator_note.emit(
                     "Held buzz released — the kicked device is out."
                 )
+                self.buzz_released.emit()
         if self.buzz_device_id == device_id and self.buzz_team_id is not None:
             self.buzz_team_id = None
             self.buzz_device_name = None
@@ -495,21 +506,26 @@ class Game(QObject):
             self.moderator_note.emit(
                 "Buzzer released — another team can buzz now."
             )
+            self.buzz_released.emit()
 
     # ------------------------------------------------------------------
     # media transport (moderator panel)
     # ------------------------------------------------------------------
 
     def pause_media(self):
+        self._media_paused_by_buzz = False
         self.media.pause()
 
     def resume_media(self):
+        self._media_paused_by_buzz = False
         self.media.resume()
 
     def restart_media(self):
+        self._media_paused_by_buzz = False
         self.media.restart()
 
     def stop_media(self):
+        self._media_paused_by_buzz = False
         self.media.stop()
 
     # ------------------------------------------------------------------

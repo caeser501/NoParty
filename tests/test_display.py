@@ -568,6 +568,34 @@ class TestMediaStateMachine:
         assert fake.state == fake.PlaybackState.PlayingState
         media.deleteLater()
 
+    def test_end_of_media_hides_placeholder_and_restart_restores_it(self, qapp):
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        media._question = SimpleNamespace(type="audio")
+        media._show_message("♪ playing audio…")
+        media._want_playing = True
+        media._on_media_status_changed(QMediaPlayer.MediaStatus.EndOfMedia)
+        assert media._image_label.isHidden()
+        assert media._want_playing is False
+
+        fake._source = QUrl.fromLocalFile("fake.wav")
+        media.restart()
+        assert not media._image_label.isHidden()
+        assert "playing audio" in media._image_label.text()
+        media.deleteLater()
+
+    def test_invalid_audio_media_shows_unavailable(self, qapp):
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        media._question = SimpleNamespace(type="audio")
+        media._show_message("♪ playing audio…")
+        media._on_media_status_changed(QMediaPlayer.MediaStatus.InvalidMedia)
+        assert not media._image_label.isHidden()
+        assert "unavailable" in media._image_label.text()
+        media.deleteLater()
+
     def test_pause_freezes_effect_and_resume_continues(self, qapp, monkeypatch):
         media = QuestionMediaWidget()
         # drive the timer-less effect state directly

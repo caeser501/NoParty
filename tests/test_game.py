@@ -931,12 +931,15 @@ class TestAuditRegressions:
         game, controller, media = start(env)
         q = first_clue(game)
         game.select_clue(q)
+        released = []
+        game.buzz_released.connect(lambda: released.append(True))
         alice = device("Alice", TEAM_A)
         game.handle_event("buzz", {"device": alice})
         assert game.pending_buzz is not None
         game.handle_device_kicked(alice.id)
         assert game.pending_buzz is None
         assert controller.clear_buzz_winner_calls == 1
+        assert len(released) == 1
         game.confirm_read()
         assert game.buzz_team_id is None
 
@@ -948,6 +951,7 @@ class TestAuditRegressions:
         assert game.buzz_device_id is None
         assert media.paused is False  # media resumes for the reopened clue
         assert controller.buzz_open is True
+        assert len(released) == 2
         game.handle_event("buzz", {"device": device("Cara", TEAM_C)})
         assert game.buzz_team_id == TEAM_C
 
@@ -1004,3 +1008,21 @@ class TestAuditRegressions:
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         game.resolve_answer(False)
         assert media.paused is True
+
+    def test_host_transport_during_answering_clears_buzz_pause_flag(self, env):
+        game, controller, media = start(env)
+        game.select_clue(first_clue(game))
+        game.confirm_read()
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        game.resume_media()  # host resumes the buzz-paused media
+        game.pause_media()   # host pauses again
+        game.resolve_answer(True)
+        assert media.paused is True
+
+    def test_removing_all_teams_in_review_finishes_game(self, env):
+        game, controller, media = start(env)
+        game.start_final()
+        game.start_final_review()
+        for team_id in list(game.scores):
+            game.forget_team(team_id)
+        assert game.phase is Phase.FINISHED

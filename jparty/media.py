@@ -301,6 +301,13 @@ class QuestionMediaWidget(QWidget):
             try:
                 self._player.setPosition(0)
                 self._player.play()
+                if (
+                    self._question is not None
+                    and self._question.type in ("audio", "audio_video_reveal")
+                    and (self._question.type == "audio" or not self._video_revealed)
+                    and self._player.source().isValid()
+                ):
+                    self._show_message("♪ playing audio…")
             except Exception:
                 logger.warning("error restarting media", exc_info=True)
 
@@ -362,12 +369,18 @@ class QuestionMediaWidget(QWidget):
             self._resume_playback = False
             if (
                 status == QMediaPlayer.MediaStatus.EndOfMedia
-                and self._image_label.isVisible()
+                and not self._image_label.isHidden()
                 and self._image_label.text().startswith("♪")
             ):
                 # drop the "playing audio…" placeholder once playback ends
                 self._image_label.clear()
                 self._image_label.hide()
+            elif (
+                status == QMediaPlayer.MediaStatus.InvalidMedia
+                and self._question is not None
+                and self._question.type in ("audio", "audio_video_reveal")
+            ):
+                self._show_message("♪ audio unavailable")
 
     @property
     def has_media(self) -> bool:

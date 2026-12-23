@@ -703,16 +703,39 @@ class BuzzerController(QObject):
     # ------------------------------------------------------------------
 
     def poll_events(self):
-        """Drain pending events; called from the GUI thread on a QTimer."""
+        """Drain pending events; called from the GUI thread on a QTimer.
+
+        Buzz/wager/FJ events from a device that has since been kicked (or
+        whose team was removed) are dropped here so a kick landing between
+        the controller accepting a message and the next poll cannot hand the
+        floor to a kicked device.
+        """
         while True:
             try:
                 kind, payload = self._events.get_nowait()
             except queue.Empty:
                 return
+            if kind in ("buzz", "wager", "fj_answer") and not self._device_active(
+                payload
+            ):
+                logger.debug("dropping stale %s event from inactive device", kind)
+                continue
             try:
                 self.event.emit(kind, payload)
             except RuntimeError:
                 logger.exception("failed to emit buzzer event %s", kind)
+
+    def _device_active(self, payload: dict) -> bool:
+        """True unless the event's device is now kicked or has no team."""
+        snap = payload.get("device")
+        device_id = getattr(snap, "id", None)
+        if not device_id:
+            return True
+        with self._lock:
+            for dev in self.devices.values():
+                if dev.id == device_id:
+                    return (not dev.kicked) and dev.team_id in self.teams
+        return True
 
     def make_poll_timer(self):
         from PyQt6.QtCore import QTimer

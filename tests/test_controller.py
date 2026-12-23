@@ -636,6 +636,55 @@ class TestDeviceLifecycle:
         assert len(code) == 4
         assert all(c in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for c in code)
 
+    def test_queued_buzz_dropped_when_device_kicked_before_poll(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            ws = await connect(harness)
+            try:
+                await join(ws, room, "quokkas", "Alice")
+                harness.controller.open_buzzers()
+                opened = await recv(ws)
+                assert opened["type"] == "buzz_open"
+                await ws.write_message(json.dumps({"type": "buzz"}))
+                msg = await recv(ws)
+                assert msg["type"] == "buzz_result"
+                assert msg["accepted"] is True
+                dev = next(iter(harness.controller.devices.values()))
+                harness.controller.kick(dev)
+                harness.events.clear()
+                harness.controller.poll_events()
+                assert harness.events_of("buzz") == []
+            finally:
+                ws.close()
+
+        run(scenario())
+
+    def test_wager_event_carries_round(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            ws = await connect(harness)
+            try:
+                await join(ws, room, "quokkas", "Alice")
+                dev = next(iter(harness.controller.devices.values()))
+                harness.controller.set_captain(dev, True)
+                captain_msg = await recv(ws)
+                assert captain_msg == {"type": "captain_changed", "captain": True}
+                harness.controller.prompt_wager("quokkas", 0, 1000)
+                prompt = await recv(ws)
+                assert prompt["type"] == "prompt_wager"
+                assert harness.controller.wager_round == 1
+                await ws.write_message(json.dumps({"type": "wager", "amount": 250}))
+                accepted = await recv(ws)
+                assert accepted == {"type": "wager_accepted", "amount": 250}
+                wagers = harness.events_of("wager")
+                assert len(wagers) == 1
+                assert wagers[0]["amount"] == 250
+                assert wagers[0]["round"] == 1
+            finally:
+                ws.close()
+
+        run(scenario())
+
 
 class TestLocalIp:
     def test_socket_creation_failure_is_contained(self, monkeypatch):
