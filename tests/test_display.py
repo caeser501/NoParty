@@ -408,6 +408,7 @@ class TestWindows:
         assert controller.teams == {"solo": {"id": "solo", "name": "Solo Team"}}
         assert win.setup.board_list.count() == 3
         assert "Second Session" in win.header_label.text() or win.current_page == "setup"
+        assert "Second Session" in win.moderator._title_label.text()
         assert game.session is new_session
         win.deleteLater()
 

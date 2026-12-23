@@ -8,13 +8,27 @@ from PyQt6.QtWidgets import QMessageBox, QApplication
 import webbrowser
 from urllib.parse import quote
 from jparty.version import version
-from jparty.environ import root
 
 if getattr(sys, "frozen", False):
-    log_filename = os.path.join(root, "latest.log")
+    _base_log_dir = os.path.dirname(sys.executable)
 else:
     # keep the dev log in the working directory, not inside the package
-    log_filename = os.path.join(os.getcwd(), "latest.log")
+    _base_log_dir = os.getcwd()
+
+
+def _pick_log_path() -> str:
+    candidate = os.path.join(_base_log_dir, "latest.log")
+    try:
+        with open(candidate, "a", encoding="utf-8"):
+            pass
+        return candidate
+    except OSError:
+        import tempfile
+
+        return os.path.join(tempfile.gettempdir(), "noparty-latest.log")
+
+
+log_filename = _pick_log_path()
 logging.basicConfig(
     format="%(asctime)s,%(msecs)03d %(levelname)-8s [%(filename)s:%(lineno)d] %(message)s",
     datefmt="%Y-%m-%d:%H:%M:%S",
@@ -41,14 +55,17 @@ def show_exception_box(log_msg):
         button = QMessageBox.critical(
             None,
             "Crashed!",
-            "It looks like JParty ran into a problem. Do you want to send a report? (I would really appreciate it!)",
+            "It looks like NoParty ran into a problem. Do you want to send a report?",
             buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             defaultButton=QMessageBox.StandardButton.Yes,
         )
         if button is QMessageBox.StandardButton.Yes:
-            with open(log_filename, "r") as f:
-                logdata = f.read()
-            message = f"""JPARTY ERROR REPORT:
+            try:
+                with open(log_filename, "r", encoding="utf-8", errors="replace") as f:
+                    logdata = f.read()
+            except OSError:
+                logdata = "(could not read log file)"
+            message = f"""NOPARTY ERROR REPORT:
 
 Version: {version}
 Platform: {platform.platform()}
@@ -59,7 +76,7 @@ Platform: {platform.platform()}
 {logdata}
 """
 
-            mailto("me@stuartthomas.us", "JParty Error Report", message)
+            mailto("me@stuartthomas.us", "NoParty Error Report", message)
     else:
         log.debug("No QApplication instance available.")
 

@@ -10,7 +10,6 @@ marshal sends onto the tornado loop with ``call_soon_threadsafe``.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import queue
 import secrets
@@ -37,15 +36,39 @@ def generate_room_code() -> str:
 
 def local_ip() -> str:
     """Best-effort LAN IP of this machine (no packet is actually sent)."""
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    for target in (
+        ("8.8.8.8", 80),
+        ("10.255.255.255", 1),
+        ("192.168.0.1", 1),
+        ("172.16.0.1", 1),
+    ):
         try:
-            s.connect(("8.8.8.8", 80))
-            return s.getsockname()[0]
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        except OSError:
+            continue
+        try:
+            s.connect(target)
+            ip = s.getsockname()[0]
+            if _usable_lan_ip(ip):
+                return ip
+        except OSError:
+            pass
         finally:
             s.close()
+    # Offline (no default route): fall back to the hostname's IPv4 address.
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if _usable_lan_ip(ip):
+                return ip
     except OSError:
-        return "127.0.0.1"
+        pass
+    return "127.0.0.1"
+
+
+def _usable_lan_ip(ip: str) -> bool:
+    """True for a non-loopback, non-link-local IPv4 address."""
+    return bool(ip) and not ip.startswith(("127.", "169.254."))
 
 
 class Device:

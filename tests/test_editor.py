@@ -274,7 +274,13 @@ class TestSessionEditor:
         assert all(t["name"] != "Quizzy Quokkas" for t in dlg.data["teams"])
         dlg.deleteLater()
 
-    def test_board_multiplier_add_remove_and_preview(self, qapp, tmp_path):
+    def test_board_multiplier_add_remove_and_preview(
+        self, qapp, tmp_path, monkeypatch
+    ):
+        infos = []
+        monkeypatch.setattr(
+            QMessageBox, "information", lambda *a, **k: infos.append(a)
+        )
         dlg = SessionEditorDialog(new_session_data("S"), tmp_path)
         assert dlg.board_list.count() == 1
         assert len(dlg.cell_buttons) == 25
@@ -294,9 +300,10 @@ class TestSessionEditor:
 
         dlg._on_remove_board()
         assert dlg.board_list.count() == 1
-        # cannot remove the last board
+        # cannot remove the last board (shows an information dialog, never blocks)
         dlg._on_remove_board()
         assert dlg.board_list.count() == 1
+        assert infos
         dlg.deleteLater()
 
     def test_edit_question_updates_board_cell(self, qapp, tmp_path, monkeypatch):

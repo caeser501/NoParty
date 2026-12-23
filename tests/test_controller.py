@@ -635,3 +635,61 @@ class TestDeviceLifecycle:
         code = harness.controller.room_code
         assert len(code) == 4
         assert all(c in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for c in code)
+
+
+class TestLocalIp:
+    def test_socket_creation_failure_is_contained(self, monkeypatch):
+        import jparty.controller as ctrl
+
+        def boom(*_a, **_k):
+            raise OSError("no sockets")
+
+        monkeypatch.setattr(ctrl.socket, "socket", boom)
+        monkeypatch.setattr(ctrl.socket, "getaddrinfo", boom)
+        assert ctrl.local_ip() == "127.0.0.1"
+
+    def test_returns_lan_ip(self, monkeypatch):
+        import jparty.controller as ctrl
+
+        class FakeSocket:
+            def connect(self, target):
+                pass
+
+            def getsockname(self):
+                return ("192.168.1.20", 0)
+
+            def close(self):
+                pass
+
+        monkeypatch.setattr(ctrl.socket, "socket", lambda *a, **k: FakeSocket())
+        assert ctrl.local_ip() == "192.168.1.20"
+
+    def test_skips_link_local_addresses(self, monkeypatch):
+        import jparty.controller as ctrl
+
+        class FakeSocket:
+            def connect(self, target):
+                pass
+
+            def getsockname(self):
+                return ("169.254.83.107", 0)
+
+            def close(self):
+                pass
+
+        monkeypatch.setattr(ctrl.socket, "socket", lambda *a, **k: FakeSocket())
+        monkeypatch.setattr(
+            ctrl.socket,
+            "getaddrinfo",
+            lambda *a, **k: [(2, 1, 6, "", ("169.254.83.107", 0))],
+        )
+        assert ctrl.local_ip() == "127.0.0.1"
+
+    def test_usable_ip_filter(self):
+        from jparty.controller import _usable_lan_ip
+
+        assert _usable_lan_ip("192.168.1.5")
+        assert _usable_lan_ip("10.0.0.2")
+        assert not _usable_lan_ip("127.0.0.1")
+        assert not _usable_lan_ip("169.254.1.2")
+        assert not _usable_lan_ip("")

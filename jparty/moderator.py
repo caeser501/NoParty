@@ -90,9 +90,9 @@ class ModeratorPanel(QWidget):
 
         # ---- header ------------------------------------------------------
         header = QHBoxLayout()
-        title = _bold(QLabel(f"Moderator — {self.session.name}"))
-        title.setStyleSheet("font-size: 16px;")
-        header.addWidget(title)
+        self._title_label = _bold(QLabel(f"Moderator — {self.session.name}"))
+        self._title_label.setStyleSheet("font-size: 16px;")
+        header.addWidget(self._title_label)
         header.addStretch(1)
         self._board_label = QLabel()
         header.addWidget(self._board_label)
@@ -559,6 +559,7 @@ class ModeratorPanel(QWidget):
 
     def _refresh_header(self):
         g = self.game
+        self._title_label.setText(f"Moderator — {self.session.name}")
         parts = [f"Phase: {g.phase.value.upper()}"]
         if g.board_order:
             parts.append(
