@@ -26,7 +26,7 @@ import subprocess
 import sys
 from urllib.parse import parse_qs, urlparse
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QPixmap
 from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PyQt6.QtMultimediaWidgets import QVideoWidget
@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from jparty.icons import get_icon
 from jparty.session import Question, Session
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,8 @@ class QuestionMediaWidget(QWidget):
         self._spotify_label.hide()
         self._layout.addWidget(self._spotify_label)
         self._spotify_button = QPushButton("Open in Spotify app", self)
+        self._spotify_button.setIcon(get_icon("spotify"))
+        self._spotify_button.setIconSize(QSize(16, 16))
         self._spotify_button.hide()
         self._spotify_button.clicked.connect(self.open_spotify)
         spotify_row = QHBoxLayout()

@@ -20,7 +20,7 @@ import re
 import shutil
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -45,6 +45,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from jparty.icons import get_icon
 from jparty.session import (
     BASE_VALUES,
     BOARD_CATEGORIES,
@@ -55,6 +56,21 @@ from jparty.session import (
     validate_session,
     write_session_json,
 )
+
+
+def _icon(btn, name: str, size: int = 14):
+    btn.setIcon(get_icon(name))
+    btn.setIconSize(QSize(size, size))
+    return btn
+
+
+def _style_dialog_buttons(buttons: QDialogButtonBox):
+    save = buttons.button(QDialogButtonBox.StandardButton.Save)
+    cancel = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+    if save is not None:
+        _icon(save, "check")
+    if cancel is not None:
+        _icon(cancel, "cross")
 
 #: media fields required by each question type
 _REQUIRED_MEDIA = {
@@ -262,6 +278,7 @@ class QuestionEditorDialog(QDialog):
             | QDialogButtonBox.StandardButton.Cancel
         )
         self.buttons = buttons
+        _style_dialog_buttons(buttons)
         buttons.accepted.connect(self._on_save)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -280,7 +297,7 @@ class QuestionEditorDialog(QDialog):
         edit = QLineEdit(self.data.get(field, "") or "")
         edit.setPlaceholderText(f"media/… (or pick a file)")
         lay.addWidget(edit, 1)
-        browse = QPushButton("Browse…")
+        browse = _icon(QPushButton("Browse…"), "folder")
         browse.clicked.connect(lambda _=False, f=field: self._browse_media(f))
         lay.addWidget(browse)
         parent_layout.addWidget(row)
@@ -468,6 +485,7 @@ class SessionEditorDialog(QDialog):
             QDialogButtonBox.StandardButton.Save
             | QDialogButtonBox.StandardButton.Cancel
         )
+        _style_dialog_buttons(self.buttons)
         self.buttons.accepted.connect(self._on_save)
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
@@ -499,13 +517,13 @@ class SessionEditorDialog(QDialog):
         self.team_edit.setPlaceholderText("Team name")
         self.team_edit.returnPressed.connect(self._on_add_team)
         row.addWidget(self.team_edit, 1)
-        self.add_team_btn = QPushButton("Add team")
+        self.add_team_btn = _icon(QPushButton("Add team"), "add")
         self.add_team_btn.clicked.connect(self._on_add_team)
         row.addWidget(self.add_team_btn)
-        self.rename_team_btn = QPushButton("Rename")
+        self.rename_team_btn = _icon(QPushButton("Rename"), "edit")
         self.rename_team_btn.clicked.connect(self._on_rename_team)
         row.addWidget(self.rename_team_btn)
-        self.remove_team_btn = QPushButton("Remove")
+        self.remove_team_btn = _icon(QPushButton("Remove"), "remove")
         self.remove_team_btn.clicked.connect(self._on_remove_team)
         row.addWidget(self.remove_team_btn)
         lay.addLayout(row)
@@ -569,10 +587,10 @@ class SessionEditorDialog(QDialog):
         self.board_list.currentRowChanged.connect(self._on_board_selected)
         left.addWidget(self.board_list, 1)
         b_row = QHBoxLayout()
-        self.add_board_btn = QPushButton("Add board")
+        self.add_board_btn = _icon(QPushButton("Add board"), "add")
         self.add_board_btn.clicked.connect(self._on_add_board)
         b_row.addWidget(self.add_board_btn)
-        self.remove_board_btn = QPushButton("Remove")
+        self.remove_board_btn = _icon(QPushButton("Remove"), "remove")
         self.remove_board_btn.clicked.connect(self._on_remove_board)
         b_row.addWidget(self.remove_board_btn)
         left.addLayout(b_row)

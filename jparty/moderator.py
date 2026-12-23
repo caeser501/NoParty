@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -41,9 +41,16 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty.game import Phase
+from jparty.icons import get_icon
 from jparty.session import Team
 
 logger = logging.getLogger(__name__)
+
+
+def _icon(btn, name: str, size: int = 16):
+    btn.setIcon(get_icon(name))
+    btn.setIconSize(QSize(size, size))
+    return btn
 
 
 def _bold(label: QLabel) -> QLabel:
@@ -111,7 +118,7 @@ class ModeratorPanel(QWidget):
         root.addWidget(self._note_label)
 
         qr_row = QHBoxLayout()
-        self._qr_btn = QPushButton("Show join QR")
+        self._qr_btn = _icon(QPushButton("Show join QR"), "qr")
         self._qr_btn.setToolTip(
             "Show the lobby QR code / room code on the player display to let "
             "phones rejoin (only when no clue is open)"
@@ -161,10 +168,10 @@ class ModeratorPanel(QWidget):
         clue_lay.addWidget(self._clue_status)
 
         clue_btn_row = QHBoxLayout()
-        self._close_btn = QPushButton("Close clue")
+        self._close_btn = _icon(QPushButton("Close clue"), "back")
         self._close_btn.clicked.connect(self._on_close_clue)
         clue_btn_row.addWidget(self._close_btn)
-        self._reveal_btn = QPushButton("Show answer")
+        self._reveal_btn = _icon(QPushButton("Show answer"), "eye")
         self._reveal_btn.setToolTip("Reveal the answer on the player display")
         self._reveal_btn.clicked.connect(self._on_reveal_answer)
         clue_btn_row.addWidget(self._reveal_btn)
@@ -172,10 +179,10 @@ class ModeratorPanel(QWidget):
         clue_lay.addLayout(clue_btn_row)
 
         judge_row = QHBoxLayout()
-        self._correct_btn = QPushButton("✓ Correct")
+        self._correct_btn = _icon(QPushButton("Correct"), "check")
         self._correct_btn.clicked.connect(lambda: self._judge_clue(True))
         judge_row.addWidget(self._correct_btn)
-        self._wrong_btn = QPushButton("✗ Wrong")
+        self._wrong_btn = _icon(QPushButton("Wrong"), "cross")
         self._wrong_btn.clicked.connect(lambda: self._judge_clue(False))
         judge_row.addWidget(self._wrong_btn)
         judge_row.addStretch(1)
@@ -191,10 +198,10 @@ class ModeratorPanel(QWidget):
         boost_row.addWidget(self._boost_combo, 1)
         clue_lay.addLayout(boost_row)
         boost_btn_row = QHBoxLayout()
-        self._boost_assign_btn = QPushButton("Assign boost")
+        self._boost_assign_btn = _icon(QPushButton("Assign boost"), "boost")
         self._boost_assign_btn.clicked.connect(self._on_assign_boost)
         boost_btn_row.addWidget(self._boost_assign_btn)
-        self._boost_cancel_btn = QPushButton("Cancel boost")
+        self._boost_cancel_btn = _icon(QPushButton("Cancel boost"), "cross")
         self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
         boost_btn_row.addWidget(self._boost_cancel_btn)
         boost_btn_row.addStretch(1)
@@ -219,23 +226,23 @@ class ModeratorPanel(QWidget):
         fj_lay.addWidget(self._fj_info)
 
         fj_row = QHBoxLayout()
-        self._start_final_btn = QPushButton("Start Final Jeopardy")
+        self._start_final_btn = _icon(QPushButton("Start Final Jeopardy"), "play")
         self._start_final_btn.clicked.connect(self._on_start_final)
         fj_row.addWidget(self._start_final_btn)
         fj_row.addStretch(1)
         fj_lay.addLayout(fj_row)
-        self._start_review_btn = QPushButton("Start review")
+        self._start_review_btn = _icon(QPushButton("Start review"), "next")
         self._start_review_btn.clicked.connect(self._on_start_review)
         fj_lay.addWidget(self._start_review_btn)
 
         fj_judge_row = QHBoxLayout()
-        self._fj_correct_btn = QPushButton("✓ Correct")
+        self._fj_correct_btn = _icon(QPushButton("Correct"), "check")
         self._fj_correct_btn.clicked.connect(lambda: self._judge_fj(True))
         fj_judge_row.addWidget(self._fj_correct_btn)
-        self._fj_wrong_btn = QPushButton("✗ Wrong")
+        self._fj_wrong_btn = _icon(QPushButton("Wrong"), "cross")
         self._fj_wrong_btn.clicked.connect(lambda: self._judge_fj(False))
         fj_judge_row.addWidget(self._fj_wrong_btn)
-        self._fj_next_btn = QPushButton("Next team →")
+        self._fj_next_btn = _icon(QPushButton("Next team"), "next")
         self._fj_next_btn.clicked.connect(self._on_fj_next)
         fj_judge_row.addWidget(self._fj_next_btn)
         fj_judge_row.addStretch(1)
@@ -244,34 +251,34 @@ class ModeratorPanel(QWidget):
         left.addWidget(fj_group)
 
         game_row = QHBoxLayout()
-        self._skip_board_btn = QPushButton("Skip board…")
+        self._skip_board_btn = _icon(QPushButton("Skip board…"), "skip")
         self._skip_board_btn.clicked.connect(self._on_skip_board)
         game_row.addWidget(self._skip_board_btn)
-        self._reset_btn = QPushButton("Reset to lobby…")
+        self._reset_btn = _icon(QPushButton("Reset to lobby…"), "reset")
         self._reset_btn.clicked.connect(self._on_reset)
         game_row.addWidget(self._reset_btn)
         game_row.addStretch(1)
 
         # ================= buzzers, media, teams =========================
         controls_row = QHBoxLayout()
-        self._buzzer_btn = QPushButton("Open buzzers")
+        self._buzzer_btn = _icon(QPushButton("Open buzzers"), "buzzer")
         self._buzzer_btn.clicked.connect(self._on_toggle_buzzers)
         controls_row.addWidget(self._buzzer_btn)
-        self._pause_btn = QPushButton("Pause media")
+        self._pause_btn = _icon(QPushButton("Pause media"), "pause")
         self._pause_btn.clicked.connect(self._on_pause_resume)
         controls_row.addWidget(self._pause_btn)
-        self._stop_btn = QPushButton("Stop")
+        self._stop_btn = _icon(QPushButton("Stop"), "stop")
         self._stop_btn.clicked.connect(self.game.stop_media)
         controls_row.addWidget(self._stop_btn)
         controls_row.addStretch(1)
         right.addLayout(controls_row)
 
         media_row = QHBoxLayout()
-        self._replay_btn = QPushButton("Replay media")
+        self._replay_btn = _icon(QPushButton("Replay media"), "replay")
         self._replay_btn.setToolTip("Replay this video/audio/effect from the start")
         self._replay_btn.clicked.connect(self.game.restart_media)
         media_row.addWidget(self._replay_btn)
-        self._spotify_btn = QPushButton("Open in Spotify app")
+        self._spotify_btn = _icon(QPushButton("Open in Spotify app"), "spotify")
         self._spotify_btn.setToolTip(
             "Open this question's link directly in the Spotify desktop app"
         )
@@ -305,7 +312,7 @@ class ModeratorPanel(QWidget):
         self._add_team_edit.setPlaceholderText("New team name")
         self._add_team_edit.returnPressed.connect(self._on_add_team)
         add_row.addWidget(self._add_team_edit, 1)
-        self._add_team_btn = QPushButton("Add team")
+        self._add_team_btn = _icon(QPushButton("Add team"), "add")
         self._add_team_btn.clicked.connect(self._on_add_team)
         add_row.addWidget(self._add_team_btn)
         right.addLayout(add_row)
@@ -849,10 +856,10 @@ class ModeratorPanel(QWidget):
         self._pause_btn.setEnabled(media_controls)
         self._stop_btn.setEnabled(has_transport)
         self._replay_btn.setEnabled(has_transport)
-        self._spotify_btn.setEnabled(is_spotify)
-        self._pause_btn.setText(
-            "Resume media" if g.media.paused else "Pause media"
-        )
+        self._spotify_btn.setEnabled(is_spotify and visible)
+        paused = g.media.paused
+        self._pause_btn.setText("Resume media" if paused else "Pause media")
+        self._pause_btn.setIcon(get_icon("play" if paused else "pause"))
 
     # ---- team cards ------------------------------------------------------
 
@@ -947,14 +954,14 @@ class ModeratorPanel(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(4)
-        minus_btn = QPushButton("-")
+        minus_btn = _icon(QPushButton(), "minus", 14)
         minus_btn.setToolTip("Deduct the adjustment amount")
         minus_btn.clicked.connect(
             lambda _=False, tid=team.id: self._adjust_score(tid, -1)
         )
         btn_row.addWidget(minus_btn)
 
-        plus_btn = QPushButton("+")
+        plus_btn = _icon(QPushButton(), "plus", 14)
         plus_btn.setToolTip("Add the adjustment amount")
         plus_btn.clicked.connect(
             lambda _=False, tid=team.id: self._adjust_score(tid, 1)
@@ -965,13 +972,13 @@ class ModeratorPanel(QWidget):
         minus_btn.setEnabled(can_adjust)
         plus_btn.setEnabled(can_adjust)
 
-        rename_btn = QPushButton("Rename")
+        rename_btn = _icon(QPushButton("Rename"), "edit")
         rename_btn.setEnabled(can_edit_roster)
         rename_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_rename_team(tid)
         )
         btn_row.addWidget(rename_btn)
-        remove_btn = QPushButton("Remove")
+        remove_btn = _icon(QPushButton("Remove"), "remove")
         remove_btn.setEnabled(can_edit_roster)
         remove_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_remove_team(tid)
@@ -1018,14 +1025,14 @@ class ModeratorPanel(QWidget):
             )
             row.addWidget(combo)
 
-        cap_btn = QPushButton("Captain ✓" if device.captain else "Make captain")
+        cap_btn = _icon(QPushButton("Captain" if device.captain else "Make captain"), "star", 14)
         cap_btn.setEnabled(online)
         cap_btn.clicked.connect(
             lambda _=False, d=device: self._on_toggle_captain(d)
         )
         row.addWidget(cap_btn)
 
-        kick_btn = QPushButton("Kick")
+        kick_btn = _icon(QPushButton("Kick"), "kick", 14)
         kick_btn.clicked.connect(lambda _=False, d=device: self._on_kick_device(d))
         row.addWidget(kick_btn)
         return row

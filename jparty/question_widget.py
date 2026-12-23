@@ -1,9 +1,11 @@
 """Player-facing question stage.
 
 Shows the category, value, boost badge, the shared question media widget
-(:attr:`Game.media`) and the question text. The question is visible from the
-moment the clue opens; any buzz pauses media/effects immediately. After
-judging, the answer and a correct/wrong banner are shown.
+(:attr:`Game.media`) and the question text. Normal clues are visible
+immediately; boost clues stay hidden (with their media) until the wager is
+accepted and the host reveals the question. Any buzz pauses media/effects
+immediately. After judging, the answer (only on correct or host reveal) and a
+correct/wrong banner are shown.
 """
 
 from __future__ import annotations
@@ -133,6 +135,8 @@ class QuestionWidget(QWidget):
             self.status_label.setText("")
             self.boost_badge.hide()
             self._set_result_property(None)
+            if self.media is not None:
+                self.media.setVisible(True)
             return
 
         self.category_label.setText(self._category_name(q).upper())

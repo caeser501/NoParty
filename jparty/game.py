@@ -13,8 +13,10 @@ in :meth:`Game.handle_event`.
 Clue flow (moderator-driven — there is no "player in control" logic):
 
 1. The moderator picks a clue on the board (:meth:`Game.select_clue`).
-   Its media loads and starts; the buzzers open for every team; the question
-   is visible on the player display while the host reads it.
+   Its media loads and starts; the buzzers open for every team; the clue is
+   visible on the player display. Boost clues instead stay hidden (with
+   their media paused) until the captain's wager is accepted and the host
+   calls :meth:`Game.reveal_boost_question`.
 2. A buzz pauses all media/effects (buzz rule 2.3) and marks the winning
    team; there is no read-confirmation step.
 3. The host judges correct/wrong (:meth:`Game.resolve_answer`):
@@ -325,6 +327,7 @@ class Game(QObject):
         self.active_wager = None
         self._boost_cancelled = True
         self.controller.open_buzzers()
+        self._media_paused_by_buzz = False
         try:
             self.media.resume()
         except Exception:
@@ -410,9 +413,11 @@ class Game(QObject):
             or self._boost_cancelled
             or self.boost_question_revealed
             or self.active_wager is None
+            or self.buzz_team_id is None
         ):
             return
         self.boost_question_revealed = True
+        self._media_paused_by_buzz = False
         try:
             self.media.resume()
         except Exception:
@@ -460,6 +465,7 @@ class Game(QObject):
             return
         had_question = self.current_question is not None
         self._teardown_question()
+        self._clear_join_screen()
         if had_question:
             self.question_closed.emit()
         self._finish_board(board)
@@ -610,6 +616,10 @@ class Game(QObject):
             return
         self.awaiting_rebuzz = False
         self.answered = True
+        self.buzz_team_id = None
+        self.buzz_device_name = None
+        self.buzz_device_id = None
+        self.controller.close_buzzers()
         self.question_visibility_changed.emit()
 
     def _pause_media_for_buzz(self):

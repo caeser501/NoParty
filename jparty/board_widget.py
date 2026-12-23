@@ -9,7 +9,7 @@ Boost clues are marked with a star on the host board only.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import (
     QFrame,
@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 
 from jparty.audio import play_wave
 from jparty.game import Phase
+from jparty.icons import get_icon
 from jparty.session import BOARD_CATEGORIES, BOARD_QUESTIONS
 from jparty.style import CARDPAL, DARKBLUE, JBLUE, MyLabel
 
@@ -150,9 +151,12 @@ class ClueTileControls(QFrame):
         self.grid.setContentsMargins(4, 4, 4, 4)
         self.grid.setSpacing(2)
 
-        def make(text, slot):
-            btn = QPushButton(text, self)
+        def make(icon_name, tooltip, slot):
+            btn = QPushButton(self)
             btn.setObjectName("clueTileButton")
+            btn.setIcon(get_icon(icon_name))
+            btn.setIconSize(QSize(16, 16))
+            btn.setToolTip(tooltip)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setSizePolicy(
                 QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
@@ -160,15 +164,17 @@ class ClueTileControls(QFrame):
             btn.clicked.connect(slot)
             return btn
 
-        self.correct_btn = make("✓ Correct", lambda: game.resolve_answer(True))
-        self.wrong_btn = make("✗ Wrong", lambda: game.resolve_answer(False))
-        self.reveal_question_btn = make("Reveal question", game.reveal_boost_question)
-        self.cancel_boost_btn = make("Cancel boost", game.cancel_boost)
-        self.show_answer_btn = make("Show answer", game.reveal_answer)
-        self.pause_btn = make("Pause", self._toggle_pause)
-        self.replay_btn = make("Replay", game.restart_media)
-        self.spotify_btn = make("Spotify", game.open_spotify)
-        self.close_btn = make("Close", game.close_question)
+        self.correct_btn = make("check", "Correct", lambda: game.resolve_answer(True))
+        self.wrong_btn = make("cross", "Wrong", lambda: game.resolve_answer(False))
+        self.reveal_question_btn = make(
+            "eye", "Reveal question", game.reveal_boost_question
+        )
+        self.cancel_boost_btn = make("boost", "Cancel boost", game.cancel_boost)
+        self.show_answer_btn = make("eye", "Show answer", game.reveal_answer)
+        self.pause_btn = make("pause", "Pause", self._toggle_pause)
+        self.replay_btn = make("replay", "Replay", game.restart_media)
+        self.spotify_btn = make("spotify", "Open in Spotify app", game.open_spotify)
+        self.close_btn = make("back", "Close clue", game.close_question)
         self._buttons = [
             self.correct_btn,
             self.wrong_btn,
@@ -214,7 +220,6 @@ class ClueTileControls(QFrame):
             and not g._boost_cancelled
             and not g.answered
             and not g.answer_revealed
-            and g.boost_team_id is not None
             and g.buzz_team_id is None
         )
         media_controls = q.type != "text" and not boost_hidden
@@ -223,14 +228,17 @@ class ClueTileControls(QFrame):
         self.reveal_question_btn.setVisible(reveal_q)
         self.cancel_boost_btn.setVisible(cancel_boost)
         self.pause_btn.setVisible(media_controls)
-        self.pause_btn.setText("Resume" if g.media.paused else "Pause")
+        paused = g.media.paused
+        self.pause_btn.setIcon(get_icon("play" if paused else "pause"))
+        self.pause_btn.setToolTip("Resume" if paused else "Pause")
         self.replay_btn.setVisible(media_controls and q.type != "spotify")
         self.spotify_btn.setVisible(q.type == "spotify" and not boost_hidden)
         self.show_answer_btn.setVisible(not g.answer_revealed and not boost_hidden)
         self.close_btn.setVisible(True)
 
         while self.grid.count():
-            self.grid.takeAt(0)
+            item = self.grid.takeAt(0)
+            del item
         shown = [b for b in self._buttons if not b.isHidden()]
         for i, btn in enumerate(shown):
             self.grid.addWidget(btn, i // 2, i % 2)

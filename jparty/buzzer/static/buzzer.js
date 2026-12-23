@@ -180,9 +180,12 @@
 
     function saveLastName(name) {
         name = (name || "").trim();
-        if (!name) return;
         try {
-            window.localStorage.setItem(LAST_NAME_KEY, name);
+            if (name) {
+                window.localStorage.setItem(LAST_NAME_KEY, name);
+            } else {
+                window.localStorage.removeItem(LAST_NAME_KEY);
+            }
         } catch (e) {
             // Private mode / storage disabled: ignore.
         }
@@ -362,6 +365,7 @@
                 if (state.lastJoin) {
                     if (msg.token) state.lastJoin.token = msg.token;
                     if (state.teamId) state.lastJoin.team_id = state.teamId;
+                    saveLastName(state.lastJoin.name);
                 }
                 requestWakeLock();
                 if (msg.game_started) {
@@ -609,7 +613,6 @@
     function sendJoin(room, name, teamId) {
         if (state.joining) return true;
         state.joining = true;
-        saveLastName(name);
         var ok = send({
             type: "join",
             room_code: room,

@@ -241,10 +241,10 @@ class TestMediaAndBoostClicks:
         assert controls.replay_btn.isVisible()
         _click(controls.pause_btn, ui.qapp)
         assert ui.media.paused is True
-        assert controls.pause_btn.text() == "Resume"
+        assert controls.pause_btn.toolTip() == "Resume"
         _click(controls.pause_btn, ui.qapp)
         assert ui.media.paused is False
-        assert controls.pause_btn.text() == "Pause"
+        assert controls.pause_btn.toolTip() == "Pause"
         _click(controls.replay_btn, ui.qapp)
         _click(controls.close_btn, ui.qapp)
         assert ui.game.current_question is None

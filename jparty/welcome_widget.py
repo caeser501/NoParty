@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import segno
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -35,6 +35,7 @@ from jparty.editor import (
     _slug,
     new_session_data,
 )
+from jparty.icons import get_icon
 from jparty.session import (
     SessionError,
     default_sessions_root,
@@ -42,6 +43,12 @@ from jparty.session import (
     load_session,
     session_to_dict,
 )
+
+
+def _icon(btn, name: str, size: int = 14):
+    btn.setIcon(get_icon(name))
+    btn.setIconSize(QSize(size, size))
+    return btn
 
 
 def make_qr_pixmap(data: str, size: int = 300) -> QPixmap:
@@ -220,21 +227,21 @@ class SessionSetupWidget(QWidget):
         )
         self.session_combo.activated.connect(self._on_combo_activated)
         session_row.addWidget(self.session_combo, 1)
-        self.browse_btn = QPushButton("Open folder…")
+        self.browse_btn = _icon(QPushButton("Open folder…"), "folder")
         self.browse_btn.clicked.connect(self._on_browse)
         session_row.addWidget(self.browse_btn)
-        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn = _icon(QPushButton("Refresh"), "reset")
         self.refresh_btn.clicked.connect(self._on_refresh)
         session_row.addWidget(self.refresh_btn)
         root.addLayout(session_row)
 
         action_row = QHBoxLayout()
         action_row.addStretch(1)
-        self.edit_session_btn = QPushButton("Edit session…")
+        self.edit_session_btn = _icon(QPushButton("Edit session…"), "edit")
         self.edit_session_btn.setToolTip("Edit this session's teams, boards and clues")
         self.edit_session_btn.clicked.connect(self._on_edit_session)
         action_row.addWidget(self.edit_session_btn)
-        self.new_session_btn = QPushButton("New session…")
+        self.new_session_btn = _icon(QPushButton("New session…"), "add")
         self.new_session_btn.setToolTip("Create a new session folder in the editor")
         self.new_session_btn.clicked.connect(self._on_new_session)
         action_row.addWidget(self.new_session_btn)
@@ -268,11 +275,11 @@ class SessionSetupWidget(QWidget):
         list_row.addWidget(self.board_list, 1)
 
         order_col = QVBoxLayout()
-        self.up_btn = QPushButton("▲")
+        self.up_btn = _icon(QPushButton(), "up")
         self.up_btn.setToolTip("Move the selected board up")
         self.up_btn.clicked.connect(lambda: self._move_board(-1))
         order_col.addWidget(self.up_btn)
-        self.down_btn = QPushButton("▼")
+        self.down_btn = _icon(QPushButton(), "down")
         self.down_btn.setToolTip("Move the selected board down")
         self.down_btn.clicked.connect(lambda: self._move_board(1))
         order_col.addWidget(self.down_btn)
@@ -281,7 +288,7 @@ class SessionSetupWidget(QWidget):
         boards_lay.addLayout(list_row, 1)
         root.addWidget(boards_group, 1)
 
-        self.start_btn = QPushButton("Start game")
+        self.start_btn = _icon(QPushButton("Start game"), "play", 18)
         self.start_btn.setObjectName("primaryButton")
         self.start_btn.setMinimumHeight(44)
         self.start_btn.clicked.connect(self._on_start)
