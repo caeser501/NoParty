@@ -169,7 +169,7 @@ class ClueTileControls(QFrame):
         self.reveal_question_btn = make(
             "eye", "Reveal question", game.reveal_boost_question
         )
-        self.cancel_boost_btn = make("boost", "Cancel boost", game.cancel_boost)
+        self.cancel_boost_btn = make("cross", "Cancel boost", game.cancel_boost)
         self.show_answer_btn = make("eye", "Show answer", game.reveal_answer)
         self.pause_btn = make("pause", "Pause", self._toggle_pause)
         self.replay_btn = make("replay", "Replay", game.restart_media)

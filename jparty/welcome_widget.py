@@ -45,8 +45,8 @@ from jparty.session import (
 )
 
 
-def _icon(btn, name: str, size: int = 14):
-    btn.setIcon(get_icon(name))
+def _icon(btn, name: str, size: int = 14, tint: str | None = None):
+    btn.setIcon(get_icon(name, tint))
     btn.setIconSize(QSize(size, size))
     return btn
 
@@ -288,7 +288,7 @@ class SessionSetupWidget(QWidget):
         boards_lay.addLayout(list_row, 1)
         root.addWidget(boards_group, 1)
 
-        self.start_btn = _icon(QPushButton("Start game"), "play", 18)
+        self.start_btn = _icon(QPushButton("Start game"), "play", 18, "#1a1427")
         self.start_btn.setObjectName("primaryButton")
         self.start_btn.setMinimumHeight(44)
         self.start_btn.clicked.connect(self._on_start)

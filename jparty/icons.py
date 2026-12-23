@@ -11,10 +11,10 @@ from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 from jparty import theme
 
-_CACHE: dict[str, QIcon] = {}
+_CACHE: dict[tuple[str, str | None], QIcon] = {}
 
 
-def _draw(name: str, size: int) -> QPixmap:
+def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -23,8 +23,8 @@ def _draw(name: str, size: int) -> QPixmap:
     u = s / 24.0  # design on a 24px grid
     p.scale(u, u)
 
-    text = QColor(theme.TEXT)
-    accent = QColor(theme.ACCENT)
+    text = QColor(tint or theme.TEXT)
+    accent = QColor(tint or theme.ACCENT)
     good = QColor(theme.GOOD)
     bad = QColor(theme.BAD)
     muted = QColor(theme.MUTED)
@@ -137,7 +137,7 @@ def _draw(name: str, size: int) -> QPixmap:
         path.closeSubpath()
         p.drawPath(path)
         p.drawRect(QRectF(16, 5, 3, 14))
-    elif name == "add":
+    elif name in ("add", "plus"):
         pen(good, 2.8)
         line(12, 5, 12, 19)
         line(5, 12, 19, 12)
@@ -236,12 +236,13 @@ def _draw(name: str, size: int) -> QPixmap:
     return pm
 
 
-def get_icon(name: str) -> QIcon:
+def get_icon(name: str, tint: str | None = None) -> QIcon:
     """Return a cached QIcon for ``name`` (painted from vector shapes)."""
-    if name in _CACHE:
-        return _CACHE[name]
+    key = (name, tint)
+    if key in _CACHE:
+        return _CACHE[key]
     icon = QIcon()
     for size in (16, 20, 24, 32, 48, 64):
-        icon.addPixmap(_draw(name, size))
-    _CACHE[name] = icon
+        icon.addPixmap(_draw(name, size, tint))
+    _CACHE[key] = icon
     return icon

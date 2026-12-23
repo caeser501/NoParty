@@ -1051,4 +1051,5 @@ class ModeratorPanel(QWidget):
     def _update_delta_labels(self, *_args):
         delta = self._delta_spin.value()
         for btn, sign in self._delta_buttons:
-            btn.setText(f"−{delta}" if sign < 0 else f"+{delta}")
+            btn.setText("")
+            btn.setToolTip(f"-{delta}" if sign < 0 else f"+{delta}")

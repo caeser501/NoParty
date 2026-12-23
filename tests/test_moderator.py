@@ -410,8 +410,9 @@ class TestTeamManagement:
     def test_score_adjust_rebuilds_buttons_with_amount(self, env):
         game, controller, media, panel = play(env)
         panel._delta_spin.setValue(400)
-        texts = {btn.text() for btn, _sign in panel._delta_buttons}
-        assert texts == {"−400", "+400"}
+        tips = {btn.toolTip() for btn, _sign in panel._delta_buttons}
+        assert tips == {"-400", "+400"}
+        assert all(btn.text() == "" for btn, _sign in panel._delta_buttons)
 
 
 class TestDeviceManagement:

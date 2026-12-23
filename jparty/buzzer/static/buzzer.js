@@ -867,7 +867,6 @@
         els.roomCode.addEventListener("input", handleRoomCodeInput);
         els.roomCode.addEventListener("blur", function () { scheduleTeamsFetch(0); });
         els.playerName.addEventListener("blur", function () {
-            saveLastName(currentName());
             scheduleTeamsFetch(0);
         });
         els.rejoinButton.addEventListener("click", rejoinAfterKick);
