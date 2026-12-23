@@ -33,6 +33,7 @@ class FakeController:
         self.buzz_open = False
         self.allowed_team_ids = None
         self.buzz_round = 0
+        self.wager_round = 0
         self.clear_buzz_winner_calls = 0
         self.calls: list[tuple] = []
 
@@ -51,6 +52,7 @@ class FakeController:
         self.calls.append(("clear_buzz_winner",))
 
     def prompt_wager(self, team_id, lo, hi, label="BOOST!"):
+        self.wager_round += 1
         self.calls.append(("prompt_wager", team_id, lo, hi, label))
 
     def close_prompts(self):
@@ -360,7 +362,9 @@ class TestAnswering:
         game.resolve_answer(True)
         assert game.scores[TEAM_A] == q.value
         assert ("send_answer_result", TEAM_A, True, q.answer) in controller.calls
-        assert media.calls[-1] == "reveal"
+        assert "reveal" in media.calls
+        assert "resume" in media.calls  # pause-on-buzz is lifted on judging
+        assert media.paused is False
 
     def test_wrong_answer_subtracts_value_negative_scoring(self, env):
         game, controller, media = env
@@ -850,7 +854,10 @@ class TestAuditRegressions:
         assert game.pending_buzz is not None
         game.forget_team(TEAM_A)
         assert game.pending_buzz is None
-        assert controller.clear_buzz_winner_calls == 1
+        # buzzers are reopened for everyone (which resets the controller's
+        # first-buzz lock and round)
+        assert controller.buzz_open is True
+        assert controller.calls_of("open_buzzers")
 
     def test_stale_buzz_round_ignored(self, env):
         game, controller, media = start(env)
@@ -902,3 +909,98 @@ class TestAuditRegressions:
             },
         )
         assert len(events) == 1
+
+    def test_cancel_boost_clears_held_pre_read_buzz(self, env):
+        game, controller, media = start(env)
+        game.select_clue(boost_clue(game))
+        game.assign_boost(TEAM_B)
+        bob = device("Bob", TEAM_B, captain=True)
+        game.handle_event("wager", {"device": bob, "amount": 100})
+        game.handle_event("buzz", {"device": bob})  # held, read not confirmed
+        assert game.pending_buzz is not None
+        game.cancel_boost()
+        assert game.pending_buzz is None
+        assert controller.allowed_team_ids is None
+        game.confirm_read()
+        assert game.buzz_team_id is None  # no floor handed to the old team
+        alice = device("Alice", TEAM_A)
+        game.handle_event("buzz", {"device": alice})
+        assert game.buzz_team_id == TEAM_A
+
+    def test_kick_releases_pending_and_active_buzz(self, env):
+        game, controller, media = start(env)
+        q = first_clue(game)
+        game.select_clue(q)
+        alice = device("Alice", TEAM_A)
+        game.handle_event("buzz", {"device": alice})
+        assert game.pending_buzz is not None
+        game.handle_device_kicked(alice.id)
+        assert game.pending_buzz is None
+        assert controller.clear_buzz_winner_calls == 1
+        game.confirm_read()
+        assert game.buzz_team_id is None
+
+        game.handle_event("buzz", {"device": alice})
+        assert game.buzz_team_id == TEAM_A
+        assert media.paused is True
+        game.handle_device_kicked(alice.id)
+        assert game.buzz_team_id is None
+        assert game.buzz_device_id is None
+        assert media.paused is False  # media resumes for the reopened clue
+        assert controller.buzz_open is True
+        game.handle_event("buzz", {"device": device("Cara", TEAM_C)})
+        assert game.buzz_team_id == TEAM_C
+
+    def test_forget_team_emits_boost_cancelled(self, env):
+        game, controller, media = start(env)
+        game.select_clue(boost_clue(game))
+        game.assign_boost(TEAM_B)
+        events = []
+        game.boost_cancelled.connect(lambda: events.append(True))
+        game.forget_team(TEAM_B)
+        assert events
+        assert game.boost_team_id is None
+
+    def test_review_started_guard_survives_team_removal(self, env):
+        game, controller, media = start(env)
+        game.start_final()
+        game.start_final_review()
+        first = game.fj_order[game.fj_review_index]
+        game.fj_judge(False)
+        game.forget_team(first)
+        assert game._review_started is True
+        order_before = list(game.fj_order)
+        judged_before = set(game._fj_judged)
+        game.start_final_review()  # must be a no-op
+        assert game.fj_order == order_before
+        assert game._fj_judged == judged_before
+
+    def test_stale_wager_round_ignored(self, env):
+        game, controller, media = start(env)
+        game.select_clue(boost_clue(game))
+        game.assign_boost(TEAM_B)  # wager_round -> 1
+        assert controller.wager_round == 1
+        bob = device("Bob", TEAM_B, captain=True)
+        controller.wager_round = 2  # a newer prompt exists
+        game.handle_event(
+            "wager", {"device": bob, "amount": 100, "round": 1}
+        )
+        assert game.active_wager is None
+
+    def test_resolve_resumes_buzz_paused_media(self, env):
+        game, controller, media = start(env)
+        game.select_clue(first_clue(game))
+        game.confirm_read()
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert media.paused is True
+        game.resolve_answer(True)
+        assert media.paused is False
+
+    def test_resolve_keeps_host_paused_media_paused(self, env):
+        game, controller, media = start(env)
+        game.select_clue(first_clue(game))
+        game.pause_media()  # host paused before the buzz
+        game.confirm_read()
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        game.resolve_answer(False)
+        assert media.paused is True

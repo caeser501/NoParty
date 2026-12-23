@@ -10,6 +10,7 @@ marshal sends onto the tornado loop with ``call_soon_threadsafe``.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import queue
 import secrets
@@ -67,8 +68,20 @@ def local_ip() -> str:
 
 
 def _usable_lan_ip(ip: str) -> bool:
-    """True for a non-loopback, non-link-local IPv4 address."""
-    return bool(ip) and not ip.startswith(("127.", "169.254."))
+    """True for a non-loopback, non-link-local, deliverable IPv4 address."""
+    if not ip:
+        return False
+    try:
+        addr = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return False
+    return not (
+        addr.is_loopback
+        or addr.is_link_local
+        or addr.is_unspecified
+        or addr.is_multicast
+        or addr.is_reserved
+    )
 
 
 class Device:
@@ -147,6 +160,9 @@ class BuzzerController(QObject):
         # incremented every time buzzers open; stamped on accepted buzz events
         # so a stale queued buzz cannot attach to the next clue
         self.buzz_round = 0
+        # incremented on every wager prompt; stamped on wager events so a
+        # stale queued wager cannot be applied to the next boost clue
+        self.wager_round = 0
 
         # open prompts
         self._wager_team_id: str | None = None
@@ -401,6 +417,7 @@ class BuzzerController(QObject):
 
     def prompt_wager(self, team_id: str, lo: int, hi: int, label: str = "BOOST!"):
         with self._lock:
+            self.wager_round += 1
             self._wager_team_id = team_id
             self._wager_range = (lo, hi)
             self._wager_label = label
@@ -585,7 +602,10 @@ class BuzzerController(QObject):
             return
         self._wager_team_id = None  # one wager only
         self._send(ws, {"type": "wager_accepted", "amount": amount})
-        self._events.put(("wager", {"device": self._snapshot(device), "amount": amount}))
+        self._events.put(("wager", {
+            "device": self._snapshot(device), "amount": amount,
+            "round": self.wager_round,
+        }))
         logger.info("wager %s by %s", amount, device.name)
 
     def _on_fj_answer(self, ws, msg):

@@ -51,7 +51,12 @@ def show_exception_box(log_msg):
     """Checks if a QApplication instance is available and shows a messagebox with the exception message.
     If unavailable (non-console application), log an additional notice.
     """
-    if QApplication.instance() is not None:
+    if (
+        QApplication.instance() is not None
+        # Headless tests run with QT_QPA_PLATFORM=offscreen; never block them
+        # on a modal crash dialog.
+        and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
+    ):
         button = QMessageBox.critical(
             None,
             "Crashed!",

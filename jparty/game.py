@@ -113,8 +113,10 @@ class Game(QObject):
         self.read_confirmed = False
         self.buzz_team_id: str | None = None
         self.buzz_device_name: str | None = None
+        self.buzz_device_id: str | None = None
         self.pending_buzz = None          # Device that buzzed pre-confirmation
         self.answered = False
+        self._media_paused_by_buzz = False
 
         # boost state
         self.boost_team_id: str | None = None
@@ -126,6 +128,7 @@ class Game(QObject):
         self.fj_order: list[str] = []
         self.fj_review_index = -1
         self._fj_judged: set[str] = set()
+        self._review_started = False
 
     # ------------------------------------------------------------------
     # properties
@@ -164,6 +167,7 @@ class Game(QObject):
         self.fj_order = []
         self.fj_review_index = -1
         self._fj_judged = set()
+        self._review_started = False
         self.controller.set_teams(session.teams)
         self.session_changed.emit(session)
         self.teams_changed.emit()
@@ -194,6 +198,7 @@ class Game(QObject):
         self.fj_order = []
         self.fj_review_index = -1
         self._fj_judged = set()
+        self._review_started = False
         self.controller.set_teams(self.session.teams)
         self.controller.game_started(self.session.name)
         self._set_phase(Phase.PLAYING)
@@ -219,6 +224,7 @@ class Game(QObject):
         self.fj_order = []
         self.fj_review_index = -1
         self._fj_judged = set()
+        self._review_started = False
         self.controller.close_buzzers()
         self.controller.close_prompts()
         self.controller.game_reset()
@@ -293,6 +299,9 @@ class Game(QObject):
         self.controller.close_prompts()
         self.boost_team_id = None
         self.active_wager = None
+        # The clue becomes a normal clue: drop any pre-read buzz that the old
+        # boost team was holding so everyone starts level.
+        self.pending_buzz = None
         self._boost_cancelled = True
         self.controller.open_buzzers()
         self.boost_cancelled.emit()
@@ -323,6 +332,7 @@ class Game(QObject):
             self.media.reveal()  # audio_video_reveal: video appears now
         except Exception:
             logger.exception("media reveal failed")
+        self._resume_buzz_paused_media()
         play_wave("applause.wav" if correct else "stumped.wav")
 
         self.answer_resolved.emit(correct, question)
@@ -370,11 +380,13 @@ class Game(QObject):
         self.read_confirmed = False
         self.buzz_team_id = None
         self.buzz_device_name = None
+        self.buzz_device_id = None
         self.pending_buzz = None
         self.answered = False
         self.boost_team_id = None
         self.active_wager = None
         self._boost_cancelled = False
+        self._media_paused_by_buzz = False
         try:
             self.media.clear()
         except Exception:
@@ -410,15 +422,13 @@ class Game(QObject):
         if was_buzz:
             self.buzz_team_id = None
             self.buzz_device_name = None
+            self.buzz_device_id = None
         if was_boost:
             self.controller.close_prompts()
             self.boost_team_id = None
             self.active_wager = None
         if was_pending:
             self.pending_buzz = None
-            if not was_buzz:
-                # The removed team held the pre-read buzz; let others buzz now.
-                self.controller.clear_buzz_winner()
 
         if (
             self.phase is Phase.PLAYING
@@ -427,20 +437,64 @@ class Game(QObject):
             and self.buzz_team_id is None
             and (was_buzz or was_boost or was_pending)
         ):
-            q = self.current_question
-            if q.boost and not self._boost_cancelled:
-                if self.boost_team_id is not None and self.active_wager is not None:
-                    self.controller.open_buzzers(
-                        allowed_team_ids={self.boost_team_id}
-                    )
-                else:
-                    # Boost is unassigned/unwagered: keep buzzers closed until
-                    # the host assigns it to another team (or cancels it).
-                    self.controller.close_buzzers()
-            else:
-                self.controller.open_buzzers()
+            if was_buzz:
+                self._resume_buzz_paused_media()
+            self._reopen_buzzers_for_current_question()
+        if was_boost:
+            self.boost_cancelled.emit()
         self.scores_changed.emit()
         self.fj_submissions_changed.emit()
+
+    def _reopen_buzzers_for_current_question(self):
+        """Open buzzers for the live clue, honouring boost gating."""
+        q = self.current_question
+        if q is None:
+            return
+        if q.boost and not self._boost_cancelled:
+            if self.boost_team_id is not None and self.active_wager is not None:
+                self.controller.open_buzzers(
+                    allowed_team_ids={self.boost_team_id}
+                )
+            else:
+                # Boost unassigned/unwagered: stay closed until assigned or
+                # cancelled.
+                self.controller.close_buzzers()
+        else:
+            self.controller.open_buzzers()
+
+    def _resume_buzz_paused_media(self):
+        if not self._media_paused_by_buzz:
+            return
+        self._media_paused_by_buzz = False
+        try:
+            self.media.resume()
+        except Exception:
+            logger.exception("could not resume media")
+
+    def handle_device_kicked(self, device_id: str | None):
+        """Release a held/winning buzz when the host kicks that device."""
+        if not device_id or self.phase is not Phase.PLAYING:
+            return
+        if self.current_question is None or self.answered:
+            return
+        if self.pending_buzz is not None and getattr(
+            self.pending_buzz, "id", None
+        ) == device_id:
+            self.pending_buzz = None
+            if self.buzz_team_id is None:
+                self.controller.clear_buzz_winner()
+                self.moderator_note.emit(
+                    "Held buzz released — the kicked device is out."
+                )
+        if self.buzz_device_id == device_id and self.buzz_team_id is not None:
+            self.buzz_team_id = None
+            self.buzz_device_name = None
+            self.buzz_device_id = None
+            self._resume_buzz_paused_media()
+            self._reopen_buzzers_for_current_question()
+            self.moderator_note.emit(
+                "Buzzer released — another team can buzz now."
+            )
 
     # ------------------------------------------------------------------
     # media transport (moderator panel)
@@ -480,6 +534,19 @@ class Game(QObject):
                     return
                 self._on_buzz(payload["device"])
             elif kind == "wager":
+                ev_round = payload.get("round")
+                current = getattr(self.controller, "wager_round", None)
+                if (
+                    ev_round is not None
+                    and current is not None
+                    and ev_round != current
+                ):
+                    logger.debug(
+                        "ignoring stale wager from round %s (current %s)",
+                        ev_round,
+                        current,
+                    )
+                    return
                 self._on_wager(payload["device"], payload["amount"])
             elif kind == "fj_answer":
                 self._on_fj_answer(payload["device"], payload["wager"],
@@ -520,9 +587,17 @@ class Game(QObject):
     def _start_answering(self, device):
         self.buzz_team_id = device.team_id
         self.buzz_device_name = device.name
+        self.buzz_device_id = getattr(device, "id", None)
+        # Remember whether the media was playing before the buzz so judging
+        # (or releasing the buzz) resumes it, while a host-paused clue stays
+        # paused.
+        self._media_paused_by_buzz = not bool(
+            getattr(self.media, "paused", False)
+        )
         try:
             self.media.pause()  # buzz rule 2.3: freeze media/effects
         except Exception:
+            self._media_paused_by_buzz = False
             logger.exception("could not pause media on buzz")
         self.controller.close_buzzers()
         self.buzz_winner.emit(device.team_id, device.name)
@@ -563,7 +638,7 @@ class Game(QObject):
     def _on_fj_answer(self, device, wager: int, answer: str):
         if getattr(device, "kicked", False):
             return
-        if self.phase is not Phase.FINAL or self.fj_review_index >= 0:
+        if self.phase is not Phase.FINAL or self._review_started:
             return  # submissions closed / review already started
         if not getattr(device, "captain", False):
             logger.warning("non-captain FJ answer from %s ignored", device.name)
@@ -638,6 +713,8 @@ class Game(QObject):
         if had_question:
             self.question_closed.emit()
         caps = {team.id: self.fj_cap_for(team.id) for team in self.session.teams}
+        self._review_started = False
+        self.fj_review_index = -1
         self.controller.prompt_fj(caps)
         self._set_phase(Phase.FINAL)
         play_wave("final.wav")
@@ -647,8 +724,9 @@ class Game(QObject):
 
     def start_final_review(self):
         """Close submissions and begin the ascending-order review."""
-        if self.phase is not Phase.FINAL or self.fj_review_index >= 0:
+        if self.phase is not Phase.FINAL or self._review_started:
             return
+        self._review_started = True
         self.controller.close_prompts()
         self.fj_order = sorted(
             (team.id for team in self.session.teams),
@@ -687,9 +765,9 @@ class Game(QObject):
 
     def fj_judge(self, correct: bool):
         """Judge the team currently under review (wrong = -wager)."""
-        if self.phase is not Phase.FINAL or self.fj_review_index < 0:
+        if self.phase is not Phase.FINAL or not self._review_started:
             return
-        if self.fj_review_index >= len(self.fj_order):
+        if self.fj_review_index < 0 or self.fj_review_index >= len(self.fj_order):
             return
         team_id = self.fj_order[self.fj_review_index]
         if team_id in self._fj_judged:

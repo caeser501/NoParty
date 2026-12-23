@@ -88,6 +88,7 @@ class QuestionWidget(QWidget):
         game.boost_assigned.connect(lambda *_: self.refresh())
         game.boost_wagered.connect(lambda *_: self.refresh())
         game.boost_cancelled.connect(lambda *_: self.refresh())
+        game.teams_changed.connect(lambda *_: self.refresh())
         game.phase_changed.connect(lambda *_: self.refresh())
         game.session_changed.connect(lambda *_: self.refresh())
 

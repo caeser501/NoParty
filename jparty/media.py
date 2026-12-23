@@ -144,7 +144,9 @@ class QuestionMediaWidget(QWidget):
                         "audio file missing for audio_video_reveal question %s",
                         question.id,
                     )
+                    self._show_message("♪ audio unavailable")
                 else:
+                    self._show_message("♪ playing audio…")
                     self._want_playing = True
                     player.setSource(QUrl.fromLocalFile(str(audio_path)))
                     player.play()
@@ -317,6 +319,7 @@ class QuestionMediaWidget(QWidget):
             )
             return
         self._video_revealed = True
+        self._image_label.hide()
         self._video_widget.show()
         try:
             # Resolving the answer lifts the buzz pause: show the video and
@@ -464,7 +467,8 @@ class QuestionMediaWidget(QWidget):
         if self._full_pixmap is not None:
             if self._question is not None and self._question.type == "image":
                 self._render_image_frame()
-            elif self._effect_running or self._question is not None:
+            elif self._question is not None:
+                # paused or running effect: redraw the current progress frame
                 self._render_effect_frame()
 
     # ------------------------------------------------------------------
@@ -509,6 +513,9 @@ class QuestionMediaWidget(QWidget):
         QDesktopServices.openUrl(QUrl(self._question.url))
 
     def _show_unavailable(self, text: str):
+        self._set_message(text)
+
+    def _show_message(self, text: str):
         self._set_message(text)
 
     def _set_message(self, text: str):

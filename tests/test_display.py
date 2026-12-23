@@ -11,9 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtMultimedia import QMediaPlayer
-from PyQt6.QtWidgets import QLabel
 
 from jparty.controller import BuzzerController, Device
 from jparty.final_display import FinalDisplay
@@ -23,8 +22,6 @@ from jparty.media import QuestionMediaWidget
 from jparty.question_widget import HIDDEN_TEXT, QuestionWidget
 from jparty.scoreboard import ScoreBoard
 from jparty.session import (
-    Board,
-    Category,
     FinalJeopardy,
     Question,
     Session,
@@ -272,14 +269,13 @@ class TestWelcomeAndSetup:
         assert controller.room_code in welcome.url_label.text()
         assert "tunnel.example" in welcome.url_label.text()
         assert controller.room_code in welcome.fallback_label.text()
-        assert "Local" in welcome.fallback_label.text() or "127.0.0.1" in welcome.fallback_label.text() or ":" in welcome.fallback_label.text()
+        assert "Local fallback" in welcome.fallback_label.text()
         assert not welcome.qr_label.pixmap().isNull()
         assert "Quizzy Quokkas" in welcome.teams_label.text()
         welcome.deleteLater()
 
-    def test_session_setup_lists_boards_and_starts_game(self, env, monkeypatch):
+    def test_session_setup_lists_boards_and_starts_game(self, env):
         game, controller, media = env
-        monkeypatch.setattr("jparty.game.play_wave", lambda name: None)
         root = SAMPLE_SESSION.parent
         setup = SessionSetupWidget(game, sessions_root=root)
         # "sample" session is listed and its 3 boards are ticked
@@ -289,8 +285,8 @@ class TestWelcomeAndSetup:
         assert len(setup.selected_boards()) == len(game.session.boards)
         assert setup.start_btn.isEnabled()
 
-        # untick the first board and move the third up
-        setup.board_list.item(0).setCheckState(setup.board_list.item(0).checkState().__class__.Unchecked)
+        # untick the first board
+        setup.board_list.item(0).setCheckState(Qt.CheckState.Unchecked)
         assert len(setup.selected_boards()) == len(game.session.boards) - 1
 
         setup._on_start()
@@ -335,7 +331,12 @@ class TestWindows:
         game.confirm_read()
         assert win.question_widget.question_label.text() == q.question
 
+        game.handle_event("buzz", {"device": make_device()})
+        assert game.buzz_team_id == TEAM_A
         game.resolve_answer(True)
+        assert game.scores[TEAM_A] == q.value
+        assert win.question_widget.status_label.property("result") == "correct"
+        assert q.answer in win.question_widget.answer_label.text()
         game.close_question()
         assert win.current_page == "board"
         card = win.board_widget.question_cards[0][0]
@@ -368,7 +369,6 @@ class TestWindows:
         assert win.board_widget._board.id == "board-1"
         game.skip_board()
         assert win.board_widget._board.id == "board-2"
-        first = game.board_order[1]
         while game.current_board is not None:
             game.skip_board()
         assert win.current_page == "board"
@@ -380,7 +380,7 @@ class TestWindows:
         win = HostWindow(game, controller)
         assert win.current_page == "setup"
         assert win.moderator.session is game.session
-        assert "Lobby" in win.moderator._room_label.text() or controller.room_code in win.moderator._room_label.text()
+        assert controller.room_code in win.moderator._room_label.text()
 
         do_play(game)
         assert win.current_page == "board"
@@ -461,7 +461,6 @@ class FakeMediaPlayer:
 
 
 def _audio_video_question(tmp_path):
-    (tmp_path / "media").mkdir()
     (tmp_path / "audio.wav").write_bytes(b"RIFF")
     (tmp_path / "video.mp4").write_bytes(b"fake")
     session = Session(
@@ -547,6 +546,24 @@ class TestMediaStateMachine:
         assert media._video_revealed is True
         assert not media._video_widget.isHidden()
         assert fake.source() == QUrl.fromLocalFile(str(tmp_path / "video.mp4"))
+        assert fake.state == fake.PlaybackState.PlayingState
+        media.deleteLater()
+
+    def test_missing_audio_in_audio_video_reveal_shows_feedback(self, qapp, tmp_path):
+        session, q = _audio_video_question(tmp_path)
+        (tmp_path / "audio.wav").unlink()
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        media.load(q, session)
+        assert ("play" not in fake.calls) and fake.state == fake.PlaybackState.StoppedState
+        assert not media._image_label.isHidden()
+        assert "unavailable" in media._image_label.text()
+        # the video is still revealed (and the placeholder hidden) on resolve
+        media.reveal()
+        assert media._video_revealed is True
+        assert media._image_label.isHidden()
+        assert not media._video_widget.isHidden()
         assert fake.state == fake.PlaybackState.PlayingState
         media.deleteLater()
 

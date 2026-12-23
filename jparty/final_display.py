@@ -172,7 +172,9 @@ class FinalDisplay(QWidget):
             self.stack.setCurrentWidget(self.page_finished)
             return
 
-        if phase is Phase.FINAL and g.fj_review_index >= 0:
+        if phase is Phase.FINAL and (
+            getattr(g, "_review_started", False) or g.fj_review_index >= 0
+        ):
             self._render_review()
             self.stack.setCurrentWidget(self.page_review)
             return

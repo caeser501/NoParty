@@ -692,4 +692,22 @@ class TestLocalIp:
         assert _usable_lan_ip("10.0.0.2")
         assert not _usable_lan_ip("127.0.0.1")
         assert not _usable_lan_ip("169.254.1.2")
+        assert not _usable_lan_ip("0.0.0.0")
+        assert not _usable_lan_ip("255.255.255.255")
+        assert not _usable_lan_ip("224.0.0.1")
         assert not _usable_lan_ip("")
+        assert not _usable_lan_ip("not-an-ip")
+
+    def test_hostname_fallback_success(self, monkeypatch):
+        import jparty.controller as ctrl
+
+        def no_socket(*_a, **_k):
+            raise OSError("no sockets")
+
+        monkeypatch.setattr(ctrl.socket, "socket", no_socket)
+        monkeypatch.setattr(
+            ctrl.socket,
+            "getaddrinfo",
+            lambda *a, **k: [(2, 1, 6, "", ("10.1.2.3", 0))],
+        )
+        assert ctrl.local_ip() == "10.1.2.3"

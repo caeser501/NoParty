@@ -539,6 +539,7 @@ class ModeratorPanel(QWidget):
 
     def _on_kick_device(self, device):
         self.controller.kick(device)
+        self.game.handle_device_kicked(device.id)
         self._refresh()
 
     def _on_move_device(self, device, team_id: str):
