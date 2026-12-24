@@ -84,7 +84,6 @@ class CategoryCard(CardLabel):
         pal = self.label.palette()
         pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.ACCENT))
         self.label.setPalette(pal)
-        self.label.setStyleSheet(f"color: {theme.ACCENT};")
         self.label.setAutosizeMargins(0.04, 0.12)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
@@ -99,15 +98,15 @@ class QuestionCard(CardLabel):
 
     clicked = pyqtSignal(object)
 
-    def __init__(self, host=False, parent=None):
+    def __init__(self, host=False, game=None, parent=None):
         self._question = None
         self.host = host
+        self.game = game
         self._hover = False
         super().__init__("", parent)
         pal = self.label.palette()
         pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.TILE_TEXT))
         self.label.setPalette(pal)
-        self.label.setStyleSheet(f"color: {theme.TILE_TEXT};")
         self.setMouseTracking(True)
 
     @property
@@ -125,8 +124,16 @@ class QuestionCard(CardLabel):
             and not getattr(self._question, "_played", False)
         )
 
+    def is_selected(self) -> bool:
+        return bool(
+            self.host
+            and self._question is not None
+            and self.game is not None
+            and getattr(self.game, "current_question", None) is self._question
+        )
+
     def _value_text(self):
-        if not self.is_active():
+        if not self.is_active() and not self.is_selected():
             return ""
         text = f"{self._question.value}"
         if self.host and self._question.boost:
@@ -140,16 +147,19 @@ class QuestionCard(CardLabel):
         self.update()
 
     def paintEvent(self, event):
-        if not self.is_active():
+        if not self.is_active() and not self.is_selected():
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
-        radius = rect.height() / 2
+        if self.host:
+            radius = min(22.0, rect.height() * 0.28)
+        else:
+            radius = rect.height() / 2
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
         gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        if self.host and self._hover:
+        if self.host and (self._hover or self.is_selected()):
             gradient.setColorAt(0, QColor(theme.TILE_HOVER_TOP))
             gradient.setColorAt(1, QColor(theme.TILE_HOVER_BOTTOM))
         else:
@@ -297,7 +307,7 @@ class BoardWidget(QWidget):
         for col in range(BOARD_CATEGORIES):
             column = []
             for row in range(BOARD_QUESTIONS):
-                card = QuestionCard(host=self.host)
+                card = QuestionCard(host=self.host, game=game)
                 card.clicked.connect(self._on_card_clicked)
                 column.append(card)
                 self.grid_layout.addWidget(card, question_row + row, col)

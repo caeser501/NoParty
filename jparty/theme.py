@@ -66,7 +66,6 @@ def paint_page_background(widget) -> None:
 #: QSS for the whole application (installed by :func:`apply_theme`).
 STYLESHEET = f"""
 QWidget {{
-    color: {TEXT};
     font-size: 14px;
 }}
 QMainWindow, QWidget#appRoot {{
@@ -120,13 +119,13 @@ QLabel#statusLabel[result="wrong"] {{
 }}
 QLabel#questionCategory {{
     color: {ACCENT};
-    font-size: 22px;
-    font-weight: 800;
-    letter-spacing: 2px;
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: 1px;
 }}
 QLabel#questionValue {{
     color: {ACCENT};
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 900;
 }}
 QStackedWidget {{

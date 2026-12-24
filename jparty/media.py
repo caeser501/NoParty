@@ -20,14 +20,22 @@ stopping the timer — there is no native code to race with.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import shutil
 import subprocess
 import sys
 from urllib.parse import parse_qs, urlparse
 
-from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices, QPixmap
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, QUrl
+from PyQt6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPixmap,
+)
 from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import (
@@ -38,6 +46,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from jparty import theme
 from jparty.icons import get_icon
 from jparty.session import Question, Session
 
@@ -115,6 +124,75 @@ def send_media_play_pause() -> bool:
     return False
 
 
+class _AudioVisualizer(QWidget):
+    """Animated equalizer bars shown inside the tile while audio plays."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setMinimumHeight(60)
+        self._phase = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._advance)
+        self.hide()
+
+    def start(self):
+        self._phase = 0.0
+        self.show()
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def pause(self):
+        self._timer.stop()
+        self.update()
+
+    def resume(self):
+        if self.isVisible() and not self._timer.isActive():
+            self._timer.start()
+
+    def stop(self):
+        self._timer.stop()
+        self.hide()
+
+    def _advance(self):
+        self._phase += 0.42
+        self.update()
+
+    def paintEvent(self, event):
+        width = self.width()
+        height = self.height()
+        if width <= 0 or height <= 0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        bars = 13
+        gap = max(7.0, width * 0.016)
+        bar_width = min(28.0, max(9.0, (width * 0.56 - gap * (bars - 1)) / bars))
+        total_width = bars * bar_width + (bars - 1) * gap
+        left = (width - total_width) / 2
+        max_height = height * 0.78
+        min_height = max(8.0, max_height * 0.14)
+        centre = height / 2
+        for i in range(bars):
+            amp = abs(
+                math.sin(self._phase + i * 0.72)
+                * 0.65
+                + math.sin(self._phase * 1.7 + i * 0.37) * 0.35
+            )
+            amp = max(0.08, min(1.0, amp))
+            bar_height = min_height + (max_height - min_height) * amp
+            x = left + i * (bar_width + gap)
+            rect = QRectF(x, centre - bar_height / 2, bar_width, bar_height)
+            radius = bar_width / 2
+            path = QPainterPath()
+            path.addRoundedRect(rect, radius, radius)
+            gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            gradient.setColorAt(0.0, QColor(theme.CARD_TEXT))
+            gradient.setColorAt(1.0, QColor(theme.ACCENT_2))
+            painter.fillPath(path, gradient)
+
+
 class QuestionMediaWidget(QWidget):
     """Displays the media belonging to one question.
 
@@ -133,8 +211,18 @@ class QuestionMediaWidget(QWidget):
         # image / effect surface
         self._image_label = QLabel(self)
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._image_label.setWordWrap(True)
+        self._image_label.setStyleSheet(
+            f"color: {theme.CARD_TEXT}; background: transparent;"
+        )
+        self._image_label.setFont(theme.display_font(52))
         self._image_label.hide()
         self._layout.addWidget(self._image_label, 1)
+
+        # audio visualizer
+        self._visualizer = _AudioVisualizer(self)
+        self._visualizer.hide()
+        self._layout.addWidget(self._visualizer, 2)
 
         # video surface
         self._video_widget = QVideoWidget(self)
@@ -145,11 +233,20 @@ class QuestionMediaWidget(QWidget):
         self._spotify_label = QLabel(self)
         self._spotify_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._spotify_label.setWordWrap(True)
+        self._spotify_label.setStyleSheet(
+            f"color: {theme.CARD_TEXT}; background: transparent;"
+        )
+        self._spotify_label.setFont(theme.display_font(42))
         self._spotify_label.hide()
         self._layout.addWidget(self._spotify_label)
         self._spotify_button = QPushButton("Open in Spotify app", self)
         self._spotify_button.setIcon(get_icon("spotify"))
         self._spotify_button.setIconSize(QSize(16, 16))
+        self._spotify_button.setStyleSheet(
+            f"background: {theme.CARD_TEXT}; color: {theme.TEXT}; "
+            "border: none; border-radius: 16px; padding: 10px 18px; "
+            "font-weight: 800;"
+        )
         self._spotify_button.hide()
         self._spotify_button.clicked.connect(self.open_spotify)
         spotify_row = QHBoxLayout()
@@ -227,6 +324,7 @@ class QuestionMediaWidget(QWidget):
                     self._show_message("Audio unavailable")
                 else:
                     self._show_message("Playing audio")
+                    self._visualizer.start()
                     self._want_playing = True
                     player.setSource(QUrl.fromLocalFile(str(audio_path)))
                     player.play()
@@ -253,6 +351,7 @@ class QuestionMediaWidget(QWidget):
                 self._show_message("Audio unavailable")
                 return
             self._show_message("Playing audio")
+            self._visualizer.start()
             self._want_playing = True
             player.setSource(QUrl.fromLocalFile(str(path)))
             player.play()
@@ -284,6 +383,7 @@ class QuestionMediaWidget(QWidget):
         self._video_widget.hide()
         self._image_label.hide()
         self._image_label.setPixmap(QPixmap())
+        self._visualizer.stop()
         self._spotify_label.hide()
         self._spotify_button.hide()
         self._question = None
@@ -315,6 +415,7 @@ class QuestionMediaWidget(QWidget):
                 self._spotify_paused = True
             return
         self._paused = True
+        self._visualizer.pause()
         if self._timer.isActive():
             self._timer.stop()
             self._effect_running = True  # remember to resume the effect
@@ -347,6 +448,7 @@ class QuestionMediaWidget(QWidget):
                 self._spotify_paused = False
             return
         self._paused = False
+        self._visualizer.resume()
         if self._effect_running:
             self._timer.start()
         should_play = self._resume_playback
@@ -374,6 +476,7 @@ class QuestionMediaWidget(QWidget):
         self._want_playing = False
         self._resume_playback = False
         self._spotify_started = False
+        self._visualizer.pause()
         self._timer.stop()
         self._effect_running = False
         self._effect_elapsed = 0.0
@@ -416,6 +519,7 @@ class QuestionMediaWidget(QWidget):
                     and self._player.source().isValid()
                 ):
                     self._show_message("Playing audio")
+                    self._visualizer.start()
             except Exception:
                 logger.warning("error restarting media", exc_info=True)
 
@@ -435,6 +539,7 @@ class QuestionMediaWidget(QWidget):
             return
         self._video_revealed = True
         self._image_label.hide()
+        self._visualizer.stop()
         self._video_widget.show()
         try:
             # Resolving the answer lifts the buzz pause: show the video and
@@ -483,6 +588,7 @@ class QuestionMediaWidget(QWidget):
                 # drop the "playing audio…" placeholder once playback ends
                 self._image_label.clear()
                 self._image_label.hide()
+                self._visualizer.stop()
             elif (
                 status == QMediaPlayer.MediaStatus.InvalidMedia
                 and not self._video_revealed
@@ -663,5 +769,6 @@ class QuestionMediaWidget(QWidget):
 
     def _show_message(self, text: str):
         """Show a plain text placeholder in the media surface area."""
+        self._visualizer.stop()
         self._image_label.setText(text)
         self._image_label.show()

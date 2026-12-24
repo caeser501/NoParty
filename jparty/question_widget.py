@@ -18,6 +18,7 @@ from PyQt6.QtCore import (
     QRect,
     QRectF,
     QPropertyAnimation,
+    QTimer,
     Qt,
     pyqtProperty,
     pyqtSignal,
@@ -44,19 +45,70 @@ from PyQt6.QtWidgets import (
 from jparty import theme
 
 
-def _fit_font_size(text: str, rect: QRect, start: int, minimum: int = 14) -> int:
-    """Largest display font size (<= ``start``) that wraps inside ``rect``."""
-    display = text.upper()
-    flags = Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter
-    size = max(minimum, int(start))
+def _wrap_text(text: str, metrics: QFontMetrics, max_width: int) -> list[str]:
+    lines: list[str] = []
+    for paragraph in str(text).split("\n"):
+        words = paragraph.split()
+        if not words:
+            lines.append("")
+            continue
+        current = ""
+        for word in words:
+            trial = word if not current else f"{current} {word}"
+            if metrics.horizontalAdvance(trial) <= max_width or not current:
+                current = trial
+            else:
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+    return lines or [""]
+
+
+def _draw_fitted_text(
+    painter: QPainter,
+    rect: QRect,
+    text: str,
+    start_size: int,
+    color: str,
+    minimum: int = 14,
+    line_spacing: float = 0.93,
+) -> None:
+    """Draw wrapped uppercase text with tight line spacing, auto-fitting."""
+    display = str(text).upper()
+    width = max(1, rect.width())
+    height = max(1, rect.height())
+    size = max(minimum, int(start_size))
+    font = theme.display_font(size)
+    metrics = QFontMetrics(font)
+    lines = _wrap_text(display, metrics, width)
     while size > minimum:
         font = theme.display_font(size)
         metrics = QFontMetrics(font)
-        bounds = metrics.boundingRect(rect, int(flags), display)
-        if bounds.width() <= rect.width() and bounds.height() <= rect.height():
-            return size
-        size -= 3
-    return minimum
+        lines = _wrap_text(display, metrics, width)
+        pitch = max(1, int((metrics.ascent() + metrics.descent()) * line_spacing))
+        total = len(lines) * pitch
+        fits_width = all(metrics.horizontalAdvance(line) <= width for line in lines)
+        if fits_width and total <= height:
+            break
+        size -= 2
+    pitch = max(1, int((metrics.ascent() + metrics.descent()) * line_spacing))
+    total = len(lines) * pitch
+    top = rect.top() + (height - total) / 2
+    painter.setFont(font)
+    painter.setPen(QColor(color))
+    for i, line in enumerate(lines):
+        if not line:
+            continue
+        line_width = metrics.horizontalAdvance(line)
+        x = rect.left() + (width - line_width) / 2
+        baseline = (
+            top
+            + i * pitch
+            + metrics.ascent()
+            + max(0, (pitch - (metrics.ascent() + metrics.descent())) / 2)
+        )
+        painter.drawText(int(round(x)), int(round(baseline)), line)
 
 
 class FlipCard(QWidget):
@@ -144,28 +196,21 @@ class FlipCard(QWidget):
         showing_back = self._show_back and self._flip >= 0.5
         text = self._back if showing_back else self._front
         if text:
-            display = text.upper()
             inner = card.adjusted(
-                card.width() * 0.075,
-                card.height() * 0.08,
-                -card.width() * 0.075,
-                -card.height() * 0.08,
+                card.width() * 0.07,
+                card.height() * 0.075,
+                -card.width() * 0.07,
+                -card.height() * 0.075,
             ).toRect()
             start = max(18, min(170, int(card.height() * 0.26)))
-            size = _fit_font_size(display, inner, start)
-            painter.setFont(theme.display_font(size))
-            painter.setPen(QColor(theme.CARD_TEXT))
-            painter.drawText(
-                inner,
-                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
-                display,
-            )
+            _draw_fitted_text(painter, inner, text, start, theme.CARD_TEXT)
 
 
 class ScaleOverlay(QWidget):
     """Animated pill that grows from a board tile into the question card."""
 
     finished = pyqtSignal()
+    resized = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -187,6 +232,7 @@ class ScaleOverlay(QWidget):
         self._t = float(value)
         self._update_geometry()
         self.update()
+        self.resized.emit()
 
     progress = pyqtProperty(float, get_progress, set_progress)
 
@@ -234,13 +280,8 @@ class ScaleOverlay(QWidget):
             ).toRect()
             text = self._text.upper()
             start = max(16, int(rect.height() * 0.62))
-            size = _fit_font_size(text, inner, start, minimum=14)
-            painter.setFont(theme.display_font(size))
-            painter.setPen(QColor(theme.CARD_TEXT))
-            painter.drawText(
-                inner,
-                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
-                text,
+            _draw_fitted_text(
+                painter, inner, text, start, theme.CARD_TEXT, minimum=14
             )
 
 
@@ -259,12 +300,27 @@ class QuestionWidget(QWidget):
         root.setContentsMargins(30, 16, 30, 20)
         root.setSpacing(10)
 
-        # ---- top title + divider (reference-inspired) --------------------
-        self.session_label = QLabel("")
-        self.session_label.setFont(theme.display_font(24))
-        self.session_label.setStyleSheet(f"color: {theme.ACCENT};")
-        self.session_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self.session_label)
+        # ---- category / value / boost header above the line -------------
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(14)
+        meta_row.addStretch(1)
+        self.category_label = QLabel("")
+        self.category_label.setObjectName("questionCategory")
+        self.category_label.setFont(theme.display_font(24))
+        self.category_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        meta_row.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.value_label = QLabel("")
+        self.value_label.setObjectName("questionValue")
+        self.value_label.setFont(theme.display_font(24))
+        self.value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        meta_row.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.boost_badge = QLabel("BOOST")
+        self.boost_badge.setObjectName("boostBadge")
+        self.boost_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.boost_badge.hide()
+        meta_row.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        meta_row.addStretch(1)
+        root.addLayout(meta_row)
 
         divider = QFrame()
         divider.setFixedHeight(2)
@@ -272,25 +328,6 @@ class QuestionWidget(QWidget):
             f"background: rgba(247, 199, 126, 150); border: none;"
         )
         root.addWidget(divider)
-
-        # ---- compact category / value / boost meta row -------------------
-        meta_row = QHBoxLayout()
-        meta_row.setSpacing(10)
-        meta_row.addStretch(1)
-        self.category_label = QLabel("")
-        self.category_label.setObjectName("questionCategory")
-        self.category_label.setFont(theme.display_font(22))
-        meta_row.addWidget(self.category_label)
-        self.value_label = QLabel("")
-        self.value_label.setObjectName("questionValue")
-        self.value_label.setFont(theme.display_font(26))
-        meta_row.addWidget(self.value_label)
-        self.boost_badge = QLabel("BOOST")
-        self.boost_badge.setObjectName("boostBadge")
-        self.boost_badge.hide()
-        meta_row.addWidget(self.boost_badge)
-        meta_row.addStretch(1)
-        root.addLayout(meta_row)
 
         # Hidden data labels keep the small widget API used by tests/tools;
         # the card paints the big text itself.
@@ -303,11 +340,17 @@ class QuestionWidget(QWidget):
         root.addWidget(self.card, 6)
 
         # ---- media surface (single shared widget, owned by the game) -----
+        # Media fills the big card; it is positioned over the card instead of
+        # sitting in a separate layout row.
         media = getattr(game, "media", None)
         self.media = media if isinstance(media, QWidget) else None
         if self.media is not None:
-            root.addWidget(self.media, 4)
+            self.media.setParent(self)
             self.media.setMinimumHeight(0)
+            self.media.setAttribute(
+                Qt.WidgetAttribute.WA_TranslucentBackground, True
+            )
+            self.media.hide()
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("statusLabel")
@@ -319,6 +362,7 @@ class QuestionWidget(QWidget):
         # ---- scale-up overlay + fade-in of the real card -----------------
         self.overlay = ScaleOverlay(self)
         self.overlay.finished.connect(self._on_scale_finished)
+        self.overlay.resized.connect(self._sync_media_geometry)
         self._card_opacity = QGraphicsOpacityEffect(self.card)
         self._card_opacity.setOpacity(1.0)
         self.card.setGraphicsEffect(self._card_opacity)
@@ -363,6 +407,7 @@ class QuestionWidget(QWidget):
     def _on_scale_finished(self):
         self.overlay.hide()
         self._card_opacity.setOpacity(1.0)
+        self._sync_media_visibility()
 
     def start_question_animation(self, global_rect: QRect):
         """Grow the selected board pill into the big question card."""
@@ -371,17 +416,67 @@ class QuestionWidget(QWidget):
         if q is None or not self.isVisible() or global_rect.width() <= 0:
             return
         self.layout().activate()
+        self._sync_media_geometry()
         if self.card.width() <= 10 or self.card.height() <= 10:
             return
         local_top_left = self.mapFromGlobal(global_rect.topLeft())
         start_rect = QRect(local_top_left, global_rect.size())
         self._card_opacity.setOpacity(0.0)
         self.overlay.start(start_rect, self.card.geometry(), str(q.value))
+        self._sync_media_geometry()
 
     def resizeEvent(self, event):
         if self.overlay.isVisible():
             self._on_scale_finished()
+        QTimer.singleShot(0, self._sync_media_geometry)
         super().resizeEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._sync_media_geometry)
+
+    def _sync_media_visibility(self):
+        if self.media is None:
+            return
+        g = self.game
+        q = g.current_question
+        if q is None:
+            self.media.setVisible(True)
+            self.media.setGeometry(QRect())
+            return
+        visible = bool(getattr(g, "question_visible", True))
+        if q.type == "text":
+            show = visible
+        else:
+            # Media fills the tile for the question; on answer reveal the
+            # card flips to the answer text, except audio_video_reveal whose
+            # answer is the newly revealed video.
+            show = visible and (
+                not g.answer_revealed or q.type == "audio_video_reveal"
+            )
+        self.media.setVisible(show)
+        self._sync_media_geometry()
+
+    def _sync_media_geometry(self):
+        if self.media is None:
+            return
+        g = self.game
+        q = g.current_question
+        if q is None or q.type == "text" or not self.media.isVisible():
+            if q is None or q.type == "text":
+                self.media.setGeometry(QRect())
+            return
+        if self.overlay.isVisible():
+            # Track the growing pill behind the opaque overlay so media is
+            # already sized when the animation reveals the card.
+            self.media.setGeometry(self.overlay.geometry())
+            return
+        if self.card.width() <= 10 or self.card.height() <= 10:
+            return
+        rect = self.card.geometry().adjusted(34, 30, -34, -30)
+        if rect.width() > 60 and rect.height() > 60:
+            self.media.setGeometry(rect)
+            self.media.raise_()
 
     def paintEvent(self, event):
         theme.paint_page_background(self)
@@ -402,10 +497,6 @@ class QuestionWidget(QWidget):
     def refresh(self):
         g = self.game
         q = g.current_question
-        session = getattr(g, "session", None)
-        self.session_label.setText(
-            getattr(session, "name", "").upper() if session is not None else ""
-        )
         if q is None:
             self.category_label.setText("")
             self.value_label.setText("")
@@ -422,9 +513,7 @@ class QuestionWidget(QWidget):
             self._shown_question = None
             self._answer_shown = False
             self._set_result_property(None)
-            if self.media is not None:
-                self.media.setVisible(True)
-                self.media.setMaximumHeight(16777215)
+            self._sync_media_visibility()
             return
 
         self.category_label.setText(self._category_name(q).upper())
@@ -440,15 +529,14 @@ class QuestionWidget(QWidget):
         # Boost questions stay hidden until the wager is in and the host
         # reveals the question; all other questions are visible immediately.
         visible = bool(getattr(g, "question_visible", True))
-        if self.media is not None:
-            self.media.setVisible(visible)
-            if q.type == "text":
-                # keep the widget visible for state checks but take no space
-                self.media.setMaximumHeight(0)
-            else:
-                self.media.setMaximumHeight(16777215)
+        self._sync_media_visibility()
         self.question_label.setText(q.question if visible else "")
         self.answer_label.setText(q.answer if g.answer_revealed else "")
+        # Media questions show their image/video/audio indicator in the tile;
+        # only text questions put the question text on the card face.
+        front_text = (
+            (q.question if visible else "") if q.type == "text" else ""
+        )
 
         # Card faces + answer flip.
         is_new = q is not self._shown_question
@@ -458,10 +546,10 @@ class QuestionWidget(QWidget):
             self.card.reset_front()
             self.overlay.hide()
             self._card_opacity.setOpacity(1.0)
-            self.card.set_front(q.question if visible else "")
+            self.card.set_front(front_text)
             self.card.set_back(q.answer)
         elif not self._answer_shown:
-            self.card.set_front(q.question if visible else "")
+            self.card.set_front(front_text)
 
         if g.answer_revealed and not self._answer_shown:
             self._answer_shown = True
