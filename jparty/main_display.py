@@ -214,6 +214,7 @@ class HostWindow(QMainWindow):
         self.host_header.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
+        self.host_header.hide()
         outer.addWidget(self.host_header, 0)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal, root)

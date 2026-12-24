@@ -124,6 +124,8 @@ class TestLobbyAndBoardClicks:
 
     def test_board_value_font_stays_big_after_opening_and_closing(self, ui):
         _start_game_by_click(ui)
+        ui.display.resize(1600, 900)
+        ui.qapp.processEvents()
         card = ui.host.board_widget.question_cards[0][0]
         sibling = ui.host.board_widget.question_cards[1][0]
         display_sibling = ui.display.board_widget.question_cards[1][0]

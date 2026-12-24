@@ -283,24 +283,13 @@ class BoardWidget(QWidget):
         if host:
             self.grid_layout.setContentsMargins(4, 8, 4, 8)
             self.grid_layout.setSpacing(12)
+            self.grid_layout.setVerticalSpacing(24)
         else:
             self.grid_layout.setContentsMargins(28, 18, 28, 24)
             self.grid_layout.setSpacing(14)
+            self.grid_layout.setVerticalSpacing(18)
 
-        self.title_label = None
-        top_row = 0
-        if not self.host:
-            self.title_label = QLabel("")
-            self.title_label.setObjectName("boardHeaderTitle")
-            self.title_label.setFont(theme.display_font(26))
-            self.title_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-            )
-            self.title_label.setMinimumHeight(44)
-            self.grid_layout.addWidget(self.title_label, 0, 0, 1, BOARD_CATEGORIES)
-            top_row = 1
-
-        cat_row = top_row
+        cat_row = 0
         cat_height = 76 if self.host else 92
         self.category_cards: list[CategoryCard] = []
         for col in range(BOARD_CATEGORIES):
@@ -321,7 +310,7 @@ class BoardWidget(QWidget):
                 self.grid_layout.addWidget(card, question_row + row, col)
             self.question_cards.append(column)
 
-        for row in range(top_row, question_row + BOARD_QUESTIONS):
+        for row in range(cat_row, question_row + BOARD_QUESTIONS):
             self.grid_layout.setRowStretch(row, 0 if row <= cat_row else 1)
 
         self._controls = None
@@ -364,7 +353,7 @@ class BoardWidget(QWidget):
         geom = self.category_cards[0].geometry()
         if geom.width() <= 0:
             return
-        y = geom.bottom() + self.grid_layout.spacing() / 2 + 2
+        y = geom.bottom() + self.grid_layout.verticalSpacing() / 2
         left = self.category_cards[0].geometry().left() + 4
         right = self.category_cards[-1].geometry().right() - 4
         painter = QPainter(self)
@@ -419,8 +408,6 @@ class BoardWidget(QWidget):
             self.clear()
             return
         play_wave("board_fill.wav")
-        if self.title_label is not None:
-            self.title_label.setText(self.game.session.name.upper())
         for col in range(BOARD_CATEGORIES):
             category = board.categories[col]
             self.category_cards[col].setText(category.name)

@@ -297,10 +297,17 @@ class QuestionWidget(QWidget):
         self._answer_shown = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(30, 16, 30, 20)
-        root.setSpacing(10)
+        root.setContentsMargins(30, 18, 30, 20)
+        root.setSpacing(0)
 
         # ---- category / value / boost header above the line -------------
+        # Same top offset + row height + gap as the board's category line so
+        # the line stays put when moving between board and question views.
+        header_widget = QWidget(self)
+        header_widget.setFixedHeight(92)
+        header_lay = QVBoxLayout(header_widget)
+        header_lay.setContentsMargins(0, 0, 0, 0)
+        header_lay.setSpacing(0)
         meta_row = QHBoxLayout()
         meta_row.setSpacing(14)
         meta_row.addStretch(1)
@@ -320,14 +327,19 @@ class QuestionWidget(QWidget):
         self.boost_badge.hide()
         meta_row.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         meta_row.addStretch(1)
-        root.addLayout(meta_row)
+        header_lay.addStretch(1)
+        header_lay.addLayout(meta_row)
+        header_lay.addStretch(1)
+        root.addWidget(header_widget)
 
+        root.addSpacing(8)
         divider = QFrame()
         divider.setFixedHeight(2)
         divider.setStyleSheet(
             f"background: rgba(247, 199, 126, 150); border: none;"
         )
         root.addWidget(divider)
+        root.addSpacing(8)
 
         # Hidden data labels keep the small widget API used by tests/tools;
         # the card paints the big text itself.
@@ -337,7 +349,7 @@ class QuestionWidget(QWidget):
         self.answer_label.hide()
 
         self.card = FlipCard(self)
-        root.addWidget(self.card, 6)
+        root.addWidget(self.card, 1)
 
         # ---- media surface (single shared widget, owned by the game) -----
         # Media fills the big card; it is positioned over the card instead of
@@ -357,6 +369,7 @@ class QuestionWidget(QWidget):
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setWordWrap(True)
         self.status_label.hide()
+        root.addSpacing(6)
         root.addWidget(self.status_label)
 
         # ---- scale-up overlay + fade-in of the real card -----------------
