@@ -148,7 +148,7 @@ class _AudioVisualizer(QWidget):
         self.update()
 
     def resume(self):
-        if self.isVisible() and not self._timer.isActive():
+        if not self.isHidden() and not self._timer.isActive():
             self._timer.start()
 
     def stop(self):
@@ -411,6 +411,7 @@ class QuestionMediaWidget(QWidget):
             if not self._spotify_started:
                 return
             self._paused = True
+            self._visualizer.pause()
             if not self._spotify_paused and send_media_play_pause():
                 self._spotify_paused = True
             return
@@ -446,6 +447,8 @@ class QuestionMediaWidget(QWidget):
             if self._spotify_paused:
                 send_media_play_pause()
                 self._spotify_paused = False
+            if self._spotify_started:
+                self._visualizer.resume()
             return
         self._paused = False
         self._visualizer.resume()
@@ -766,6 +769,7 @@ class QuestionMediaWidget(QWidget):
             opened = QDesktopServices.openUrl(QUrl(url))
         if opened:
             self._spotify_started = True
+            self._visualizer.start()
 
     def _show_message(self, text: str):
         """Show a plain text placeholder in the media surface area."""

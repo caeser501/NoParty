@@ -140,6 +140,20 @@ class TestLobbyAndBoardClicks:
         assert sibling.label.font().pixelSize() == before
         assert display_sibling.label.font().pixelSize() == display_before
 
+    def test_host_board_marks_boost_with_underline_not_star(self, ui):
+        _start_game_by_click(ui)
+        cards = [
+            card
+            for column in ui.host.board_widget.question_cards
+            for card in column
+            if card.question is not None
+        ]
+        boost = next(card for card in cards if card.question.boost)
+        normal = next(card for card in cards if not card.question.boost)
+        assert all("★" not in card.text for card in cards)
+        assert boost.label.font().underline() is True
+        assert normal.label.font().underline() is False
+
     def test_moderator_buzzer_toggle_by_clicking(self, ui):
         _start_game_by_click(ui)
         q = _first_clue(ui.host, type_="text", boost=False)

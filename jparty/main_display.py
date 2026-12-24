@@ -204,12 +204,12 @@ class HostWindow(QMainWindow):
         root.setObjectName("appRoot")
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
+        outer.setContentsMargins(14, 10, 14, 12)
+        outer.setSpacing(8)
 
         self.host_header = QLabel("")
-        self.host_header.setFont(theme.display_font(28))
-        self.host_header.setStyleSheet(f"color: {theme.ACCENT}; padding: 8px 12px;")
+        self.host_header.setObjectName("hostHeader")
+        self.host_header.setFont(theme.display_font(24))
         self.host_header.setWordWrap(True)
         self.host_header.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed

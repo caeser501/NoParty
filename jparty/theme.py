@@ -84,6 +84,18 @@ QLabel#boardTitle {{
     font-weight: 700;
     padding: 8px 12px;
 }}
+QLabel#hostHeader {{
+    color: {ACCENT};
+    font-size: 24px;
+    font-weight: 900;
+    padding: 2px 2px;
+}}
+QLabel#boardHeaderTitle {{
+    color: {ACCENT};
+    font-size: 26px;
+    font-weight: 900;
+    padding: 2px 2px;
+}}
 QLabel#metaLabel {{
     color: {MUTED};
     font-size: 16px;

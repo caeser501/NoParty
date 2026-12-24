@@ -84,7 +84,7 @@ class CategoryCard(CardLabel):
         pal = self.label.palette()
         pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.ACCENT))
         self.label.setPalette(pal)
-        self.label.setAutosizeMargins(0.04, 0.12)
+        self.label.setAutosizeMargins(0.04, 0.05)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
@@ -135,13 +135,21 @@ class QuestionCard(CardLabel):
     def _value_text(self):
         if not self.is_active() and not self.is_selected():
             return ""
-        text = f"{self._question.value}"
-        if self.host and self._question.boost:
-            text += "  ★"
-        return text
+        return f"{self._question.value}"
 
     def _update_text(self):
         self.label.setText(self._value_text())
+        font = self.label.font()
+        want_underline = bool(
+            self.host
+            and self._question is not None
+            and self._question.boost
+            and (self.is_active() or self.is_selected())
+        )
+        if font.underline() != want_underline:
+            font.setUnderline(want_underline)
+            self.label.setFont(font)
+            self.label.autoresize()
 
     def _update_palette(self):
         self.update()
@@ -273,8 +281,8 @@ class BoardWidget(QWidget):
 
         self.grid_layout = QGridLayout(self)
         if host:
-            self.grid_layout.setContentsMargins(8, 8, 8, 8)
-            self.grid_layout.setSpacing(8)
+            self.grid_layout.setContentsMargins(4, 8, 4, 8)
+            self.grid_layout.setSpacing(12)
         else:
             self.grid_layout.setContentsMargins(28, 18, 28, 24)
             self.grid_layout.setSpacing(14)
@@ -283,8 +291,8 @@ class BoardWidget(QWidget):
         top_row = 0
         if not self.host:
             self.title_label = QLabel("")
-            self.title_label.setFont(theme.display_font(30))
-            self.title_label.setStyleSheet(f"color: {theme.ACCENT};")
+            self.title_label.setObjectName("boardHeaderTitle")
+            self.title_label.setFont(theme.display_font(26))
             self.title_label.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
@@ -293,7 +301,7 @@ class BoardWidget(QWidget):
             top_row = 1
 
         cat_row = top_row
-        cat_height = 58 if self.host else 92
+        cat_height = 76 if self.host else 92
         self.category_cards: list[CategoryCard] = []
         for col in range(BOARD_CATEGORIES):
             card = CategoryCard("")
@@ -318,6 +326,7 @@ class BoardWidget(QWidget):
 
         self._controls = None
         self._control_card = None
+        self._overlay_attached = False
         if self.host:
             self._controls = ClueTileControls(game, self)
             for sig in (
@@ -369,25 +378,23 @@ class BoardWidget(QWidget):
         if not self.host or self._controls is None:
             return
         q = self.game.current_question
-        card = None
-        if q is not None:
-            for col in self.question_cards:
-                for candidate in col:
-                    if candidate.question is q:
-                        card = candidate
-                        break
-                if card is not None:
-                    break
+        card = self.card_for_question(q) if q is not None else None
         if card is not self._control_card:
             if self._control_card is not None:
                 self._control_card.clear_overlay()
             self._control_card = card
-            if card is not None:
-                card.set_overlay(self._controls)
-        if card is not None and self._controls is not None:
-            self._controls.sync()
-        else:
+            self._overlay_attached = False
+        if card is None:
             self._controls.hide()
+            return
+        self._controls.sync()
+        if self._controls.isVisible():
+            if not self._overlay_attached:
+                card.set_overlay(self._controls)
+                self._overlay_attached = True
+        elif self._overlay_attached:
+            card.clear_overlay()
+            self._overlay_attached = False
 
     def _on_card_clicked(self, question):
         if not self.host or question is None:
@@ -406,6 +413,7 @@ class BoardWidget(QWidget):
             if self._control_card is not None:
                 self._control_card.clear_overlay()
                 self._control_card = None
+            self._overlay_attached = False
             self._controls.hide()
         if board is None:
             self.clear()
@@ -451,4 +459,5 @@ class BoardWidget(QWidget):
             if self._control_card is not None:
                 self._control_card.clear_overlay()
                 self._control_card = None
+            self._overlay_attached = False
             self._controls.hide()

@@ -728,6 +728,49 @@ class TestMediaStateMachine:
         assert "unavailable" in media._image_label.text()
         media.deleteLater()
 
+    def test_audio_visualizer_animates_and_pauses(self, qapp):
+        media = QuestionMediaWidget()
+        media._question = SimpleNamespace(type="audio")
+        media._show_message("Playing audio")
+        media._visualizer.start()
+        assert not media._visualizer.isHidden()
+        assert media._visualizer._timer.isActive()
+        media.pause()
+        assert not media._visualizer._timer.isActive()
+        assert not media._visualizer.isHidden()
+        media.resume()
+        assert media._visualizer._timer.isActive()
+        media.clear()
+        assert media._visualizer.isHidden()
+        assert not media._visualizer._timer.isActive()
+        media.deleteLater()
+
+    def test_spotify_visualizer_runs_after_open_and_pauses(self, qapp, monkeypatch):
+        media = QuestionMediaWidget()
+        media._question = SimpleNamespace(
+            type="spotify", url="https://open.spotify.com/track/ABC"
+        )
+        monkeypatch.setattr(
+            "jparty.media.QDesktopServices.openUrl", lambda url: True
+        )
+        monkeypatch.setattr(
+            "jparty.media.send_media_play_pause", lambda: True
+        )
+        assert media._visualizer.isHidden()
+        media.open_spotify()
+        assert media._spotify_started is True
+        assert not media._visualizer.isHidden()
+        assert media._visualizer._timer.isActive()
+        media.pause()
+        assert media._spotify_paused is True
+        assert not media._visualizer._timer.isActive()
+        media.resume()
+        assert media._spotify_paused is False
+        assert media._visualizer._timer.isActive()
+        media.clear()
+        assert media._visualizer.isHidden()
+        media.deleteLater()
+
     def test_pause_freezes_effect_and_resume_continues(self, qapp, monkeypatch):
         media = QuestionMediaWidget()
         # drive the timer-less effect state directly
