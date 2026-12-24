@@ -1028,8 +1028,9 @@ def test_full_game_night_end_to_end(night):
     _click(card_s, qapp, visible=True)
     assert game.current_question is qs
     assert display.current_page == "question"
-    assert media._spotify_label.isHidden() is False
-    assert media._spotify_button.isHidden() is False
+    assert not hasattr(media, "_spotify_label")
+    assert not hasattr(media, "_spotify_button")
+    assert not media._visualizer.isHidden()
     assert panel._spotify_btn.isEnabled()
     assert night.opened_urls == []
     assert night.media_toggles == []
@@ -1039,18 +1040,13 @@ def test_full_game_night_end_to_end(night):
     _click(panel._spotify_btn, qapp, visible=True)
     assert night.opened_urls == [expected_uri]
     assert media._spotify_started is True
+    assert media._visualizer._timer.isActive()
     assert night.media_toggles == []
-
-    # The media widget has its own Spotify button (shown on the player page).
-    assert media._spotify_button.isVisible()
-    _click(media._spotify_button, qapp, visible=True)
-    assert night.opened_urls == [expected_uri, expected_uri]
 
     # If the spotify: protocol handler is unavailable, fall back to https.
     night.open_plan.extend([False, True])
     _click(panel._spotify_btn, qapp, visible=True)
     assert night.opened_urls == [
-        expected_uri,
         expected_uri,
         expected_uri,
         qs.url,

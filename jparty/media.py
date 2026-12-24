@@ -27,27 +27,25 @@ import subprocess
 import sys
 from urllib.parse import parse_qs, urlparse
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QRectF, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
     QColor,
     QDesktopServices,
     QLinearGradient,
     QPainter,
     QPainterPath,
+    QPalette,
     QPixmap,
 )
 from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import (
-    QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from jparty import theme
-from jparty.icons import get_icon
 from jparty.session import Question, Session
 
 logger = logging.getLogger(__name__)
@@ -137,6 +135,11 @@ class _AudioVisualizer(QWidget):
         self._timer.timeout.connect(self._advance)
         self.hide()
 
+    def show_idle(self):
+        self._timer.stop()
+        self.show()
+        self.update()
+
     def start(self):
         self._phase = 0.0
         self.show()
@@ -212,9 +215,9 @@ class QuestionMediaWidget(QWidget):
         self._image_label = QLabel(self)
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._image_label.setWordWrap(True)
-        self._image_label.setStyleSheet(
-            f"color: {theme.CARD_TEXT}; background: transparent;"
-        )
+        pal = self._image_label.palette()
+        pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.CARD_TEXT))
+        self._image_label.setPalette(pal)
         self._image_label.setFont(theme.display_font(52))
         self._image_label.hide()
         self._layout.addWidget(self._image_label, 1)
@@ -228,32 +231,6 @@ class QuestionMediaWidget(QWidget):
         self._video_widget = QVideoWidget(self)
         self._video_widget.hide()
         self._layout.addWidget(self._video_widget, 1)
-
-        # spotify surface
-        self._spotify_label = QLabel(self)
-        self._spotify_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._spotify_label.setWordWrap(True)
-        self._spotify_label.setStyleSheet(
-            f"color: {theme.CARD_TEXT}; background: transparent;"
-        )
-        self._spotify_label.setFont(theme.display_font(42))
-        self._spotify_label.hide()
-        self._layout.addWidget(self._spotify_label)
-        self._spotify_button = QPushButton("Open in Spotify app", self)
-        self._spotify_button.setIcon(get_icon("spotify"))
-        self._spotify_button.setIconSize(QSize(16, 16))
-        self._spotify_button.setStyleSheet(
-            f"background: {theme.CARD_TEXT}; color: {theme.TEXT}; "
-            "border: none; border-radius: 16px; padding: 10px 18px; "
-            "font-weight: 800;"
-        )
-        self._spotify_button.hide()
-        self._spotify_button.clicked.connect(self.open_spotify)
-        spotify_row = QHBoxLayout()
-        spotify_row.addStretch(1)
-        spotify_row.addWidget(self._spotify_button)
-        spotify_row.addStretch(1)
-        self._layout.addLayout(spotify_row)
 
         # playback
         self._player: QMediaPlayer | None = None
@@ -323,7 +300,8 @@ class QuestionMediaWidget(QWidget):
                     )
                     self._show_message("Audio unavailable")
                 else:
-                    self._show_message("Playing audio")
+                    self._image_label.clear()
+                    self._image_label.hide()
                     self._visualizer.start()
                     self._want_playing = True
                     player.setSource(QUrl.fromLocalFile(str(audio_path)))
@@ -350,7 +328,8 @@ class QuestionMediaWidget(QWidget):
                 logger.warning("audio file missing for question %s", question.id)
                 self._show_message("Audio unavailable")
                 return
-            self._show_message("Playing audio")
+            self._image_label.clear()
+            self._image_label.hide()
             self._visualizer.start()
             self._want_playing = True
             player.setSource(QUrl.fromLocalFile(str(path)))
@@ -358,9 +337,7 @@ class QuestionMediaWidget(QWidget):
         elif qtype == "spotify":
             self._spotify_started = False
             self._spotify_paused = False
-            self._spotify_label.setText("Spotify")
-            self._spotify_label.show()
-            self._spotify_button.show()
+            self._visualizer.show_idle()
         # "text" and unknown types: nothing to show
 
     def clear(self) -> None:
@@ -384,8 +361,6 @@ class QuestionMediaWidget(QWidget):
         self._image_label.hide()
         self._image_label.setPixmap(QPixmap())
         self._visualizer.stop()
-        self._spotify_label.hide()
-        self._spotify_button.hide()
         self._question = None
         self._session = None
         self._paused = False
@@ -521,7 +496,8 @@ class QuestionMediaWidget(QWidget):
                     and (self._question.type == "audio" or not self._video_revealed)
                     and self._player.source().isValid()
                 ):
-                    self._show_message("Playing audio")
+                    self._image_label.clear()
+                    self._image_label.hide()
                     self._visualizer.start()
             except Exception:
                 logger.warning("error restarting media", exc_info=True)
@@ -583,12 +559,7 @@ class QuestionMediaWidget(QWidget):
         ):
             self._want_playing = False
             self._resume_playback = False
-            if (
-                status == QMediaPlayer.MediaStatus.EndOfMedia
-                and not self._image_label.isHidden()
-                and self._image_label.text().startswith("Playing audio")
-            ):
-                # drop the "playing audio…" placeholder once playback ends
+            if status == QMediaPlayer.MediaStatus.EndOfMedia:
                 self._image_label.clear()
                 self._image_label.hide()
                 self._visualizer.stop()

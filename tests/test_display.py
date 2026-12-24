@@ -698,21 +698,22 @@ class TestMediaStateMachine:
         assert fake.state == fake.PlaybackState.PlayingState
         media.deleteLater()
 
-    def test_end_of_media_hides_placeholder_and_restart_restores_it(self, qapp):
+    def test_end_of_media_hides_visualizer_and_restart_restores_it(self, qapp):
         media = QuestionMediaWidget()
         fake = FakeMediaPlayer()
         media._player = fake
         media._question = SimpleNamespace(type="audio")
-        media._show_message("Playing audio")
+        media._visualizer.start()
         media._want_playing = True
         media._on_media_status_changed(QMediaPlayer.MediaStatus.EndOfMedia)
-        assert media._image_label.isHidden()
+        assert media._visualizer.isHidden()
         assert media._want_playing is False
 
         fake._source = QUrl.fromLocalFile("fake.wav")
         media.restart()
-        assert not media._image_label.isHidden()
-        assert "playing audio" in media._image_label.text().lower()
+        assert not media._visualizer.isHidden()
+        assert media._visualizer._timer.isActive()
+        assert media._image_label.isHidden()
         # restart rewinds cleanly even after EndOfMedia
         assert fake.calls[-3:] == ["stop", ("setPosition", 0), "play"]
         media.deleteLater()
@@ -722,16 +723,16 @@ class TestMediaStateMachine:
         fake = FakeMediaPlayer()
         media._player = fake
         media._question = SimpleNamespace(type="audio")
-        media._show_message("Playing audio")
+        media._visualizer.start()
         media._on_media_status_changed(QMediaPlayer.MediaStatus.InvalidMedia)
         assert not media._image_label.isHidden()
         assert "unavailable" in media._image_label.text()
+        assert media._visualizer.isHidden()
         media.deleteLater()
 
     def test_audio_visualizer_animates_and_pauses(self, qapp):
         media = QuestionMediaWidget()
         media._question = SimpleNamespace(type="audio")
-        media._show_message("Playing audio")
         media._visualizer.start()
         assert not media._visualizer.isHidden()
         assert media._visualizer._timer.isActive()
