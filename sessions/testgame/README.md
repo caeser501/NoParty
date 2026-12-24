@@ -43,7 +43,7 @@ directly on it:
 | Video & Reveal 100–300 | `video` clip (`video_clip.mp4`); buzz pauses at frame, resume/replay |
 | Video & Reveal 400 | `audio_video_reveal`: audio first; the answer video appears after a correct answer or “Show answer” (not on a wrong answer) |
 | Video & Reveal 500 | **Boost** `audio_video_reveal` |
-| Spotify & Controls 100–200 | `spotify`: **Open in Spotify app** opens the `spotify:` URI directly in the desktop app; buzz pauses Spotify (OS media key) and judging/resume continues it |
+| Spotify & Controls 100–200 | `spotify`: **Open in Spotify app** opens the `spotify:` URI directly in the desktop app; buzz explicitly pauses Spotify (Windows media session) and judging/resume continues it; closing the question pauses it |
 | Spotify & Controls 300–500 | Custom point adjust, mixed image, wrong-answer flow (answer hidden, other teams can still buzz; host decides “Show answer” / Close question) |
 
 ## Timed effects / media notes
@@ -80,4 +80,6 @@ directly on it:
 - Phones on the same Wi-Fi: scan the QR code or open the LAN URL shown on the
   lobby screen, enter the room code and pick a team.
 - Phones anywhere: see `docs/pangolin-setup.md` for exposing the laptop's
-  port 8080 through your Pangolin server and launching with `--public-url`.
+  port 8080 through your Pangolin server, launching with `--public-url` or
+  `public_url` in `config.json`, and the built-in **Start tunnel / Stop tunnel**
+  control.

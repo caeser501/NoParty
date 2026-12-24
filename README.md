@@ -1,88 +1,142 @@
 <img src="resources/icon.png" align="right" height="100"/>
 
-# JParty!
-![](https://img.shields.io/github/v/release/stuartthomas25/JParty)
-![](https://img.shields.io/github/downloads/stuartthomas25/JParty/total)
-![](https://img.shields.io/github/stars/stuartthomas25/JParty?style=social)
+# NoParty
 
-_The Jeopardy! Party Game_
+NoParty is a local-first fork of [JParty](https://github.com/stuartthomas25/JParty) for playing a _Jeopardy!_-style party game with phones as buzzers.
 
-Homepage: https://yithomas.com/jparty/
+Unlike upstream JParty, NoParty does **not** download games from J-Archive or the Wayback Machine. Games are self-contained local **session folders**: a `session.json` plus optional media files (normally in `media/`). Everything runs from the host laptop, including the buzzer web app and WebSocket server.
 
-Ever wanted to play the game show Jeopardy? This Python-based application aims to provide a full _Jeopardy!_ simulator complete with real questions from actual games. This game is perfect for parties and supports 3-8 players plus a host. Typically, _Jeopardy!_ has three contestants which is recommended for the best experience; JParty supports up to 8 players for larger groups (warning: may cause many complaints about buzzer races). For ideal usage, plug a laptop into a TV, setting the laptop as the main monitor. Note that connecting wirelessly using AirPlay works but may cause latency in the buzzer. Instruct contestants to join the same Wifi network as the computer and scan the QR code on the screen. The person with the laptop is the host and runs the game by reading the questions and running the buzzers.
+## Requirements
 
-## Download
-See <a href="https://github.com/stuartthomas25/JParty/releases">Releases</a> page.
+- **Windows 10/11** for the full feature set: the WASAPI system-audio visualizer uses `numpy` and `PyAudioWPatch`, and explicit Spotify play/pause uses `winrt-Windows.Media.Control`. Core Qt game logic and the test suite can run on Linux/macOS with platform-appropriate dependencies; CI runs the headless test suite on Windows, the supported target for play.
+- **Python 3.13** (as used by `environment.yml` and CI).
+- Dependencies from `requirements.txt`:
+  - `PyQt6`, `tornado`, `segno` — UI, buzzer server, QR codes
+  - `numpy`, `PyAudioWPatch` — Windows WASAPI loopback audio visualizer
+  - `winrt-Windows.Media.Control` — explicit Windows media-session control for Spotify
+  - `pyinstaller` — Windows build
+- `requirements-dev.txt` adds `pytest`.
+- Two displays recommended (host panel + player display), or use `--single-screen`.
+- A phone/tablet per team on the same network, or remote phones through an HTTPS tunnel.
+- Optional: the [Pangolin](https://pangolin.net) CLI on `PATH` if you want NoParty's built-in `pangolin up site` Start/Stop control.
 
-## Screenshots:
+## Run from source
 
-Welcome screen:
-
-<img src="screenshots/welcome_screen.png" height="300"/>
-
-The main game board:
-
-<img src="screenshots/main_board.png" height="300"/>
-
-The host sees the answer on the laptop screen and can adjudicate with the arrow keys:
-
-<img src="screenshots/alex_view.png" height="300"/>
-
-## Features:
-- WebSocket buzzer for use on mobile devices 
-- Up to 8 players
-- Complete access to all games on J-Archive
-- Load custom games via a <a href="https://docs.google.com/spreadsheets/d/1JqfJ_OgTstaXTyH5nV3_eN6YXqvZ1RviPmN7OwLhG0U/edit?usp=sharing">simple Google Sheets template</a>
-- Scrape games from https://jeopardylabs.com using this <a href="https://chrome.google.com/webstore/detail/jeopardy-labs-to-csv/biijijhfghhckhlkjbonjedmgnkmenlk?hl=en&authuser=0">Google Chrome extension</a>
-- Final Jeopardy, Daily Doubles, Double Jeopardy
-
-## Requirements:
-### For running the app (binary)
-- macOS, Windows or Linux
-- Two monitors
-- A device with web access for each player
-
-### For compiling from source code
-- Python [>=3.9]
-- PyQt6
-- requests
-- simpleaudio
-- tornado
-- BeautifulSoup4
-- qrcode
-- pyinstaller [>=5.0]
-
-To debug, run 
-
-```
-conda env create -f environment.yml
-cd jparty
-python ../run.py
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe run.py
 ```
 
-To build from source, run
+On first run NoParty loads `sessions/sample` if present, otherwise the first valid session under `sessions/`; if none are valid the lobby opens with no session loaded and you can pick/create one there.
 
+### Command-line flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--session PATH` | Load a specific session folder (must contain `session.json`). |
+| `--single-screen` | Use one display: maximized host window plus a windowed player display. |
+| `--no-audio-check` | Continue even if no audio output device is detected. |
+| `--public-url URL` | Public HTTPS base URL for the lobby QR/link (for example a Pangolin tunnel). |
+| `--port PORT` | Buzzer server port (default `8080`). |
+
+Flags override `config.json` defaults. `auto_start_tunnel` has no command-line flag; set it in `config.json`.
+
+### `config.json`
+
+NoParty reads optional launch defaults from `config.json` **next to `NoParty.exe`** in a frozen build, or from the **current working directory** when run from source. Relative `session` paths resolve relative to the config file's folder. Missing/bad values are logged and ignored.
+
+```json
+{
+  "session": "sessions/testgame",
+  "port": 8080,
+  "public_url": "",
+  "single_screen": false,
+  "no_audio_check": false,
+  "auto_start_tunnel": false
+}
 ```
-pyinstaller -y JParty.spec
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `session` | string | Session folder to load at startup. |
+| `port` | int `1`–`65535` | Buzzer server port (default `8080`). |
+| `public_url` | string | Optional public HTTPS URL used for the primary join link/QR. |
+| `single_screen` | bool | Same as `--single-screen`. |
+| `no_audio_check` | bool | Same as `--no-audio-check`. |
+| `auto_start_tunnel` | bool | Start `pangolin up site` with NoParty (default `false`). |
+
+## Build for Windows
+
+With `.venv` populated from `requirements.txt`:
+
+```powershell
+.\build_windows.bat
 ```
 
-## FAQ
+This runs PyInstaller with `NoParty.spec` and produces:
 
-### How does it work? (technical details)
-JParty minimally scrapes the J-Archive (https://j-archive.com) to download a previously-played game and then simulates that on the screen. The game then uses PyQt6 to produce a GUI that simulates the motions of a full _Jeopardy!_ game. A `tornado` web server uses WebSockets to connect to the contestants' smartphones. If that's all gibberish to you, don't worry! You can still play without any technical knowledge.
+```text
+dist\NoParty\NoParty.exe
+dist\NoParty\config.json      (copied from the repo root)
+dist\NoParty\sessions\        (copied from the repo's sessions/)
+```
 
-### Can I create my own custom game?
-Yes! JParty supports playing your own custom game via <a target=_blank href="https://docs.google.com/spreadsheets/d/1JqfJ_OgTstaXTyH5nV3_eN6YXqvZ1RviPmN7OwLhG0U/edit?usp=sharing">this simple Google Sheets template</a>. First, make a copy of the template and change the sharing permissions to "Anyone With the Link Can View". Then, copy the Google Sheet file ID and paste it into the "Game ID" box. There are more detailed instructions on the template page. Limitations: there is no way to add pictures (yet!) and you are limited to the traditional 6 categories x 5 dollar values board. 
+## Sessions
 
-If you don't want to write your own questions but want to play a topical _Jeopardy!_ game, use this handy <a target=_blank href="https://chrome.google.com/webstore/detail/jeopardy-labs-to-csv/biijijhfghhckhlkjbonjedmgnkmenlk?hl=en&authuser=0">Google Chrome extension to scrape Jeopardy Labs questions</a> (<a href=https://github.com/benf2004/JeopardyLabsToCSV>source code</a>). There are millions of games available on https://jeopardylabs.com that are free to play on a variety of topics. While Jeopardy Labs is a great repository for many topical games & worked great 20 years ago, it lacks in features such as daily doubles, final jeopardy, music/sound effects, and buzzers. 
+A session is just a folder:
 
-To use the extension:
-1. Make a copy of the <a target=_blank href="https://docs.google.com/spreadsheets/d/1JqfJ_OgTstaXTyH5nV3_eN6YXqvZ1RviPmN7OwLhG0U/edit?usp=sharing">Jparty Google Sheets custom game template</a>
-2. Find a game on https://jeopardylabs.com. 
-3. Click the extension icon.
-4. The questions will download as a csv (spreadsheet) in the style of the template. 
-5. Copy the questions into your Google Sheet template
-6. Paste the Google Sheet file ID into the "Game ID" box in JParty.
+```text
+sessions\my-game\
+  session.json
+  media\          (optional; referenced by relative paths)
+```
 
-### The QR code doesn't work!
-First, make sure you are on the same wireless network as the computer. If this still doesn't work, it may be an issue with allowing local devices on the network. In this case, you can try another network or try tethering both the phones and the computer to another phone.
+- `session.json` is validated on load. It defines teams (any number ≥ 1), boards (5×5), multipliers, questions, and the final question.
+- Media paths are relative to the session folder and may not escape it. Missing non-audio media fails validation; missing audio is only a warning.
+- Question types: `text`, `image`, `pixel_image`, `zoom_image`, `video`, `audio`, `audio_video_reveal`, and `spotify`.
+- Question values are computed from row and board multiplier; they are not stored in JSON.
+- **Naming:** the player-facing feature is **Final Question**, and questions are called questions. The internal JSON/code key `final_jeopardy` exists for compatibility only.
+- Validate a session with:
+  ```powershell
+  .\.venv\Scripts\python.exe -m jparty.session sessions/my-game
+  ```
+
+Bundled sessions:
+
+- `sessions/sample` — compact starter session with text/image/pixel/zoom/audio and boosts.
+- `sessions/testgame` — full feature tour covering every question type, boosts, a missing-audio case, and Final Question; see [`sessions/testgame/README.md`](sessions/testgame/README.md).
+
+See [`docs/authoring-guide.md`](docs/authoring-guide.md) for the complete JSON schema, validation rules, and the built-in GUI session editor.
+
+## Phones, buzzers, and remote play
+
+- NoParty serves a buzzer web app and WebSocket endpoint (`/`, `/buzzersocket`) on the host laptop.
+- The lobby shows a **4-character room code** and QR code. Phones open the URL (with `?room=CODE` pre-filled), enter a name, and pick a team.
+- Multiple phones can join the same team. Devices are remembered with a cookie; the host can move, kick, or appoint one **captain per team** from the moderator panel.
+- By default the link is the host's LAN address. Setting `public_url` (or `--public-url`) makes the public HTTPS URL the primary QR/link while still showing the LAN address as a local fallback.
+- For remote phones, expose the laptop's port through your own Pangolin HTTPS tunnel/WSS setup. See [`docs/pangolin-setup.md`](docs/pangolin-setup.md). No Pangolin setup is bundled.
+- If you use the built-in tunnel control, NoParty assumes you already have a working `pangolin up site` on `PATH` and configured in Pangolin. The moderator panel has a **Start tunnel / Stop tunnel** toggle; `auto_start_tunnel` starts it with the app. NoParty starts only `pangolin up site`, logs failures and keeps running locally, and stops only its own child process tree on exit. No tunnel configuration is created or managed by NoParty.
+
+If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi network and allow Python through Windows Defender Firewall on private networks, or use the Pangolin HTTPS tunnel.
+
+## Gameplay features
+
+- Flexible team count (add, rename, or remove teams in the lobby/panel), with any number of phones per team.
+- Host opens/closes buzzers and adjudicates questions; a buzz pauses playing media/effects in place.
+- **Boost questions** replace Daily Doubles: assign the boost to a team, that team's **captain** wagers 0–1000, then the host reveals the hidden question; the assigned team has the floor.
+- **Wrong answers** lock out only the team that answered wrong and reopen buzzers for remaining teams; the answer is not revealed until a correct answer or **Show answer**.
+- Supports **image**, **video**, **audio**, **pixel_image**, **zoom_image**, **audio_video_reveal** and **Spotify** questions; media fills the question tile, and `audio_video_reveal` reveals its video only on resolution/show-answer, not on a wrong answer.
+- **Spotify** questions open the host's desktop Spotify app from a `spotify:` URI; the host gets explicit play/pause controls (not a toggle) and an audio visualizer driven by Windows WASAPI system loopback.
+- **Final Question** runs manually: captains submit wagers (capped by score, up to 1000 when negative) and answers, then the host starts review and judges teams in ascending score order to reach a winner or tie.
+- Host-driven board advance: after the last question on a board, the host chooses **Next board** or **Start Final Question**; boards can also be skipped/reordered in the lobby.
+- **Settings…** dialog during play updates upcoming/current board multipliers dynamically and can skip future boards.
+- Lobby session picker, host panel score adjustments, and the built-in session editor are included; for the detailed host checklist see [`docs/manual-checklist.md`](docs/manual-checklist.md) and the wire format in [`docs/buzzer-protocol.md`](docs/buzzer-protocol.md).
+
+## Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/ -q
+```
+
+Current suite: **255 tests** (verified passing in this checkout).
