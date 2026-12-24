@@ -416,6 +416,18 @@ class TestTeamManagement:
         assert tips == {"-400", "+400"}
         assert all(btn.text() == "" for btn, _sign in panel._delta_buttons)
 
+    def test_score_change_updates_label_without_rebuilding_cards(self, env):
+        game, controller, media, panel = play(env)
+        team_id = game.session.teams[0].id
+        card = panel._teams_layout.itemAt(0).widget()
+        panel._delta_spin.setValue(150)
+        panel._adjust_score(team_id, 1)
+        assert panel._teams_layout.itemAt(0).widget() is card
+        assert panel._team_score_labels[team_id].text() == "150"
+        panel._adjust_score(team_id, -1)
+        assert panel._teams_layout.itemAt(0).widget() is card
+        assert panel._team_score_labels[team_id].text() == "0"
+
 
 class TestDeviceManagement:
     def test_captain_toggle(self, env):

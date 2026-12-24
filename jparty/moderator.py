@@ -74,6 +74,7 @@ class ModeratorPanel(QWidget):
         self._fj_last_judged: tuple[bool, str] | None = None
         self._finished_payload: dict | None = None
         self._team_sig = None
+        self._team_score_labels: dict[str, QLabel] = {}
         self._delta_buttons: list[tuple[QPushButton, int]] = []
         self._last_note = ""
 
@@ -644,6 +645,7 @@ class ModeratorPanel(QWidget):
         self._refresh_final()
         self._refresh_controls()
         self._rebuild_teams()
+        self._update_team_scores()
 
     def _refresh_header(self):
         g = self.game
@@ -914,9 +916,15 @@ class ModeratorPanel(QWidget):
                 )
             )
         teams = tuple((t.id, t.name) for t in self.session.teams)
-        scores = tuple(sorted(g.scores.items()))
         phase = g.phase.value
-        return teams, scores, devices, phase
+        return teams, devices, phase
+
+    def _update_team_scores(self):
+        for team_id, label in self._team_score_labels.items():
+            score = self.game.scores.get(team_id, 0)
+            text = f"{score:,}"
+            if label.text() != text:
+                label.setText(text)
 
     def _rebuild_teams(self):
         sig = self._teams_signature()
@@ -925,6 +933,7 @@ class ModeratorPanel(QWidget):
             return
         self._team_sig = sig
         self._delta_buttons = []
+        self._team_score_labels = {}
 
         layout = self._teams_layout
         while layout.count():
@@ -984,6 +993,7 @@ class ModeratorPanel(QWidget):
         score = self.game.scores.get(team.id, 0)
         score_lbl = _bold(QLabel(f"{score:,}"))
         score_lbl.setStyleSheet("font-size: 20px;")
+        self._team_score_labels[team.id] = score_lbl
         top_row.addWidget(score_lbl)
         lay.addLayout(top_row)
 

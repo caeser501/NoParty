@@ -823,9 +823,26 @@ class BuzzerController(QObject):
 
     def _broadcast(self, msg: dict):
         with self._lock:
-            for dev in list(self.devices.values()):
-                if not dev.kicked:
-                    self._send(dev, msg)
+            targets = [
+                dev.ws
+                for dev in self.devices.values()
+                if not dev.kicked and dev.ws is not None
+            ]
+        loop = self._loop
+        if not targets or loop is None or loop.is_closed():
+            return
+
+        def do_broadcast():
+            for ws in targets:
+                try:
+                    ws.write_message(msg)
+                except Exception:
+                    logger.debug("failed to broadcast to client", exc_info=True)
+
+        try:
+            loop.call_soon_threadsafe(do_broadcast)
+        except RuntimeError:
+            pass
 
     # ------------------------------------------------------------------
     # GUI-thread event pump
