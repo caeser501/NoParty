@@ -8,26 +8,60 @@ styles.
 
 from __future__ import annotations
 
-from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPalette
 from PyQt6.QtWidgets import QApplication
 
 # ---- palette ---------------------------------------------------------------
-BG = "#100e1c"
-BG_ALT = "#17132b"
-PANEL = "#1d1836"
-PANEL_2 = "#2a2149"
-BORDER = "#3b3266"
-TEXT = "#f5eedc"
-MUTED = "#a79dd0"
-ACCENT = "#ffd166"
-ACCENT_2 = "#8e6bff"
-GOOD = "#6fe391"
-BAD = "#ff6b81"
+BG = "#200a50"
+BG_ALT = "#2a0f62"
+PANEL = "#29125c"
+PANEL_2 = "#3b1c86"
+BORDER = "#5b36b0"
+TEXT = "#f7e5c5"
+MUTED = "#c9b4ea"
+ACCENT = "#f7c77e"
+ACCENT_2 = "#8b3dff"
+GOOD = "#7be08a"
+BAD = "#ff7a8a"
 DANGER_BG = "#ff6b81"
 
 # ---- board / card ----------------------------------------------------------
-JBLUE = "#3b2a86"
-DARKBLUE = "#2a1c63"
+JBLUE = "#7c2df0"
+DARKBLUE = "#9a4dff"
+
+PAGE_TOP = "#2a0a66"
+PAGE_MID = "#4a1ba3"
+PAGE_BOTTOM = "#1b0642"
+TILE_TOP = "#9a4dff"
+TILE_BOTTOM = "#7828ec"
+TILE_HOVER_TOP = "#b388ff"
+TILE_HOVER_BOTTOM = "#8f46ff"
+TILE_TEXT = "#f9cd88"
+CARD_TOP = "#fdeac6"
+CARD_BOTTOM = "#f3c179"
+CARD_TEXT = "#2b0c66"
+
+
+def display_font(pixel_size: int, weight: QFont.Weight = QFont.Weight.Black) -> QFont:
+    """Bold condensed display type (falls back to system sans)."""
+    font = QFont()
+    font.setFamilies(["Bahnschrift", "Arial Narrow", "DejaVu Sans", "Sans Serif"])
+    font.setPixelSize(max(1, int(pixel_size)))
+    font.setWeight(weight)
+    font.setStretch(int(QFont.Stretch.Condensed))
+    return font
+
+
+def paint_page_background(widget) -> None:
+    """Fill ``widget`` with the deep purple page gradient."""
+    painter = QPainter(widget)
+    gradient = QLinearGradient(0, 0, 0, max(1, widget.height()))
+    gradient.setColorAt(0.0, QColor(PAGE_TOP))
+    gradient.setColorAt(0.55, QColor(PAGE_MID))
+    gradient.setColorAt(1.0, QColor(PAGE_BOTTOM))
+    painter.fillRect(widget.rect(), gradient)
+    painter.end()
 
 #: QSS for the whole application (installed by :func:`apply_theme`).
 STYLESHEET = f"""
@@ -36,11 +70,14 @@ QWidget {{
     font-size: 14px;
 }}
 QMainWindow, QWidget#appRoot {{
-    background: {BG};
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 {PAGE_TOP}, stop:0.55 {PAGE_MID}, stop:1 {PAGE_BOTTOM}
+    );
 }}
 QWidget#boardPage, QWidget#questionStage, QWidget#finalStage,
 QWidget#finalDisplay, QWidget#welcomePage {{
-    background: {BG};
+    background: transparent;
 }}
 QLabel#boardTitle {{
     color: {ACCENT};
@@ -72,8 +109,8 @@ QLabel#answerText {{
     font-weight: 800;
 }}
 QLabel#statusLabel {{
-    font-size: 24px;
-    font-weight: 800;
+    font-size: 28px;
+    font-weight: 900;
 }}
 QLabel#statusLabel[result="correct"] {{
     color: {GOOD};
@@ -88,26 +125,26 @@ QLabel#questionCategory {{
     letter-spacing: 2px;
 }}
 QLabel#questionValue {{
-    color: {TEXT};
+    color: {ACCENT};
     font-size: 26px;
-    font-weight: 800;
+    font-weight: 900;
 }}
 QStackedWidget {{
     background: transparent;
 }}
 QFrame#teamCard {{
-    background: {PANEL};
-    border: 2px solid {BORDER};
-    border-radius: 14px;
+    background: rgba(30, 8, 70, 0.78);
+    border: 2px solid rgba(160, 100, 255, 0.55);
+    border-radius: 16px;
 }}
 QFrame#teamCard[highlight="true"] {{
     border-color: {ACCENT};
-    background: {PANEL_2};
+    background: rgba(70, 28, 150, 0.85);
 }}
 QLabel#teamName {{
-    font-size: 18px;
-    font-weight: 700;
-    color: {TEXT};
+    font-size: 17px;
+    font-weight: 800;
+    color: {ACCENT};
 }}
 QLabel#teamScore {{
     font-size: 42px;
@@ -215,16 +252,15 @@ QLabel#advanceLabel {{
     font-weight: 800;
 }}
 QFrame#clueTileControls {{
-    background: #1a1235;
-    border: 1px solid {ACCENT_2};
-    border-radius: 8px;
+    background: transparent;
+    border: none;
 }}
 QPushButton#clueTileButton {{
     padding: 1px 3px;
     font-size: 12px;
-    border-radius: 5px;
-    background: #46379a;
-    border: 1px solid #6c5ce7;
+    border-radius: 12px;
+    background: #2b0c66;
+    border: 1px solid {ACCENT};
 }}
 QPushButton#clueTileButton:hover {{
     background: {ACCENT_2};

@@ -9,40 +9,44 @@ Boost clues are marked with a star on the host board only.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QPalette
+from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette, QPen
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QLabel,
     QPushButton,
     QSizePolicy,
     QWidget,
 )
 
+from jparty import theme
 from jparty.audio import play_wave
 from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.session import BOARD_CATEGORIES, BOARD_QUESTIONS
-from jparty.style import CARDPAL, DARKBLUE, JBLUE, MyLabel
+from jparty.style import MyLabel
 
 
 class CardLabel(QWidget):
-    """A palette-filled tile with an auto-sizing centered label."""
+    """A board card with an auto-sizing centered label."""
 
     def __init__(self, text="", parent=None):
         super().__init__(parent)
         self._overlay = None
         self.label = MyLabel(text, self.startFontSize, parent=self)
-        self.label.setAutosizeMargins(0.08, 0.05)
-        self.setPalette(CARDPAL)
-        self.setAutoFillBackground(True)
+        self.label.setAutosizeMargins(0.08, 0.06)
+        self.label.setGraphicsEffect(None)
+        font = theme.display_font(18)
+        self.label.setFont(font)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
     def startFontSize(self):
-        return max(10, self.height() * 0.45)
+        return max(12, int(self.height() * 0.58))
 
     def setText(self, text):
         self.label.setText(text)
@@ -59,6 +63,7 @@ class CardLabel(QWidget):
     def set_overlay(self, widget):
         self._overlay = widget
         if widget is not None:
+            self.label.hide()
             widget.setParent(self)
             widget.setGeometry(self.rect())
             widget.show()
@@ -70,14 +75,27 @@ class CardLabel(QWidget):
         if widget is not None:
             widget.hide()
             widget.setParent(None)
+        self.label.show()
 
 
 class CategoryCard(CardLabel):
-    pass
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        pal = self.label.palette()
+        pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.ACCENT))
+        self.label.setPalette(pal)
+        self.label.setStyleSheet(f"color: {theme.ACCENT};")
+        self.label.setAutosizeMargins(0.04, 0.12)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+
+    def startFontSize(self):
+        return max(14, int(self.height() * 0.52))
 
 
 class QuestionCard(CardLabel):
-    """One clue tile. Emits ``clicked(question)`` when clicked on the host."""
+    """One question pill. Emits ``clicked(question)`` on the host."""
 
     clicked = pyqtSignal(object)
 
@@ -86,6 +104,10 @@ class QuestionCard(CardLabel):
         self.host = host
         self._hover = False
         super().__init__("", parent)
+        pal = self.label.palette()
+        pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.TILE_TEXT))
+        self.label.setPalette(pal)
+        self.label.setStyleSheet(f"color: {theme.TILE_TEXT};")
         self.setMouseTracking(True)
 
     @property
@@ -95,7 +117,7 @@ class QuestionCard(CardLabel):
     def set_question(self, question):
         self._question = question
         self._update_text()
-        self._update_palette()
+        self.update()
 
     def is_active(self):
         return (
@@ -115,10 +137,29 @@ class QuestionCard(CardLabel):
         self.label.setText(self._value_text())
 
     def _update_palette(self):
-        pal = self.palette()
-        color = DARKBLUE if (self.host and self._hover and self.is_active()) else JBLUE
-        pal.setColor(QPalette.ColorRole.Window, color)
-        self.setPalette(pal)
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.is_active():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        radius = rect.height() / 2
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        if self.host and self._hover:
+            gradient.setColorAt(0, QColor(theme.TILE_HOVER_TOP))
+            gradient.setColorAt(1, QColor(theme.TILE_HOVER_BOTTOM))
+        else:
+            gradient.setColorAt(0, QColor(theme.TILE_TOP))
+            gradient.setColorAt(1, QColor(theme.TILE_BOTTOM))
+        painter.fillPath(path, gradient)
+        pen = QPen(QColor(255, 255, 255, 45))
+        pen.setWidthF(1.2)
+        painter.setPen(pen)
+        painter.drawPath(path)
 
     def mousePressEvent(self, event):
         if (
@@ -221,16 +262,37 @@ class BoardWidget(QWidget):
         self._board = None
 
         self.grid_layout = QGridLayout(self)
-        self.grid_layout.setContentsMargins(8, 8, 8, 8)
-        self.grid_layout.setSpacing(6)
+        if host:
+            self.grid_layout.setContentsMargins(8, 8, 8, 8)
+            self.grid_layout.setSpacing(8)
+        else:
+            self.grid_layout.setContentsMargins(28, 18, 28, 24)
+            self.grid_layout.setSpacing(14)
 
+        self.title_label = None
+        top_row = 0
+        if not self.host:
+            self.title_label = QLabel("")
+            self.title_label.setFont(theme.display_font(30))
+            self.title_label.setStyleSheet(f"color: {theme.ACCENT};")
+            self.title_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+            self.title_label.setMinimumHeight(44)
+            self.grid_layout.addWidget(self.title_label, 0, 0, 1, BOARD_CATEGORIES)
+            top_row = 1
+
+        cat_row = top_row
+        cat_height = 58 if self.host else 92
         self.category_cards: list[CategoryCard] = []
         for col in range(BOARD_CATEGORIES):
             card = CategoryCard("")
+            card.setFixedHeight(cat_height)
             self.category_cards.append(card)
-            self.grid_layout.addWidget(card, 0, col)
+            self.grid_layout.addWidget(card, cat_row, col)
             self.grid_layout.setColumnStretch(col, 1)
 
+        question_row = cat_row + 1
         self.question_cards: list[list[QuestionCard]] = []
         for col in range(BOARD_CATEGORIES):
             column = []
@@ -238,11 +300,11 @@ class BoardWidget(QWidget):
                 card = QuestionCard(host=self.host)
                 card.clicked.connect(self._on_card_clicked)
                 column.append(card)
-                self.grid_layout.addWidget(card, row + 1, col)
+                self.grid_layout.addWidget(card, question_row + row, col)
             self.question_cards.append(column)
 
-        for row in range(BOARD_QUESTIONS + 1):
-            self.grid_layout.setRowStretch(row, 1)
+        for row in range(top_row, question_row + BOARD_QUESTIONS):
+            self.grid_layout.setRowStretch(row, 0 if row <= cat_row else 1)
 
         self._controls = None
         self._control_card = None
@@ -267,6 +329,31 @@ class BoardWidget(QWidget):
                 sig.connect(lambda *_: self._sync_controls())
 
     # ---- interaction -----------------------------------------------------
+
+    def card_for_question(self, question):
+        """Return the QuestionCard displaying ``question`` (or None)."""
+        for column in self.question_cards:
+            for candidate in column:
+                if candidate.question is question:
+                    return candidate
+        return None
+
+    def paintEvent(self, event):
+        theme.paint_page_background(self)
+        if self._board is None or not self.category_cards:
+            return
+        geom = self.category_cards[0].geometry()
+        if geom.width() <= 0:
+            return
+        y = geom.bottom() + self.grid_layout.spacing() / 2 + 2
+        left = self.category_cards[0].geometry().left() + 4
+        right = self.category_cards[-1].geometry().right() - 4
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen = QPen(QColor(theme.ACCENT))
+        pen.setWidthF(1.8)
+        painter.setPen(pen)
+        painter.drawLine(int(left), int(y), int(right), int(y))
 
     def _sync_controls(self):
         if not self.host or self._controls is None:
@@ -314,6 +401,8 @@ class BoardWidget(QWidget):
             self.clear()
             return
         play_wave("board_fill.wav")
+        if self.title_label is not None:
+            self.title_label.setText(self.game.session.name.upper())
         for col in range(BOARD_CATEGORIES):
             category = board.categories[col]
             self.category_cards[col].setText(category.name)

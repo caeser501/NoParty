@@ -141,6 +141,9 @@ class FinalDisplay(QWidget):
 
         self.refresh()
 
+    def paintEvent(self, event):
+        theme.paint_page_background(self)
+
     # ------------------------------------------------------------------
     # slots
     # ------------------------------------------------------------------

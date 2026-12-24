@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from jparty import theme
 from jparty.editor import (
     SessionEditorDialog,
     _slug,
@@ -152,6 +153,9 @@ class WelcomeScreen(QWidget):
         game.teams_changed.connect(self.refresh)
         game.phase_changed.connect(lambda *_: self.refresh())
         self.refresh()
+
+    def paintEvent(self, event):
+        theme.paint_page_background(self)
 
     def refresh(self):
         session = self.game.session

@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QFrame,
@@ -18,12 +18,14 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from jparty import theme
 from jparty.board_widget import BoardWidget
 from jparty.final_display import FinalDisplay
 from jparty.game import Phase
@@ -132,8 +134,16 @@ class DisplayWindow(QMainWindow):
         self.stack.setCurrentWidget(self.final_display)
 
     def _on_question_selected(self, question, board):
+        start_global = None
+        card = self.board_widget.card_for_question(question)
+        if card is not None and card.isVisible():
+            start_global = QRect(
+                card.mapToGlobal(QPoint(0, 0)), card.size()
+            )
         self.question_widget.refresh()
         self.stack.setCurrentWidget(self.question_widget)
+        if start_global is not None:
+            self.question_widget.start_question_animation(start_global)
 
     def _on_question_closed(self):
         self._sync_board()
@@ -194,10 +204,20 @@ class HostWindow(QMainWindow):
         root.setObjectName("appRoot")
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(8, 8, 8, 8)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self.host_header = QLabel("")
+        self.host_header.setFont(theme.display_font(28))
+        self.host_header.setStyleSheet(f"color: {theme.ACCENT}; padding: 8px 12px;")
+        self.host_header.setWordWrap(True)
+        self.host_header.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        outer.addWidget(self.host_header, 0)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal, root)
-        outer.addWidget(self.splitter)
+        outer.addWidget(self.splitter, 1)
 
         # ---- left: lobby setup OR host board ----------------------------
         self.stack = QStackedWidget(self.splitter)
@@ -210,6 +230,7 @@ class HostWindow(QMainWindow):
         self.header_label.setObjectName("boardTitle")
         self.header_label.setWordWrap(True)
         board_lay.addWidget(self.header_label)
+        self.header_label.hide()
 
         # Board-complete / Final Question advance banner (host-driven).
         self.advance_bar = QFrame()
@@ -279,6 +300,20 @@ class HostWindow(QMainWindow):
         self._refresh_header()
         self._refresh_advance()
 
+    def _header_text(self) -> str:
+        g = self.game
+        parts = [g.session.name]
+        if g.board_order:
+            board = g.current_board
+            if board is not None:
+                parts.append(
+                    f"Board {min(g.board_index + 1, len(g.board_order))} of "
+                    f"{len(g.board_order)}: {board.name}"
+                )
+            else:
+                parts.append("All boards complete")
+        return "  ·  ".join(parts)
+
     def _on_board_pending(self):
         self._refresh_header()
         self._refresh_advance()
@@ -306,19 +341,10 @@ class HostWindow(QMainWindow):
         self.advance_bar.show()
 
     def _refresh_header(self):
-        g = self.game
-        session = g.session
-        parts = [session.name]
-        if g.board_order:
-            board = g.current_board
-            if board is not None:
-                parts.append(
-                    f"Board {min(g.board_index + 1, len(g.board_order))} of "
-                    f"{len(g.board_order)}: {board.name}"
-                )
-            else:
-                parts.append("All boards complete")
-        self.header_label.setText("  ·  ".join(parts))
+        text = self._header_text()
+        if hasattr(self, "host_header"):
+            self.host_header.setText(text)
+        self.header_label.setText(text)
 
     def _on_question_selected(self):
         self._sync_board()
