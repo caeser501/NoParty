@@ -200,7 +200,7 @@ class TestHandshake:
             ws = await connect(harness)
             ws2 = await connect(harness)
             try:
-                for _ in range(20):
+                for _ in range(100):
                     await ws.write_message(
                         json.dumps({"type": "get_teams", "room_code": "WRONG"})
                     )
