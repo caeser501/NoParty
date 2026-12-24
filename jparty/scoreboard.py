@@ -8,6 +8,7 @@ Final Jeopardy review is highlighted.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from jparty import theme
@@ -97,6 +98,7 @@ class ScoreBoard(QWidget):
             score_label = self._score_labels.get(team.id)
             if score_label is not None:
                 score_label.setText(f"{score:,}" if abs(score) >= 1000 else str(score))
+                self._fit_score(team.id)
                 negative = score < 0
                 if bool(score_label.property("negative")) != negative:
                     score_label.setProperty("negative", negative)
@@ -107,3 +109,28 @@ class ScoreBoard(QWidget):
                 if bool(card.property("highlight")) != is_hl:
                     card.setProperty("highlight", is_hl)
                     theme.repolish(card)
+
+    def _fit_score(self, team_id):
+        label = self._score_labels.get(team_id)
+        if label is None:
+            return
+        text = label.text()
+        if not text:
+            return
+        width = label.width()
+        if width <= 0:
+            card = self._cards.get(team_id)
+            width = (card.width() - 20) if card is not None else 0
+        if width <= 16:
+            return
+        size = 42
+        while size > 16:
+            if QFontMetrics(theme.display_font(size)).horizontalAdvance(text) <= width - 4:
+                break
+            size -= 2
+        label.setStyleSheet(f"font-size: {size}px;")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for team_id in list(self._score_labels):
+            self._fit_score(team_id)

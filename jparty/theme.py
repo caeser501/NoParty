@@ -33,10 +33,10 @@ DARKBLUE = "#9a4dff"
 PAGE_TOP = "#2a0a66"
 PAGE_MID = "#4a1ba3"
 PAGE_BOTTOM = "#1b0642"
-TILE_TOP = "#9a4dff"
-TILE_BOTTOM = "#7828ec"
-TILE_HOVER_TOP = "#b388ff"
-TILE_HOVER_BOTTOM = "#8f46ff"
+TILE_TOP = "#8434f5"
+TILE_BOTTOM = "#6b24d8"
+TILE_HOVER_TOP = "#9a60ff"
+TILE_HOVER_BOTTOM = "#7a35e8"
 TILE_TEXT = "#f9cd88"
 CARD_TOP = "#fdeac6"
 CARD_BOTTOM = "#f3c179"
@@ -119,6 +119,12 @@ QLabel#answerText {{
     font-size: 28px;
     font-weight: 800;
 }}
+QLabel#mediaMessage {{
+    color: {CARD_TEXT};
+    font-size: 52px;
+    font-weight: 900;
+    background: transparent;
+}}
 QLabel#statusLabel {{
     font-size: 28px;
     font-weight: 900;
@@ -167,26 +173,26 @@ QLabel#teamScore[negative="true"] {{
 }}
 QLabel#finalCategory {{
     color: {ACCENT};
-    font-size: 24px;
+    font-size: 26px;
     font-weight: 800;
     letter-spacing: 1px;
 }}
 QLabel#finalQuestion {{
-    font-size: 28px;
+    font-size: 36px;
     font-weight: 700;
 }}
 QLabel#finalAnswer {{
     color: {ACCENT};
-    font-size: 24px;
+    font-size: 32px;
     font-weight: 800;
 }}
 QLabel#finalReviewTitle {{
     color: {ACCENT};
-    font-size: 30px;
-    font-weight: 800;
+    font-size: 36px;
+    font-weight: 900;
 }}
 QLabel#finalReviewText {{
-    font-size: 24px;
+    font-size: 28px;
 }}
 QLabel#finalVerdict {{
     font-size: 28px;
@@ -200,20 +206,20 @@ QLabel#finalVerdict[result="wrong"] {{
 }}
 QLabel#finalProgress {{
     color: {MUTED};
-    font-size: 16px;
+    font-size: 18px;
 }}
 QLabel#finalTitle {{
-    font-size: 40px;
-    font-weight: 800;
+    font-size: 44px;
+    font-weight: 900;
     color: {ACCENT};
 }}
 QLabel#finalWinners {{
-    font-size: 54px;
+    font-size: 60px;
     font-weight: 900;
     color: {TEXT};
 }}
 QLabel#finalStandings {{
-    font-size: 20px;
+    font-size: 22px;
     color: {MUTED};
 }}
 QLabel#roomCode {{

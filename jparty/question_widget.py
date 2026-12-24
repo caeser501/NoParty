@@ -202,7 +202,7 @@ class FlipCard(QWidget):
                 -card.width() * 0.07,
                 -card.height() * 0.075,
             ).toRect()
-            start = max(18, min(170, int(card.height() * 0.26)))
+            start = max(18, min(320, int(card.height() * 0.34)))
             _draw_fitted_text(painter, inner, text, start, theme.CARD_TEXT)
 
 
@@ -545,11 +545,24 @@ class QuestionWidget(QWidget):
         self._sync_media_visibility()
         self.question_label.setText(q.question if visible else "")
         self.answer_label.setText(q.answer if g.answer_revealed else "")
+        boost_hidden = bool(
+            q.boost and not g._boost_cancelled and not g.boost_question_revealed
+        )
         # Media questions show their image/video/audio indicator in the tile;
         # only text questions put the question text on the card face.
-        front_text = (
-            (q.question if visible else "") if q.type == "text" else ""
-        )
+        if boost_hidden:
+            if g.boost_team_id is None:
+                front_text = "BOOST — waiting for wager"
+            elif g.active_wager is None:
+                front_text = f"{g.team_name(g.boost_team_id)} is wagering"
+            else:
+                front_text = (
+                    f"{g.team_name(g.boost_team_id)} wagered {g.active_wager}"
+                )
+        elif q.type != "text":
+            front_text = ""
+        else:
+            front_text = q.question if visible else ""
 
         # Card faces + answer flip.
         is_new = q is not self._shown_question

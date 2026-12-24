@@ -87,8 +87,8 @@ class WelcomeScreen(QWidget):
         self._qr_url = None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(40, 28, 40, 28)
-        root.setSpacing(10)
+        root.setContentsMargins(32, 12, 32, 12)
+        root.setSpacing(4)
         root.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.title_label = QLabel("NoParty")

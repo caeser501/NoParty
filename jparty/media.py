@@ -213,12 +213,12 @@ class QuestionMediaWidget(QWidget):
 
         # image / effect surface
         self._image_label = QLabel(self)
+        self._image_label.setObjectName("mediaMessage")
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._image_label.setWordWrap(True)
         pal = self._image_label.palette()
         pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.CARD_TEXT))
         self._image_label.setPalette(pal)
-        self._image_label.setFont(theme.display_font(52))
         self._image_label.hide()
         self._layout.addWidget(self._image_label, 1)
 

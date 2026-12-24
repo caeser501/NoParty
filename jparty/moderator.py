@@ -92,8 +92,8 @@ class ModeratorPanel(QWidget):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(6)
 
         # ---- header ------------------------------------------------------
         header = QHBoxLayout()
@@ -103,7 +103,8 @@ class ModeratorPanel(QWidget):
         header.addWidget(self._title_label, 1)
         self._room_label = _bold(QLabel(f"Room: {self.controller.room_code}"))
         self._room_label.setStyleSheet("font-size: 15px;")
-        header.addSpacing(12)
+        self._room_label.setWordWrap(True)
+        header.addSpacing(8)
         header.addWidget(self._room_label)
         root.addLayout(header)
         self._board_label = QLabel()
@@ -201,18 +202,21 @@ class ModeratorPanel(QWidget):
         self._boost_assign_btn = _icon(QPushButton("Assign boost"), "boost")
         self._boost_assign_btn.clicked.connect(self._on_assign_boost)
         boost_btn_row.addWidget(self._boost_assign_btn)
+        self._boost_cancel_btn = _icon(QPushButton("Cancel boost"), "cross")
+        self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
+        boost_btn_row.addWidget(self._boost_cancel_btn)
+        boost_btn_row.addStretch(1)
+        clue_lay.addLayout(boost_btn_row)
+        boost_reveal_row = QHBoxLayout()
         self._reveal_question_btn = _icon(QPushButton("Reveal question"), "eye")
         self._reveal_question_btn.setToolTip(
             "Show the hidden boost question on the player display after the "
             "captain's wager is locked in"
         )
         self._reveal_question_btn.clicked.connect(self._on_reveal_boost_question)
-        boost_btn_row.addWidget(self._reveal_question_btn)
-        self._boost_cancel_btn = _icon(QPushButton("Cancel boost"), "cross")
-        self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
-        boost_btn_row.addWidget(self._boost_cancel_btn)
-        boost_btn_row.addStretch(1)
-        clue_lay.addLayout(boost_btn_row)
+        boost_reveal_row.addWidget(self._reveal_question_btn)
+        boost_reveal_row.addStretch(1)
+        clue_lay.addLayout(boost_reveal_row)
         self._boost_row_widgets = (
             self._boost_label,
             self._boost_combo,
@@ -275,9 +279,6 @@ class ModeratorPanel(QWidget):
         self._pause_btn = _icon(QPushButton("Pause media"), "pause")
         self._pause_btn.clicked.connect(self._on_pause_resume)
         controls_row.addWidget(self._pause_btn)
-        self._stop_btn = _icon(QPushButton("Stop"), "stop")
-        self._stop_btn.clicked.connect(self.game.stop_media)
-        controls_row.addWidget(self._stop_btn)
         controls_row.addStretch(1)
         right.addLayout(controls_row)
 
@@ -286,14 +287,21 @@ class ModeratorPanel(QWidget):
         self._replay_btn.setToolTip("Replay from the start")
         self._replay_btn.clicked.connect(self.game.restart_media)
         media_row.addWidget(self._replay_btn)
+        self._stop_btn = _icon(QPushButton("Stop"), "stop")
+        self._stop_btn.clicked.connect(self.game.stop_media)
+        media_row.addWidget(self._stop_btn)
+        media_row.addStretch(1)
+        right.addLayout(media_row)
+
+        spotify_row = QHBoxLayout()
         self._spotify_btn = _icon(QPushButton("Open in Spotify app"), "spotify")
         self._spotify_btn.setToolTip(
             "Open this question's link directly in the Spotify desktop app"
         )
         self._spotify_btn.clicked.connect(self.game.open_spotify)
-        media_row.addWidget(self._spotify_btn)
-        media_row.addStretch(1)
-        right.addLayout(media_row)
+        spotify_row.addWidget(self._spotify_btn)
+        spotify_row.addStretch(1)
+        right.addLayout(spotify_row)
 
         teams_header = QHBoxLayout()
         delta_lbl = QLabel("Adjust points:")
