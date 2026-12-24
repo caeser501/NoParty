@@ -198,6 +198,7 @@ class TestHandshake:
     def test_room_code_guessing_is_throttled(self, harness):
         async def scenario():
             ws = await connect(harness)
+            ws2 = await connect(harness)
             try:
                 for _ in range(20):
                     await ws.write_message(
@@ -210,8 +211,17 @@ class TestHandshake:
                     )
                 )
                 assert (await recv(ws))["code"] == "rate_limited"
+                # other sockets (e.g. other players behind the same NAT/tunnel)
+                # are unaffected
+                await ws2.write_message(
+                    json.dumps(
+                        {"type": "get_teams", "room_code": harness.controller.room_code}
+                    )
+                )
+                assert (await recv(ws2))["type"] == "teams"
             finally:
                 ws.close()
+                ws2.close()
 
         run(scenario())
 

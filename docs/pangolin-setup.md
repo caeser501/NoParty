@@ -66,9 +66,10 @@ In the Pangolin dashboard add a **Resource**:
   bypass auth) or grant the relevant role to everyone playing; otherwise
   phones are redirected to a login page and the WebSocket join fails.
   **Security note:** the 4-character room code is only a party shortcut;
-  Pangolin (or another auth layer in front) must provide the actual access
-  control when the game is reachable from the internet. The server still
-  throttles repeated wrong-code attempts.
+  Pangolin (and its CrowdSec brute-force protection) provides the actual
+  access control when the game is reachable from the internet. NoParty only
+  throttles repeated wrong-code guesses per connection, so many players
+  sharing one NAT/tunnel IP are not affected.
 
 ## 3. Start NoParty with the public URL
 

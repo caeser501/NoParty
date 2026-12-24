@@ -30,8 +30,8 @@ from jparty.constants import EVENT_POLL_MS, PORT, ROOM_CODE_LENGTH
 logger = logging.getLogger(__name__)
 
 _ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
-_MAX_WS_CONNECTIONS = 64
-_MAX_DEVICES = 256
+_MAX_WS_CONNECTIONS = 256
+_MAX_DEVICES = 512
 _MAX_FJ_ANSWER = 500
 _ROOM_FAIL_LIMIT = 20
 _ROOM_FAIL_WINDOW = 10.0
@@ -193,31 +193,30 @@ class BuzzerController(QObject):
         self._ready = threading.Event()
         self._startup_error: BaseException | None = None
         self._ws_connections: set = set()
-        self._room_failures = 0
-        self._room_fail_window = 0.0
-        self._room_block_until = 0.0
 
-    def _room_attempt_allowed(self) -> bool:
+    def _room_attempt_allowed(self, ws) -> bool:
+        # Persistent NAT/tunnel clients share one IP, so throttle only the
+        # offending socket; internet-facing brute force is CrowdSec/Pangolin's job.
         now = time.monotonic()
-        if now < self._room_block_until:
+        if now < getattr(ws, "_room_block_until", 0.0):
             return False
-        if now - self._room_fail_window > _ROOM_FAIL_WINDOW:
-            self._room_fail_window = now
-            self._room_failures = 0
+        if now - getattr(ws, "_room_fail_window", 0.0) > _ROOM_FAIL_WINDOW:
+            ws._room_fail_window = now
+            ws._room_failures = 0
         return True
 
-    def _note_room_failure(self):
+    def _note_room_failure(self, ws):
         now = time.monotonic()
-        if now - self._room_fail_window > _ROOM_FAIL_WINDOW:
-            self._room_fail_window = now
-            self._room_failures = 0
-        self._room_failures += 1
-        if self._room_failures >= _ROOM_FAIL_LIMIT:
-            self._room_block_until = now + _ROOM_BLOCK_SECONDS
-            self._room_failures = 0
+        if now - getattr(ws, "_room_fail_window", 0.0) > _ROOM_FAIL_WINDOW:
+            ws._room_fail_window = now
+            ws._room_failures = 0
+        ws._room_failures = getattr(ws, "_room_failures", 0) + 1
+        if ws._room_failures >= _ROOM_FAIL_LIMIT:
+            ws._room_block_until = now + _ROOM_BLOCK_SECONDS
+            ws._room_failures = 0
 
-    def _note_room_success(self):
-        self._room_failures = 0
+    def _note_room_success(self, ws):
+        ws._room_failures = 0
 
     # ------------------------------------------------------------------
     # join URLs (QR code / welcome screen)
@@ -562,17 +561,17 @@ class BuzzerController(QObject):
             self._send(ws, {"type": "error", "code": "bad_room",
                             "message": "Wrong room code. Check the host screen."})
             return None
-        if not self._room_attempt_allowed():
+        if not self._room_attempt_allowed(ws):
             self._send(ws, {"type": "error", "code": "rate_limited",
                             "message": "Too many attempts. Wait a moment."})
             return None
         room = raw.strip().upper()
         if room != self.room_code:
-            self._note_room_failure()
+            self._note_room_failure(ws)
             self._send(ws, {"type": "error", "code": "bad_room",
                             "message": "Wrong room code. Check the host screen."})
             return None
-        self._note_room_success()
+        self._note_room_success(ws)
         return room
 
     def _on_get_teams(self, ws, msg):
