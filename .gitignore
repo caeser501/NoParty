@@ -1,3 +1,5 @@
+# Allow git to ignore pytest cache.
+.pytest_cache/
 build/**
 __pycache__/
 *.pyc

@@ -1,13 +1,12 @@
 import sys
 import os
-import platform
 import traceback
 import logging
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QMessageBox, QApplication
 import webbrowser
-from urllib.parse import quote
-from jparty.version import version
+
+ISSUES_URL = "https://github.com/caeser501/NoParty/issues/new"
 
 if getattr(sys, "frozen", False):
     _base_log_dir = os.path.dirname(sys.executable)
@@ -40,16 +39,10 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 
-def mailto(recipients, subject, body):
-    "recipients: string with comma-separated emails (no spaces!)"
-    webbrowser.open(
-        "mailto:{}?subject={}&body={}".format(recipients, quote(subject), quote(body))
-    )
-
-
 def show_exception_box(log_msg):
-    """Checks if a QApplication instance is available and shows a messagebox with the exception message.
-    If unavailable (non-console application), log an additional notice.
+    """Checks if a QApplication instance is available and shows an issue prompt.
+
+    The log stays local; the user can attach ``latest.log`` to a GitHub issue.
     """
     if (
         QApplication.instance() is not None
@@ -60,28 +53,17 @@ def show_exception_box(log_msg):
         button = QMessageBox.critical(
             None,
             "Crashed!",
-            "It looks like NoParty ran into a problem. Do you want to send a report?",
+            "It looks like NoParty ran into a problem.\n\n"
+            f"Log file: {log_filename}\n\n"
+            "Open the NoParty GitHub issue tracker to report it?",
             buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             defaultButton=QMessageBox.StandardButton.Yes,
         )
         if button is QMessageBox.StandardButton.Yes:
             try:
-                with open(log_filename, "r", encoding="utf-8", errors="replace") as f:
-                    logdata = f.read()
-            except OSError:
-                logdata = "(could not read log file)"
-            message = f"""NOPARTY ERROR REPORT:
-
-Version: {version}
-Platform: {platform.platform()}
-
-===LOGS===
-
-
-{logdata}
-"""
-
-            mailto("me@stuartthomas.us", "NoParty Error Report", message)
+                webbrowser.open(ISSUES_URL)
+            except Exception:
+                log.warning("Could not open issue tracker", exc_info=True)
     else:
         log.debug("No modal crash dialog available (no QApplication/headless).")
 
