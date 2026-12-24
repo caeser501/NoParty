@@ -54,7 +54,7 @@ audio_video_reveal or spotify).
 
 ## 4. Session loading and board selection
 
-- [ ] Start with no `--session`. — Expected: a valid session (sample preferred, else first valid under `sessions/`) is auto-loaded; host lobby shows its summary and team names; display shows the session name.
+- [ ] Start with no `--session` and no `session` in `config.json`. — Expected: a valid session (`sessions/sample` preferred, else first valid under `sessions/`) is auto-loaded; host lobby shows its summary and team names; display shows the session name.
 - [ ] Pick another session from the host lobby dropdown. — Expected: summary updates (name, team/board/question counts), board list rebuilds, display lobby updates to the new session/teams.
 - [ ] Use "Open folder…" to browse to a session folder outside `sessions/`. — Expected: it loads and appears selected in the dropdown.
 - [ ] Browse to an invalid folder (missing/bad `session.json`, non-5×5 board, escaping media path). — Expected: warning dialog listing the validator errors; previously loaded session stays active.
@@ -64,7 +64,7 @@ audio_video_reveal or spotify).
 - [ ] Untick a board, reorder boards with ▲/▼ (buttons disable at the ends). — Expected: unticked boards are excluded; order shown is the play order; Start stays enabled while ≥1 board is ticked.
 - [ ] Untick **all** boards. — Expected: "Start game" becomes disabled.
 - [ ] In board view during the game (no question open), press "Show join QR" on the host panel. — Expected: player display switches to the lobby join screen with room code + QR; button becomes "Hide join QR"; clicking a board question hides the QR and opens the question; the button is disabled while a question is open (in the lobby the player display already shows the QR).
-- [ ] Start the game with a reordered, partially skipped selection. — Expected: host switches to the board page with header "Board 1/N — <name> (×<multiplier>)"; display shows the first selected board; skipped boards never appear; phones receive `game_started` and buzzers activate.
+- [ ] Start the game with a reordered, partially skipped selection. — Expected: host switches to the board page with header "<session name>  Board 1/N: <name>"; display shows the first selected board; skipped boards never appear; phones receive `game_started` and buzzers activate.
 - [ ] Play to the end of a board (last question closed). — Expected: the board does **not** auto-advance; host board shows a banner "Board complete" with a **Next board** button (final board: **Start Final Question**), and the host decides when to continue.
 - [ ] Click **Next board** in that banner (or **Start Final Question** on the last board). — Expected: next selected board loads; on the last board Final Question submissions open immediately from the same button. **Skip board…** still asks for confirmation ("Remaining questions stay unplayed") and advances directly; after skipping the last board the banner offers **Start Final Question** in the same place.
 - [ ] While the board-complete banner is showing, try to pick a question from the next board (or programmatically select a question): Expected: rejected with a note to advance first; nothing is consumed, and no banner is clickable while a question is open.

@@ -27,8 +27,6 @@ BAD = "#ff7a8a"
 DANGER_BG = "#ff6b81"
 
 # ---- board / card ----------------------------------------------------------
-JBLUE = "#7c2df0"
-DARKBLUE = "#9a4dff"
 
 PAGE_TOP = "#2a0a66"
 PAGE_MID = "#4a1ba3"

@@ -1,0 +1,70 @@
+"""Tests for resilience guards added after the performance/QA audit."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import time
+import types
+
+import pytest
+
+
+def test_send_media_action_times_out_instead_of_hanging(qapp, monkeypatch):
+    from jparty import media as media_mod
+
+    class SlowManager:
+        @staticmethod
+        async def request_async():
+            await asyncio.sleep(5)
+
+    fake = types.ModuleType("winrt.windows.media.control")
+    fake.GlobalSystemMediaTransportControlsSessionManager = SlowManager
+    monkeypatch.setitem(sys.modules, "winrt.windows.media.control", fake)
+    monkeypatch.setattr(media_mod.sys, "platform", "win32")
+    monkeypatch.setattr(media_mod, "MEDIA_ACTION_TIMEOUT_SEC", 0.05)
+    started = time.monotonic()
+    assert media_mod.send_media_action("pause") is False
+    assert time.monotonic() - started < 0.5
+
+
+def test_sound_engine_debounces_identical_cue(qapp, tmp_path, monkeypatch):
+    from jparty import audio as audio_mod
+
+    cue = tmp_path / "cue.wav"
+    cue.write_bytes(b"RIFF")
+
+    class FakePlayer:
+        def __init__(self):
+            self.calls = []
+
+        def stop(self):
+            self.calls.append("stop")
+
+        def setSource(self, _url):
+            self.calls.append("setSource")
+
+        def play(self):
+            self.calls.append("play")
+
+    engine = audio_mod.SoundEngine()
+    fake = FakePlayer()
+    monkeypatch.setattr(engine, "_ensure_player", lambda: fake)
+    monkeypatch.setattr(audio_mod, "resource_path", lambda name: str(cue))
+    engine._do_play("cue.wav")
+    engine._do_play("cue.wav")
+    assert fake.calls.count("play") == 1
+    engine._last_played["cue.wav"] -= audio_mod.SFX_DEBOUNCE_SEC + 0.01
+    engine._do_play("cue.wav")
+    assert fake.calls.count("play") == 2
+    engine.deleteLater()
+
+
+def test_fitted_text_layout_is_cached(qapp):
+    from jparty.question_widget import _FIT_CACHE, _fit_text_layout
+
+    _FIT_CACHE.clear()
+    first = _fit_text_layout("HELLO WORLD", 400, 240, 80, 14, 0.93)
+    second = _fit_text_layout("HELLO WORLD", 400, 240, 80, 14, 0.93)
+    assert first is second
+    assert len(_FIT_CACHE) == 1

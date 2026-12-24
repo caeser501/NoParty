@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 
 from PyQt6.QtCore import QObject, QUrl, pyqtSignal
 from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -29,6 +30,9 @@ from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from jparty.environ import resource_path
 
 logger = logging.getLogger(__name__)
+
+
+SFX_DEBOUNCE_SEC = 0.2
 
 
 class SoundEngine(QObject):
@@ -48,6 +52,7 @@ class SoundEngine(QObject):
         self._audio_output: QAudioOutput | None = None
         self._backend_broken = False
         self._warned_files: set[str] = set()
+        self._last_played: dict[str, float] = {}
 
     # -- internals (GUI thread only) ---------------------------------------
 
@@ -77,6 +82,11 @@ class SoundEngine(QObject):
                 self._warned_files.add(name)
                 logger.warning("sound file missing, skipping: %s", name)
             return
+        now = time.monotonic()
+        last = self._last_played.get(name)
+        if last is not None and now - last < SFX_DEBOUNCE_SEC:
+            return
+        self._last_played[name] = now
         try:
             player.stop()
             player.setSource(QUrl.fromLocalFile(path))

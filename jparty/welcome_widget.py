@@ -42,6 +42,7 @@ from jparty.session import (
     default_sessions_root,
     list_sessions,
     load_session,
+    read_session_data,
     session_to_dict,
 )
 
@@ -418,7 +419,11 @@ class SessionSetupWidget(QWidget):
                 "\u201cNew session\u2026\u201d to create one.",
             )
             return
-        dlg = SessionEditorDialog(session_to_dict(session), folder, self)
+        try:
+            data = read_session_data(folder)
+        except SessionError:
+            data = session_to_dict(session)
+        dlg = SessionEditorDialog(data, folder, self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.saved_path:
             self._on_session_folder_loaded(str(Path(folder)))
 

@@ -33,7 +33,7 @@ logging.basicConfig(
     datefmt="%Y-%m-%d:%H:%M:%S",
     filename=log_filename,
     encoding="utf-8",
-    level=logging.DEBUG,
+    level=logging.INFO,
     filemode="w",
 )
 log = logging.getLogger(__name__)

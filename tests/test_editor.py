@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -22,6 +25,7 @@ from jparty.session import (
     SessionError,
     build_session,
     load_session,
+    read_session_data,
     session_to_dict,
     validate_session,
     write_session_json,
@@ -79,6 +83,22 @@ class TestSerialization:
             write_session_json(tmp_path / "bad", data)
         assert exc.value.errors
         assert not (tmp_path / "bad" / "session.json").exists()
+
+    def test_write_session_json_is_atomic(self, tmp_path, monkeypatch):
+        data = new_session_data("Original")
+        write_session_json(tmp_path, data)
+        path = tmp_path / "session.json"
+        assert json.loads(path.read_text(encoding="utf-8"))["name"] == "Original"
+
+        data["name"] = "Changed"
+        monkeypatch.setattr(
+            "jparty.session.os.replace",
+            lambda *_a: (_ for _ in ()).throw(OSError("simulated replace failure")),
+        )
+        with pytest.raises(OSError):
+            write_session_json(tmp_path, data)
+        assert json.loads(path.read_text(encoding="utf-8"))["name"] == "Original"
+        assert not list(tmp_path.glob(".session.*.tmp"))
 
     def test_new_session_data_validates(self):
         data = new_session_data("My Game")
@@ -180,6 +200,49 @@ class TestQuestionEditor:
         assert dlg.validate_collected(d) == []
         dlg.deleteLater()
 
+    def test_editor_values_are_not_silently_clamped(self, qapp, tmp_path):
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q1",
+                "type": "pixel_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "pixel_size": 999,
+                "duration": 9999.0,
+            },
+            tmp_path,
+        )
+        assert dlg.pixel_size_spin.value() == 999
+        assert dlg.duration_spin.value() == 9999.0
+        collected = dlg.collect()
+        assert collected["pixel_size"] == 999
+        assert collected["duration"] == 9999.0
+        dlg.deleteLater()
+
+        zd = QuestionEditorDialog(
+            {
+                "id": "q2",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "start_zoom": 60.0,
+                "end_zoom": 1.0,
+                "duration": 5.0,
+            },
+            tmp_path,
+        )
+        assert zd.start_zoom_spin.value() == 60.0
+        assert zd.end_zoom_spin.value() == 1.0
+        zd.deleteLater()
+
+        sd = SessionEditorDialog(new_session_data("S"), tmp_path)
+        sd.multiplier_spin.setValue(0.1)
+        assert sd.multiplier_spin.value() == 0.1
+        assert sd.data["boards"][0]["multiplier"] == 0.1
+        sd.deleteLater()
+
     def test_collect_drops_fields_from_previous_type(self, qapp, tmp_path):
         dlg = QuestionEditorDialog(
             {
@@ -272,6 +335,41 @@ class TestSessionEditor:
         dlg._on_remove_team()
         assert dlg.teams_list.count() == 2
         assert all(t["name"] != "Quizzy Quokkas" for t in dlg.data["teams"])
+        dlg.deleteLater()
+
+    def test_cannot_remove_the_last_team(self, qapp, tmp_path, monkeypatch):
+        infos = []
+        monkeypatch.setattr(
+            QMessageBox, "information", lambda *a, **k: infos.append(a)
+        )
+        data = new_session_data("S")
+        data["teams"] = [{"id": "only", "name": "Only Team"}]
+        dlg = SessionEditorDialog(data, tmp_path)
+        dlg.teams_list.setCurrentRow(0)
+        dlg._on_remove_team()
+        assert len(dlg.data["teams"]) == 1
+        assert infos
+        dlg.deleteLater()
+
+    def test_editor_preserves_unknown_json_keys(self, qapp, tmp_path):
+        data = new_session_data("Original")
+        data["custom_top"] = {"keep": True}
+        data["teams"][0]["color"] = "red"
+        data["boards"][0]["note"] = "keep-board"
+        data["boards"][0]["categories"][0]["icon"] = "star"
+        data["final_jeopardy"]["note"] = "keep-final"
+        write_session_json(tmp_path, data)
+        raw = read_session_data(tmp_path)
+        dlg = SessionEditorDialog(raw, tmp_path)
+        dlg.name_edit.setText("Renamed")
+        assert dlg.save() is True
+        saved = json.loads((tmp_path / "session.json").read_text(encoding="utf-8"))
+        assert saved["name"] == "Renamed"
+        assert saved["custom_top"] == {"keep": True}
+        assert saved["teams"][0]["color"] == "red"
+        assert saved["boards"][0]["note"] == "keep-board"
+        assert saved["boards"][0]["categories"][0]["icon"] == "star"
+        assert saved["final_jeopardy"]["note"] == "keep-final"
         dlg.deleteLater()
 
     def test_board_multiplier_add_remove_and_preview(
@@ -441,6 +539,10 @@ class TestSetupIntegration:
     def test_edit_current_session_reloads_into_lobby(self, lobby, monkeypatch):
         game, setup, sessions_root = lobby
         folder = sessions_root / "sample"
+        path = folder / "session.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["custom_meta"] = {"keep": True}
+        path.write_text(json.dumps(raw), encoding="utf-8")
 
         def fake_exec(dlg):
             dlg.name_edit.setText("Edited Sample")
@@ -451,4 +553,6 @@ class TestSetupIntegration:
         setup._on_edit_session()
         assert game.session.name == "Edited Sample"
         assert game.session.path == folder.resolve()
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved["custom_meta"] == {"keep": True}
         setup.deleteLater()

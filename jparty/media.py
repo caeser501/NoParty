@@ -19,6 +19,7 @@ stopping the timer — there is no native code to race with.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import os
@@ -51,6 +52,8 @@ from jparty import theme
 from jparty.session import Question, Session
 
 logger = logging.getLogger(__name__)
+
+MEDIA_ACTION_TIMEOUT_SEC = 1.0
 
 _EFFECT_TICK_MS = 50  # effect animation granularity
 _SPOTIFY_KINDS = {
@@ -109,8 +112,6 @@ def send_media_action(action: str) -> bool:
         return False
     if sys.platform == "win32":
         try:
-            import asyncio
-
             from winrt.windows.media.control import (
                 GlobalSystemMediaTransportControlsSessionManager as Manager,
             )
@@ -139,7 +140,12 @@ def send_media_action(action: str) -> bool:
                     return True
                 return bool(await session.try_play_async())
 
-            return bool(asyncio.run(run()))
+            return bool(
+                asyncio.run(asyncio.wait_for(run(), timeout=MEDIA_ACTION_TIMEOUT_SEC))
+            )
+        except TimeoutError:
+            logger.warning("timed out sending %s to system media session", action)
+            return False
         except Exception:
             logger.warning("could not send %s to system media session", action, exc_info=True)
             return False
@@ -928,6 +934,14 @@ class QuestionMediaWidget(QWidget):
             self._player_broken = True
             self._player = None
         return self._player
+
+    def warm_up(self) -> None:
+        """Create the QtMultimedia player during idle startup.
+
+        Avoids paying the first-player init cost when the first audio/video
+        question is opened.
+        """
+        self._ensure_player()
 
     def open_spotify(self):
         """Open the current question's link directly in the Spotify app.

@@ -340,6 +340,7 @@ def main(argv=None) -> int:
     if args.auto_start_tunnel:
         host.moderator.tunnel.start()
     QTimer.singleShot(0, sound_engine.warm_up)
+    QTimer.singleShot(0, media.warm_up)
 
     if args.single_screen:
         display.show_for_screens(fullscreen=False)

@@ -79,7 +79,9 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -471,11 +473,8 @@ def _reject_nonfinite(name):
     raise ValueError(f"{name} is not valid JSON (NaN/Infinity are not allowed)")
 
 
-def load_session(folder) -> Session:
-    """Load and validate the session in ``folder``.
-
-    Raises :class:`SessionError` with a full list of problems on failure.
-    """
+def read_session_data(folder) -> dict:
+    """Read, parse and validate ``folder/session.json``, returning raw JSON."""
     folder = Path(folder).resolve()
     path = folder / "session.json"
     if not folder.is_dir():
@@ -496,7 +495,16 @@ def load_session(folder) -> Session:
     errors = validate_session(data)
     if errors:
         raise SessionError("invalid session", errors)
+    return data
 
+
+def load_session(folder) -> Session:
+    """Load and validate the session in ``folder``.
+
+    Raises :class:`SessionError` with a full list of problems on failure.
+    """
+    folder = Path(folder).resolve()
+    data = read_session_data(folder)
     return build_session(folder, data)
 
 
@@ -633,10 +641,22 @@ def write_session_json(folder, data: dict) -> Path:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "session.json"
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".session.", suffix=".tmp", dir=str(folder)
     )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return path
 
 

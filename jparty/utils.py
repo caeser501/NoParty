@@ -12,36 +12,9 @@ from PyQt6.QtGui import QColor, QFontMetrics
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QLabel,
-    QPushButton,
     QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QSize
-
-
-class CompoundObject(object):
-    def __init__(self, *objs):
-        self.__objs = list(objs)
-
-    def __setattr__(self, name, value):
-        if name[0] == "_":
-            self.__dict__[name] = value
-        else:
-            for obj in self.__objs:
-                setattr(obj, name, value)
-
-    def __getattr__(self, name):
-        ret = CompoundObject(*[getattr(obj, name) for obj in self.__objs])
-        return ret
-
-    def __iadd__(self, display):
-        self.__objs.append(display)
-        return self
-
-    def __call__(self, *args, **kwargs):
-        return CompoundObject(*[obj(*args, **kwargs) for obj in self.__objs])
-
-    def __repr__(self):
-        return "CompoundObject(" + ", ".join([repr(o) for o in self.__objs]) + ")"
 
 
 """add shadow to widget. Radius is proportion of widget height"""
@@ -173,21 +146,3 @@ class DynamicLabel(QLabel, AutosizeWidget):
             return self.__initialSize()
         else:
             return self.__initialSize
-
-
-class DynamicButton(QPushButton, AutosizeWidget):
-    def __init__(self, text, parent=None):
-        super().__init__(text, parent)
-
-    def resizeEvent(self, event):
-        AutosizeWidget.resizeEvent(self, event)
-
-    def setText(self, text):
-        super().setText(text)
-        self.autoresize()
-
-    def initialSize(self):
-        return self.height() * 0.5
-
-    def flags(self):
-        return 0

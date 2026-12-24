@@ -66,19 +66,29 @@ def _wrap_text(text: str, metrics: QFontMetrics, max_width: int) -> list[str]:
     return lines or [""]
 
 
-def _draw_fitted_text(
-    painter: QPainter,
-    rect: QRect,
-    text: str,
+_FIT_CACHE: dict[tuple, tuple] = {}
+_FIT_CACHE_LIMIT = 128
+
+
+def _fit_text_layout(
+    display: str,
+    width: int,
+    height: int,
     start_size: int,
-    color: str,
-    minimum: int = 14,
-    line_spacing: float = 0.93,
-) -> None:
-    """Draw wrapped uppercase text with tight line spacing, auto-fitting."""
-    display = str(text).upper()
-    width = max(1, rect.width())
-    height = max(1, rect.height())
+    minimum: int,
+    line_spacing: float,
+):
+    key = (
+        display,
+        width,
+        height,
+        int(start_size),
+        int(minimum),
+        round(float(line_spacing), 3),
+    )
+    cached = _FIT_CACHE.get(key)
+    if cached is not None:
+        return cached
     lo = max(6, int(minimum))
     hi = max(int(start_size), int(height * 1.05), lo)
     best_size = lo
@@ -109,6 +119,29 @@ def _draw_fitted_text(
         else:
             hi = mid - 1
     _ = best_size
+    result = (best_font, best_metrics, best_lines, best_pitch)
+    if len(_FIT_CACHE) >= _FIT_CACHE_LIMIT:
+        _FIT_CACHE.pop(next(iter(_FIT_CACHE)))
+    _FIT_CACHE[key] = result
+    return result
+
+
+def _draw_fitted_text(
+    painter: QPainter,
+    rect: QRect,
+    text: str,
+    start_size: int,
+    color: str,
+    minimum: int = 14,
+    line_spacing: float = 0.93,
+) -> None:
+    """Draw wrapped uppercase text with tight line spacing, auto-fitting."""
+    display = str(text).upper()
+    width = max(1, rect.width())
+    height = max(1, rect.height())
+    best_font, best_metrics, best_lines, best_pitch = _fit_text_layout(
+        display, width, height, int(start_size), int(minimum), float(line_spacing)
+    )
     pitch = best_pitch
     total = len(best_lines) * pitch
     top = rect.top() + (height - total) / 2

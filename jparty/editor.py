@@ -112,6 +112,26 @@ def _unique_id(base: str, taken: set[str]) -> str:
     return f"{base}-{n}"
 
 
+_MEDIA_COMPARE_CHUNK = 1024 * 1024
+
+
+def _files_same_content(a: Path, b: Path) -> bool:
+    """Compare two files in fixed-size chunks (no full-file RAM load)."""
+    try:
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with a.open("rb") as fa, b.open("rb") as fb:
+            while True:
+                ca = fa.read(_MEDIA_COMPARE_CHUNK)
+                cb = fb.read(_MEDIA_COMPARE_CHUNK)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
+
+
 def import_media(session_dir, source_path) -> str:
     """Copy ``source_path`` into ``<session_dir>/media/`` and return the
     session-relative path (POSIX style) to store in ``session.json``."""
@@ -122,11 +142,7 @@ def import_media(session_dir, source_path) -> str:
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", source.name) or "media"
     dest = media_dir / name
     if dest.exists():
-        try:
-            same = source.read_bytes() == dest.read_bytes()
-        except OSError:
-            same = False
-        if same:
+        if _files_same_content(source, dest):
             return f"media/{name}"
         stem, suffix = dest.stem, dest.suffix
         n = 2
@@ -238,34 +254,34 @@ class QuestionEditorDialog(QDialog):
 
         effect_form = QFormLayout()
         self.pixel_size_spin = QSpinBox()
-        self.pixel_size_spin.setRange(2, 500)
+        self.pixel_size_spin.setRange(2, 1_000_000)
         self.pixel_size_spin.setValue(int(self.data.get("pixel_size", 40)))
         self.pixel_size_row = self._form_row(
             effect_form, "Start pixel size (px)", self.pixel_size_spin
         )
 
         self.duration_spin = QDoubleSpinBox()
-        self.duration_spin.setRange(0.5, 600.0)
+        self.duration_spin.setRange(0.01, 1_000_000.0)
         self.duration_spin.setSingleStep(0.5)
-        self.duration_spin.setDecimals(1)
+        self.duration_spin.setDecimals(2)
         self.duration_spin.setValue(float(self.data.get("duration", 12.0)))
         self.duration_row = self._form_row(
             effect_form, "Reveal duration (s)", self.duration_spin
         )
 
         self.start_zoom_spin = QDoubleSpinBox()
-        self.start_zoom_spin.setRange(1.1, 50.0)
+        self.start_zoom_spin.setRange(1.0, 1_000_000.0)
         self.start_zoom_spin.setSingleStep(0.1)
-        self.start_zoom_spin.setDecimals(1)
+        self.start_zoom_spin.setDecimals(2)
         self.start_zoom_spin.setValue(float(self.data.get("start_zoom", 6.0)))
         self.start_zoom_row = self._form_row(
             effect_form, "Start zoom", self.start_zoom_spin
         )
 
         self.end_zoom_spin = QDoubleSpinBox()
-        self.end_zoom_spin.setRange(1.0, 50.0)
+        self.end_zoom_spin.setRange(1.0, 1_000_000.0)
         self.end_zoom_spin.setSingleStep(0.1)
-        self.end_zoom_spin.setDecimals(1)
+        self.end_zoom_spin.setDecimals(2)
         self.end_zoom_spin.setValue(float(self.data.get("end_zoom", 1.0)))
         self.end_zoom_row = self._form_row(
             effect_form, "End zoom", self.end_zoom_spin
@@ -565,6 +581,11 @@ class SessionEditorDialog(QDialog):
         self.team_edit.clear()
 
     def _on_remove_team(self):
+        if len(self.data["teams"]) <= 1:
+            QMessageBox.information(
+                self, "Cannot remove", "A session needs at least one team."
+            )
+            return
         row = self.teams_list.currentRow()
         if not (0 <= row < len(self.data["teams"])):
             return
@@ -602,7 +623,7 @@ class SessionEditorDialog(QDialog):
         self.board_name_edit.textEdited.connect(self._on_board_name_changed)
         meta.addRow("Board name", self.board_name_edit)
         self.multiplier_spin = QDoubleSpinBox()
-        self.multiplier_spin.setRange(0.5, 20.0)
+        self.multiplier_spin.setRange(0.01, 1_000_000.0)
         self.multiplier_spin.setSingleStep(0.25)
         self.multiplier_spin.setDecimals(2)
         self.multiplier_spin.setValue(1.0)

@@ -40,7 +40,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run.py
 ```
 
-On first run NoParty loads `sessions/sample` if present, otherwise the first valid session under `sessions/`; if none are valid the lobby opens with no session loaded and you can pick/create one there.
+With the bundled `config.json`, NoParty starts on `sessions/testgame`. If no `session` is configured (or `config.json` is absent), it loads `sessions/sample` if present, otherwise the first valid session under `sessions/`; if none are valid the lobby opens with no session loaded and you can pick/create one there.
 
 ### Command-line flags
 
@@ -157,4 +157,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **255 tests** (verified passing in this checkout).
+Current suite: **262 tests** (verified passing in this checkout).
