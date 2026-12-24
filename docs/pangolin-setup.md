@@ -73,8 +73,23 @@ In the Pangolin dashboard add a **Resource**:
 
 ## 3. Start NoParty with the public URL
 
-Start NoParty **before** testing the public URL (it must be listening on
-the laptop first):
+NoParty reads optional defaults from `config.json` next to the executable
+(or in the current directory during development):
+
+```json
+{
+  "session": "sessions/testgame",
+  "port": 8080,
+  "public_url": "https://noparty.example.com",
+  "single_screen": false,
+  "no_audio_check": false
+}
+```
+
+Relative `session` paths resolve from the config file's folder. Launch flags
+(`--public-url`, `--port`, `--session`, `--single-screen`, `--no-audio-check`)
+override the config file. The same URL can still be passed directly on the
+command line:
 
 ```powershell
 .\.venv\Scripts\python.exe run.py --session sessions/testgame --public-url https://noparty.example.com

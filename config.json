@@ -1,0 +1,7 @@
+{
+  "session": "sessions/testgame",
+  "port": 8080,
+  "public_url": "",
+  "single_screen": false,
+  "no_audio_check": false
+}

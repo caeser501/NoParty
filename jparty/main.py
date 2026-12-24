@@ -116,16 +116,80 @@ def check_second_monitor() -> bool:
     return True
 
 
+def config_path() -> Path:
+    """config.json next to the executable (frozen) or in the cwd (dev)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "config.json"
+    return Path.cwd() / "config.json"
+
+
+def load_config(path=None) -> dict:
+    """Load launch defaults from config.json; unknown/bad values are ignored."""
+    cfg_file = Path(path) if path is not None else config_path()
+    if not cfg_file.is_file():
+        return {}
+    try:
+        data = json.loads(cfg_file.read_text(encoding="utf-8"))
+    except Exception as e:
+        logging.warning("Could not read %s: %s", cfg_file, e)
+        return {}
+    if not isinstance(data, dict):
+        logging.warning("%s must contain a JSON object", cfg_file)
+        return {}
+
+    def get(key):
+        if key in data:
+            return data[key]
+        alias = key.replace("_", "-")
+        return data.get(alias)
+
+    out: dict = {}
+    session = get("session")
+    if isinstance(session, str) and session.strip():
+        sp = Path(session.strip())
+        if not sp.is_absolute():
+            sp = (cfg_file.parent / sp).resolve()
+        out["session"] = str(sp)
+    elif session not in (None, ""):
+        logging.warning("config: 'session' must be a string; ignored")
+
+    public_url = get("public_url")
+    if isinstance(public_url, str):
+        public_url = public_url.strip()
+        if public_url:
+            out["public_url"] = public_url
+    elif public_url is not None:
+        logging.warning("config: 'public_url' must be a string; ignored")
+
+    port = get("port")
+    if port is not None:
+        if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535:
+            out["port"] = port
+        else:
+            logging.warning("config: 'port' must be an integer 1-65535; ignored")
+
+    for key in ("single_screen", "no_audio_check"):
+        value = get(key)
+        if value is not None:
+            if isinstance(value, bool):
+                out[key] = value
+            else:
+                logging.warning("config: %r must be true/false; ignored", key)
+    return out
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="NoParty")
     parser.add_argument(
         "--single-screen",
         action="store_true",
+        default=None,
         help="run with one display (host window and a windowed player display)",
     )
     parser.add_argument(
         "--no-audio-check",
         action="store_true",
+        default=None,
         help="do not exit if no audio output device is available",
     )
     parser.add_argument(
@@ -143,10 +207,27 @@ def parse_args(argv=None):
     parser.add_argument(
         "--port",
         type=int,
-        default=PORT,
+        default=None,
         help=f"port for the buzzer server (default {PORT})",
     )
     args, _ = parser.parse_known_args(argv)
+    config = load_config()
+    args.single_screen = bool(
+        args.single_screen
+        if args.single_screen is not None
+        else config.get("single_screen", False)
+    )
+    args.no_audio_check = bool(
+        args.no_audio_check
+        if args.no_audio_check is not None
+        else config.get("no_audio_check", False)
+    )
+    if args.session is None:
+        args.session = config.get("session")
+    if args.public_url is None:
+        args.public_url = config.get("public_url")
+    if args.port is None:
+        args.port = config.get("port", PORT)
 
     if argv is None:
         # Strip our own options from sys.argv so Qt (and anything else parsing
