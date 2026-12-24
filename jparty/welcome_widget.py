@@ -121,7 +121,9 @@ class WelcomeScreen(QWidget):
         self.qr_label = QLabel()
         self.qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qr_label.setFixedSize(300, 300)
-        root.addWidget(self.qr_label, 1)
+        root.addWidget(
+            self.qr_label, 1, Qt.AlignmentFlag.AlignHCenter
+        )
 
         self.url_label = QLabel("")
         self.url_label.setObjectName("metaLabel")

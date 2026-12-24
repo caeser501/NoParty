@@ -65,10 +65,10 @@ In the Pangolin dashboard add a **Resource**:
   account just to buzz. Make the resource publicly accessible (no-auth /
   bypass auth) or grant the relevant role to everyone playing; otherwise
   phones are redirected to a login page and the WebSocket join fails.
-  **Security note:** public no-auth exposure relies on the 8-character room
-  code as the only shared secret (server throttles failed code attempts);
-  enable Pangolin auth/SSO if you want a stronger gate on who can reach the
-  join page.
+  **Security note:** the 4-character room code is only a party shortcut;
+  Pangolin (or another auth layer in front) must provide the actual access
+  control when the game is reachable from the internet. The server still
+  throttles repeated wrong-code attempts.
 
 ## 3. Start NoParty with the public URL
 

@@ -721,7 +721,7 @@ class TestDeviceLifecycle:
 
     def test_room_code_alphabet_and_length(self, harness):
         code = harness.controller.room_code
-        assert len(code) == 8
+        assert len(code) == 4
         assert all(c in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for c in code)
 
     def test_join_replays_game_started_and_buzz_state(self, harness):
