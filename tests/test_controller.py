@@ -195,7 +195,8 @@ class TestHandshake:
 
         run(scenario())
 
-    def test_room_code_guessing_is_throttled(self, harness):
+    def test_room_code_guessing_is_throttled(self, harness, monkeypatch):
+        monkeypatch.setattr("jparty.controller._WS_MSG_LIMIT_PER_SEC", 200)
         async def scenario():
             ws = await connect(harness)
             ws2 = await connect(harness)
