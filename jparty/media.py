@@ -546,9 +546,15 @@ class QuestionMediaWidget(QWidget):
 
     def clear(self) -> None:
         """Tear down the current question's media."""
-        if self._spotify_paused:
-            send_media_action("play")
-            self._spotify_paused = False
+        if (
+            self._question is not None
+            and self._question.type == "spotify"
+            and self._spotify_started
+        ):
+            # Closing a Spotify question stops playback; explicit pause is a
+            # no-op if the user already paused it manually.
+            send_media_action("pause")
+        self._spotify_paused = False
         self._timer.stop()
         self._effect_running = False
         self._effect_elapsed = 0.0
@@ -649,11 +655,13 @@ class QuestionMediaWidget(QWidget):
 
     def stop(self) -> None:
         """Stop playback and reset effects to their initial frame."""
-        if self._spotify_paused:
-            # Don't leave the external Spotify player stuck paused when the
-            # clue is torn down / stopped.
-            send_media_action("play")
-            self._spotify_paused = False
+        if (
+            self._question is not None
+            and self._question.type == "spotify"
+            and self._spotify_started
+        ):
+            send_media_action("pause")
+        self._spotify_paused = False
         self._paused = False
         self._want_playing = False
         self._resume_playback = False

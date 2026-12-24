@@ -1085,7 +1085,7 @@ def test_full_game_night_end_to_end(night):
     }
     _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
-    assert night.media_toggles == ["pause", "play"]
+    assert night.media_toggles == ["pause", "play", "pause"]
 
     # ---- 6) Show/Hide join QR, then a clue hides it ----------------------
     assert game.current_question is None

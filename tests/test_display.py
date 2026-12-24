@@ -610,6 +610,8 @@ class TestSpotifyPlayback:
         media.open_spotify()
         assert media.paused is False
         assert toggles == ["pause", "play", "pause", "play"]
+        media.clear()  # closing the question explicitly pauses Spotify
+        assert toggles == ["pause", "play", "pause", "play", "pause"]
         media.deleteLater()
 
 
