@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import (
 from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.session import Team
+from jparty.tunnel import PangolinTunnel
 
 logger = logging.getLogger(__name__)
 
@@ -127,10 +128,11 @@ class GameSettingsDialog(QDialog):
 class ModeratorPanel(QWidget):
     """Host-side control surface. Created once in ``main.py``."""
 
-    def __init__(self, game, controller, parent=None):
+    def __init__(self, game, controller, parent=None, tunnel=None):
         super().__init__(parent)
         self.game = game
         self.controller = controller
+        self.tunnel = tunnel if tunnel is not None else PangolinTunnel(self)
 
         # transient view state
         self._fj_current: dict | None = None
@@ -192,8 +194,15 @@ class ModeratorPanel(QWidget):
         )
         self._qr_btn.clicked.connect(self._on_toggle_qr)
         qr_row.addWidget(self._qr_btn)
+        self._tunnel_btn = _icon(QPushButton("Start tunnel"), "play")
+        self._tunnel_btn.setToolTip(
+            "Start or stop the Pangolin tunnel (pangolin up site)"
+        )
+        self._tunnel_btn.clicked.connect(self._on_toggle_tunnel)
+        qr_row.addWidget(self._tunnel_btn)
         qr_row.addStretch(1)
         root.addLayout(qr_row)
+        self.tunnel.state_changed.connect(self._refresh_controls)
 
         # ---- single-column body (the host wraps this in a scroll area) ---
         body = QVBoxLayout()
@@ -493,6 +502,13 @@ class ModeratorPanel(QWidget):
     def _on_toggle_qr(self):
         self.game.toggle_join_screen()
         self._refresh()
+
+    def _on_toggle_tunnel(self):
+        if self.tunnel.is_running():
+            self.tunnel.stop()
+        else:
+            self.tunnel.start()
+        self._refresh_controls()
 
     def _on_close_clue(self):
         self.game.close_question()
@@ -961,6 +977,9 @@ class ModeratorPanel(QWidget):
 
     def _refresh_controls(self):
         g = self.game
+        running = self.tunnel.is_running()
+        self._tunnel_btn.setText("Stop tunnel" if running else "Start tunnel")
+        self._tunnel_btn.setIcon(get_icon("stop" if running else "play"))
         self._qr_btn.setEnabled(
             g.phase is Phase.PLAYING and g.current_question is None
         )

@@ -24,6 +24,7 @@ def test_load_config_resolves_relative_session_and_all_keys(tmp_path):
             "public_url": "https://noparty.example",
             "single_screen": True,
             "no_audio_check": True,
+            "auto_start_tunnel": True,
         },
     )
     out = main_mod.load_config(cfg)
@@ -32,6 +33,7 @@ def test_load_config_resolves_relative_session_and_all_keys(tmp_path):
     assert out["public_url"] == "https://noparty.example"
     assert out["single_screen"] is True
     assert out["no_audio_check"] is True
+    assert out["auto_start_tunnel"] is True
 
 
 def test_load_config_accepts_hyphenated_keys_and_ignores_bad_values(tmp_path):
@@ -80,6 +82,7 @@ def test_parse_args_config_defaults_and_cli_override(monkeypatch):
     assert args.public_url == "https://tunnel.example"
     assert args.single_screen is True
     assert args.no_audio_check is True
+    assert args.auto_start_tunnel is False
 
     args = main_mod.parse_args(
         ["--session", "/cli/session", "--port", "9200", "--public-url", "https://cli.example"]
@@ -97,3 +100,4 @@ def test_parse_args_fallbacks_without_config(monkeypatch):
     assert args.public_url is None
     assert args.single_screen is False
     assert args.no_audio_check is False
+    assert args.auto_start_tunnel is False

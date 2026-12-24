@@ -3,5 +3,6 @@
   "port": 8080,
   "public_url": "",
   "single_screen": false,
-  "no_audio_check": false
+  "no_audio_check": false,
+  "auto_start_tunnel": false
 }

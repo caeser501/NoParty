@@ -82,14 +82,18 @@ NoParty reads optional defaults from `config.json` next to the executable
   "port": 8080,
   "public_url": "https://noparty.example.com",
   "single_screen": false,
-  "no_audio_check": false
+  "no_audio_check": false,
+  "auto_start_tunnel": false
 }
 ```
 
 Relative `session` paths resolve from the config file's folder. Launch flags
 (`--public-url`, `--port`, `--session`, `--single-screen`, `--no-audio-check`)
-override the config file. The same URL can still be passed directly on the
-command line:
+override the config file. `auto_start_tunnel` (default `false`) starts
+`pangolin up site` with the app and stops that tunnel process on exit; the
+moderator panel also has a manual **Start/Stop tunnel** toggle. If the
+`pangolin` CLI is missing or exits, NoParty logs it and keeps running
+locally. The same URL can still be passed directly on the command line:
 
 ```powershell
 .\.venv\Scripts\python.exe run.py --session sessions/testgame --public-url https://noparty.example.com

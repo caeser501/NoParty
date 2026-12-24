@@ -168,7 +168,7 @@ def load_config(path=None) -> dict:
         else:
             logging.warning("config: 'port' must be an integer 1-65535; ignored")
 
-    for key in ("single_screen", "no_audio_check"):
+    for key in ("single_screen", "no_audio_check", "auto_start_tunnel"):
         value = get(key)
         if value is not None:
             if isinstance(value, bool):
@@ -222,6 +222,7 @@ def parse_args(argv=None):
         if args.no_audio_check is not None
         else config.get("no_audio_check", False)
     )
+    args.auto_start_tunnel = bool(config.get("auto_start_tunnel", False))
     if args.session is None:
         args.session = config.get("session")
     if args.public_url is None:
@@ -332,8 +333,11 @@ def main(argv=None) -> int:
     app.aboutToQuit.connect(controller.stop)
     app.aboutToQuit.connect(poll_timer.stop)
     app.aboutToQuit.connect(stop_system_audio_tap)
+    app.aboutToQuit.connect(host.moderator.tunnel.stop)
 
     poll_timer.start()
+    if args.auto_start_tunnel:
+        host.moderator.tunnel.start()
 
     if args.single_screen:
         display.show_for_screens(fullscreen=False)
