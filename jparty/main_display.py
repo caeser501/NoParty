@@ -298,6 +298,7 @@ class HostWindow(QMainWindow):
         game.question_closed.connect(self._on_question_closed)
         game.board_finished.connect(lambda *_: self.sync())
         game.board_pending_changed.connect(self._on_board_pending)
+        game.board_changed.connect(self._on_board_pending)
         game.scores_changed.connect(lambda *_: self._refresh_header())
         game.fj_review_team.connect(lambda *_: self._refresh_header())
         game.game_finished.connect(lambda *_: self._refresh_header())

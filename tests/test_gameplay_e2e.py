@@ -338,12 +338,12 @@ def night(qapp, monkeypatch):
 
     monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
 
-    toggles: list[bool] = []
+    actions: list[str] = []
     opened: list[str] = []
     open_plan: list[bool] = []
 
-    def fake_send_media_play_pause():
-        toggles.append(True)
+    def fake_send_media_action(action):
+        actions.append(action)
         return True
 
     def fake_open_url(url):
@@ -353,7 +353,7 @@ def night(qapp, monkeypatch):
         return True
 
     monkeypatch.setattr(
-        media_mod, "send_media_play_pause", fake_send_media_play_pause
+        media_mod, "send_media_action", fake_send_media_action
     )
     monkeypatch.setattr(
         media_mod.QDesktopServices, "openUrl", staticmethod(fake_open_url)
@@ -410,7 +410,7 @@ def night(qapp, monkeypatch):
             loop_thread=loop_thread,
             phones=[],
             sounds=sounds,
-            media_toggles=toggles,
+            media_toggles=actions,
             opened_urls=opened,
             open_plan=open_plan,
             question_answers=question_answers,
@@ -1061,7 +1061,7 @@ def test_full_game_night_end_to_end(night):
     night.wait_for(lambda: game.buzz_team_id == "beta", message="Spotify buzz")
     assert media.paused is True
     assert media._spotify_paused is True
-    assert night.media_toggles == [True]
+    assert night.media_toggles == ["pause"]
     assert "resume" in panel._pause_btn.text().lower()
 
     controls = host.board_widget._controls
@@ -1076,7 +1076,7 @@ def test_full_game_night_end_to_end(night):
     assert game.answer_revealed is True
     assert media.paused is False
     assert media._spotify_paused is False
-    assert night.media_toggles == [True, True]
+    assert night.media_toggles == ["pause", "play"]
     assert qs.answer in display.question_widget.answer_label.text()
     assert bob.expect("answer_result") == {
         "type": "answer_result",
@@ -1085,7 +1085,7 @@ def test_full_game_night_end_to_end(night):
     }
     _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
-    assert night.media_toggles == [True, True]
+    assert night.media_toggles == ["pause", "play"]
 
     # ---- 6) Show/Hide join QR, then a clue hides it ----------------------
     assert game.current_question is None

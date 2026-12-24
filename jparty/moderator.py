@@ -24,7 +24,11 @@ import logging
 
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -58,6 +62,66 @@ def _bold(label: QLabel) -> QLabel:
     font.setBold(True)
     label.setFont(font)
     return label
+
+
+class GameSettingsDialog(QDialog):
+    """Live board settings: multipliers and skip checkboxes for future boards."""
+
+    def __init__(self, game, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self.setWindowTitle("Game settings")
+        lay = QVBoxLayout(self)
+        info = QLabel(
+            "Multiplier changes recalculate points for that board immediately. "
+            "Skips apply to upcoming boards only."
+        )
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        self._rows = []
+        for idx, board in enumerate(game.board_order):
+            row = QHBoxLayout()
+            label = QLabel(f"Board {idx + 1}: {board.name}")
+            if idx == game.board_index:
+                label.setText(label.text() + " (current)")
+            row.addWidget(label, 1)
+            spin = QDoubleSpinBox()
+            spin.setRange(0.25, 20.0)
+            spin.setSingleStep(0.25)
+            spin.setDecimals(2)
+            spin.setValue(board.multiplier)
+            spin.setEnabled(idx >= game.board_index)
+            row.addWidget(spin)
+            skip = None
+            if idx > game.board_index:
+                skip = QCheckBox("Skip")
+                row.addWidget(skip)
+            lay.addLayout(row)
+            self._rows.append((board.id, spin, skip))
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        if ok is not None:
+            ok.setText("Apply")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+    def multipliers(self) -> dict[str, float]:
+        return {
+            board_id: spin.value()
+            for board_id, spin, _skip in self._rows
+            if spin.isEnabled()
+        }
+
+    def skipped_ids(self) -> set[str]:
+        return {
+            board_id
+            for board_id, _spin, skip in self._rows
+            if skip is not None and skip.isChecked()
+        }
 
 
 class ModeratorPanel(QWidget):
@@ -270,6 +334,12 @@ class ModeratorPanel(QWidget):
         left.addWidget(fj_group)
 
         game_row = QHBoxLayout()
+        self._settings_btn = _icon(QPushButton("Settings…"), "edit")
+        self._settings_btn.setToolTip(
+            "Change board multipliers or skip upcoming boards during the game"
+        )
+        self._settings_btn.clicked.connect(self._on_game_settings)
+        game_row.addWidget(self._settings_btn)
         self._skip_board_btn = _icon(QPushButton("Skip board…"), "skip")
         self._skip_board_btn.clicked.connect(self._on_skip_board)
         game_row.addWidget(self._skip_board_btn)
@@ -366,6 +436,7 @@ class ModeratorPanel(QWidget):
         g.question_closed.connect(self._refresh)
         g.scores_changed.connect(self._refresh)
         g.board_finished.connect(self._refresh)
+        g.board_changed.connect(self._refresh)
         g.boost_assigned.connect(self._refresh)
         g.boost_wagered.connect(self._refresh)
         g.fj_review_team.connect(self._on_fj_review_team)
@@ -439,6 +510,23 @@ class ModeratorPanel(QWidget):
 
     def _on_reveal_boost_question(self):
         self.game.reveal_boost_question()
+        self._refresh()
+
+    def _on_game_settings(self):
+        g = self.game
+        if g.phase is not Phase.PLAYING:
+            g.moderator_note.emit("Game settings are available while playing.")
+            self._refresh()
+            return
+        if g.current_question is not None:
+            g.moderator_note.emit(
+                "Close the current question before changing game settings."
+            )
+            self._refresh()
+            return
+        dlg = GameSettingsDialog(g, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            g.configure_boards(dlg.multipliers(), dlg.skipped_ids())
         self._refresh()
 
     def _on_skip_board(self):

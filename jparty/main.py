@@ -20,7 +20,7 @@ from jparty.controller import BuzzerController
 from jparty.game import Game
 from jparty.logger import qt_exception_hook  # noqa: F401  (installs sys.excepthook)
 from jparty.main_display import DisplayWindow, HostWindow
-from jparty.media import QuestionMediaWidget
+from jparty.media import QuestionMediaWidget, stop_system_audio_tap
 from jparty.session import (
     FinalJeopardy,
     Session,
@@ -250,6 +250,7 @@ def main(argv=None) -> int:
     host.closing.connect(app.quit)
     app.aboutToQuit.connect(controller.stop)
     app.aboutToQuit.connect(poll_timer.stop)
+    app.aboutToQuit.connect(stop_system_audio_tap)
 
     poll_timer.start()
 

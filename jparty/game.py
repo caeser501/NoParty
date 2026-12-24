@@ -44,11 +44,13 @@ Final Jeopardy:
 from __future__ import annotations
 
 import logging
+import math
 from enum import Enum
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from jparty.audio import play_wave
+from jparty.session import BASE_VALUES
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,7 @@ class Game(QObject):
     scores_changed = pyqtSignal()
     board_finished = pyqtSignal(object)      # Board (after host advances)
     board_pending_changed = pyqtSignal()     # board complete, awaiting host advance
+    board_changed = pyqtSignal()             # multiplier/skip settings changed live
     boost_assigned = pyqtSignal(str)         # team_id
     boost_wagered = pyqtSignal(int)
     boost_cancelled = pyqtSignal()
@@ -523,6 +526,39 @@ class Game(QObject):
             self.question_closed.emit()
         self.board_pending_advance = False
         self._finish_board(board)
+
+    def configure_boards(self, multipliers: dict[str, float], skipped_ids: set[str]) -> bool:
+        """Apply live board multiplier changes and skip upcoming boards."""
+        if self.phase is not Phase.PLAYING:
+            return False
+        if self.current_question is not None:
+            self.moderator_note.emit(
+                "Close the current question before changing game settings."
+            )
+            return False
+        changed = False
+        for board in self.board_order:
+            if board.id not in multipliers:
+                continue
+            value = float(multipliers[board.id])
+            if not math.isfinite(value) or value <= 0:
+                continue
+            if abs(board.multiplier - value) > 1e-9:
+                board.multiplier = value
+                for category in board.categories:
+                    for idx, question in enumerate(category.questions):
+                        question.value = round(BASE_VALUES[idx] * value)
+                changed = True
+        future = self.board_order[self.board_index + 1 :]
+        kept = [board for board in future if board.id not in skipped_ids]
+        if len(kept) != len(future):
+            self.board_order = self.board_order[: self.board_index + 1] + kept
+            changed = True
+        if changed:
+            self.board_changed.emit()
+            self.board_pending_changed.emit()
+            self.moderator_note.emit("Board settings updated.")
+        return changed
 
     def _finish_board(self, board):
         self.board_index += 1

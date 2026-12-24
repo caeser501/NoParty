@@ -820,6 +820,40 @@ class TestBoardProgression:
         game.continue_after_board()
         assert game.phase is Phase.FINAL
 
+    def test_configure_boards_updates_multiplier_live(self, env):
+        game, controller, media = env
+        start(env)
+        board = game.session.boards[0]
+        changed = []
+        game.board_changed.connect(lambda: changed.append(True))
+        assert game.configure_boards({board.id: 2.0}, set()) is True
+        assert board.multiplier == 2.0
+        assert board.categories[0].questions[0].value == 200
+        assert board.categories[0].questions[4].value == 1000
+        assert changed == [True]
+
+    def test_configure_boards_skips_future_board(self, env):
+        game, controller, media = env
+        start(env)
+        third = game.board_order[2]
+        assert game.configure_boards({}, {third.id}) is True
+        assert third not in game.board_order
+        assert game.current_board is game.session.boards[0]
+        game.skip_board()
+        game.skip_board()
+        assert game.current_board is None
+        game.continue_after_board()
+        assert game.phase is Phase.FINAL
+
+    def test_configure_boards_requires_no_open_question(self, env):
+        game, controller, media = env
+        start(env)
+        start_question(game, first_clue(game))
+        board = game.session.boards[0]
+        old = board.multiplier
+        assert game.configure_boards({board.id: 2.0}, set()) is False
+        assert board.multiplier == old
+
     def test_skip_board_ignored_outside_playing(self, env):
         game, controller, media = env
         game.skip_board()

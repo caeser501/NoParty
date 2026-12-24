@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from jparty.controller import BuzzerController, Device
 from jparty.game import Game, Phase
-from jparty.moderator import ModeratorPanel
+from jparty.moderator import GameSettingsDialog, ModeratorPanel
 from jparty.session import load_session
 
 SAMPLE_SESSION = Path(__file__).resolve().parents[1] / "sessions" / "sample"
@@ -415,6 +415,23 @@ class TestTeamManagement:
         tips = {btn.toolTip() for btn, _sign in panel._delta_buttons}
         assert tips == {"-400", "+400"}
         assert all(btn.text() == "" for btn, _sign in panel._delta_buttons)
+
+    def test_game_settings_dialog_exposes_multiplier_and_skip(self, env):
+        game, controller, media, panel = play(env)
+        dlg = GameSettingsDialog(game, panel)
+        assert len(dlg._rows) == len(game.board_order)
+        current_id, current_spin, current_skip = dlg._rows[0]
+        assert current_spin.value() == game.board_order[0].multiplier
+        assert current_spin.isEnabled() is True
+        assert current_skip is None
+        next_id, next_spin, next_skip = dlg._rows[1]
+        assert next_spin.isEnabled() is True
+        assert next_skip is not None
+        next_spin.setValue(2.0)
+        next_skip.setChecked(True)
+        assert dlg.multipliers()[next_id] == 2.0
+        assert next_id in dlg.skipped_ids()
+        dlg.deleteLater()
 
     def test_score_change_updates_label_without_rebuilding_cards(self, env):
         game, controller, media, panel = play(env)

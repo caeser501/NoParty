@@ -317,6 +317,7 @@ class BoardWidget(QWidget):
         self._controls = None
         self._control_card = None
         self._overlay_attached = False
+        game.board_changed.connect(lambda *_: self.refresh())
         if self.host:
             self._controls = ClueTileControls(game, self)
             for sig in (

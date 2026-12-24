@@ -25,6 +25,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 from PyQt6.QtCore import QRectF, Qt, QTimer, QUrl
@@ -96,37 +98,203 @@ def spotify_uri(url: str) -> str:
     return url
 
 
-def send_media_play_pause() -> bool:
-    """Send the OS media Play/Pause key (pauses/resumes Spotify et al.).
+def send_media_action(action: str) -> bool:
+    """Send an explicit ``play`` or ``pause`` to the active media session.
 
-    Used for Spotify questions where playback happens in the desktop app
-    rather than inside QtMultimedia. Best-effort: Windows media key, macOS
-    Spotify AppleScript, or ``playerctl`` on Linux.
+    On Windows this uses the Global System Media Transport Controls so it
+    never toggles the wrong way if the user paused/played Spotify manually.
     """
-    try:
-        if sys.platform == "win32":
-            import ctypes
+    action = (action or "").lower()
+    if action not in ("play", "pause"):
+        return False
+    if sys.platform == "win32":
+        try:
+            import asyncio
 
-            user32 = ctypes.windll.user32
-            vk_media_play_pause = 0xB3
-            keyeventf_keyup = 0x0002
-            user32.keybd_event(vk_media_play_pause, 0, 0, 0)
-            user32.keybd_event(vk_media_play_pause, 0, keyeventf_keyup, 0)
-            return True
+            from winrt.windows.media.control import (
+                GlobalSystemMediaTransportControlsSessionManager as Manager,
+            )
+
+            async def run():
+                manager = await Manager.request_async()
+                sessions = list(manager.get_sessions())
+                session = next(
+                    (
+                        s
+                        for s in sessions
+                        if "spotify" in (s.source_app_user_model_id or "").lower()
+                    ),
+                    None,
+                )
+                if session is None:
+                    session = manager.get_current_session()
+                if session is None:
+                    return False
+                status = int(session.get_playback_info().playback_status)
+                if action == "pause":
+                    if status == 5:  # already paused: nothing to do
+                        return False
+                    return bool(await session.try_pause_async())
+                if status == 4:  # already playing: never send a toggle
+                    return True
+                return bool(await session.try_play_async())
+
+            return bool(asyncio.run(run()))
+        except Exception:
+            logger.warning("could not send %s to system media session", action, exc_info=True)
+            return False
+    try:
         if sys.platform == "darwin":
             subprocess.run(
-                ["osascript", "-e", 'tell application "Spotify" to playpause'],
-                check=False, timeout=2,
+                ["osascript", "-e", f'tell application "Spotify" to {action}'],
+                check=False,
+                timeout=2,
             )
             return True
         if shutil.which("playerctl"):
-            subprocess.run(
-                ["playerctl", "play-pause"], check=False, timeout=2
-            )
+            subprocess.run(["playerctl", action], check=False, timeout=2)
             return True
     except Exception:
-        logger.warning("could not send OS media play/pause", exc_info=True)
+        logger.warning("could not send %s to media player", action, exc_info=True)
     return False
+
+
+_VIZ_BARS = 13
+
+
+class SystemAudioTap:
+    """Captures the default Windows output device (WASAPI loopback) and keeps
+    a small spectrum for the visualizer, including Spotify/system playback."""
+
+    _instance: "SystemAudioTap | None" = None
+    _instance_lock = threading.Lock()
+
+    @classmethod
+    def instance(cls) -> "SystemAudioTap":
+        with cls._instance_lock:
+            if cls._instance is None:
+                cls._instance = cls()
+            return cls._instance
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._levels = [0.0] * _VIZ_BARS
+        self._last_update = 0.0
+        self._started = False
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def ensure_started(self):
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return
+        if sys.platform != "win32":
+            return
+        with self._lock:
+            if self._started:
+                return
+            self._started = True
+            self._thread = threading.Thread(
+                target=self._run, name="system-audio-tap", daemon=True
+            )
+            self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def levels(self) -> list[float]:
+        now = time.monotonic()
+        with self._lock:
+            if now - self._last_update > 0.25:
+                return [0.0] * _VIZ_BARS
+            return list(self._levels)
+
+    def _run(self):
+        try:
+            import numpy as np
+            import pyaudiowpatch as pyaudio
+        except Exception:
+            logger.warning("system audio visualizer unavailable (missing audio dependency)")
+            return
+        bars = _VIZ_BARS
+        while not self._stop.is_set():
+            pa = None
+            stream = None
+            try:
+                pa = pyaudio.PyAudio()
+                dev = pa.get_default_wasapi_loopback()
+                rate = int(dev["defaultSampleRate"])
+                channels = max(1, int(dev["maxInputChannels"]))
+                state = {"bands": None, "masks": None}
+
+                def callback(in_data, frame_count, time_info, status):
+                    data = np.frombuffer(in_data, dtype=np.float32)
+                    if channels > 1 and data.size >= channels:
+                        n = data.size - (data.size % channels)
+                        data = data[:n].reshape(-1, channels).mean(axis=1)
+                    if data.size == 0:
+                        return (None, pyaudio.paContinue)
+                    n = data.size
+                    if state["bands"] != n:
+                        freqs = np.fft.rfftfreq(n, 1.0 / rate)
+                        edges = np.geomspace(45.0, min(12000.0, rate * 0.46), bars + 1)
+                        state["bands"] = n
+                        state["masks"] = [
+                            (freqs >= edges[i]) & (freqs < edges[i + 1])
+                            for i in range(bars)
+                        ]
+                    window = data * np.hanning(n) if n > 1 else data
+                    spec = np.abs(np.fft.rfft(window)) / max(1, n / 2.0)
+                    levels = []
+                    for mask in state["masks"]:
+                        if not mask.any():
+                            levels.append(0.0)
+                            continue
+                        val = float(spec[mask].mean()) if spec.size > int(mask[-1]) else 0.0
+                        db = 20.0 * math.log10(val + 1e-7)
+                        levels.append(max(0.0, min(1.0, (db + 68.0) / 55.0)))
+                    with self._lock:
+                        self._levels = levels
+                        self._last_update = time.monotonic()
+                    return (None, pyaudio.paContinue)
+
+                stream = pa.open(
+                    format=pyaudio.paFloat32,
+                    channels=channels,
+                    rate=rate,
+                    input=True,
+                    frames_per_buffer=1024,
+                    input_device_index=dev["index"],
+                    stream_callback=callback,
+                )
+                stream.start_stream()
+                while not self._stop.is_set():
+                    time.sleep(1.0)
+                    try:
+                        current = pa.get_default_wasapi_loopback()
+                        if current.get("index") != dev.get("index"):
+                            break
+                    except Exception:
+                        break
+            except Exception:
+                logger.warning("system audio loopback unavailable", exc_info=True)
+                time.sleep(2.0)
+            finally:
+                if stream is not None:
+                    try:
+                        stream.stop_stream()
+                        stream.close()
+                    except Exception:
+                        pass
+                if pa is not None:
+                    try:
+                        pa.terminate()
+                    except Exception:
+                        pass
+
+
+def stop_system_audio_tap():
+    if SystemAudioTap._instance is not None:
+        SystemAudioTap._instance.stop()
 
 
 class _AudioVisualizer(QWidget):
@@ -137,22 +305,28 @@ class _AudioVisualizer(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setMinimumHeight(60)
         self._phase = 0.0
-        self._idle = False
+        self._idle = True
+        self._levels = [0.0] * _VIZ_BARS
+        self._tap = SystemAudioTap.instance()
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._advance)
         self.hide()
 
     def show_idle(self):
+        self._tap.ensure_started()
         self._timer.stop()
         self._idle = True
         self._phase = 0.0
+        self._levels = [0.0] * _VIZ_BARS
         self.show()
         self.update()
 
     def start(self):
+        self._tap.ensure_started()
         self._phase = 0.0
         self._idle = False
+        self._levels = [0.0] * _VIZ_BARS
         self.show()
         if not self._timer.isActive():
             self._timer.start()
@@ -170,6 +344,18 @@ class _AudioVisualizer(QWidget):
         self.hide()
 
     def _advance(self):
+        now = time.monotonic()
+        with self._tap._lock:
+            fresh = now - self._tap._last_update < 0.25
+            target = list(self._tap._levels) if fresh else [0.0] * _VIZ_BARS
+        for i in range(_VIZ_BARS):
+            level = target[i] if i < len(target) else 0.0
+            current = self._levels[i]
+            if level >= current:
+                current = current * 0.35 + level * 0.65
+            else:
+                current = max(level, current * 0.80 - 0.005)
+            self._levels[i] = max(0.0, min(1.0, current))
         self._phase += 0.42
         self.update()
 
@@ -193,12 +379,14 @@ class _AudioVisualizer(QWidget):
         min_height = max(8.0, max_height * 0.14)
         centre = height / 2
         for i in range(bars):
-            amp = abs(
-                math.sin(self._phase + i * 0.72)
-                * 0.65
-                + math.sin(self._phase * 1.7 + i * 0.37) * 0.35
-            )
-            amp = max(0.08, min(1.0, amp))
+            if self._idle:
+                amp = abs(
+                    math.sin(i * 0.72) * 0.65 + math.sin(i * 0.37) * 0.35
+                )
+                amp = max(0.08, min(1.0, amp))
+            else:
+                amp = self._levels[i] if i < len(self._levels) else 0.0
+                amp = max(0.04, min(1.0, amp))
             bar_height = min_height + (max_height - min_height) * amp
             x = left + i * (bar_width + gap)
             rect = QRectF(x, centre - bar_height / 2, bar_width, bar_height)
@@ -359,7 +547,7 @@ class QuestionMediaWidget(QWidget):
     def clear(self) -> None:
         """Tear down the current question's media."""
         if self._spotify_paused:
-            send_media_play_pause()
+            send_media_action("play")
             self._spotify_paused = False
         self._timer.stop()
         self._effect_running = False
@@ -403,7 +591,7 @@ class QuestionMediaWidget(QWidget):
                 return
             self._paused = True
             self._visualizer.pause()
-            if not self._spotify_paused and send_media_play_pause():
+            if not self._spotify_paused and send_media_action("pause"):
                 self._spotify_paused = True
             return
         self._paused = True
@@ -436,7 +624,7 @@ class QuestionMediaWidget(QWidget):
         if self._question is not None and self._question.type == "spotify":
             self._paused = False
             if self._spotify_paused:
-                send_media_play_pause()
+                send_media_action("play")
                 self._spotify_paused = False
             if self._spotify_started:
                 self._visualizer.resume()
@@ -464,7 +652,7 @@ class QuestionMediaWidget(QWidget):
         if self._spotify_paused:
             # Don't leave the external Spotify player stuck paused when the
             # clue is torn down / stopped.
-            send_media_play_pause()
+            send_media_action("play")
             self._spotify_paused = False
         self._paused = False
         self._want_playing = False
@@ -757,7 +945,7 @@ class QuestionMediaWidget(QWidget):
         # Resume before opening the link in case the handler restarts playback.
         was_paused = self._spotify_paused
         if was_paused:
-            if send_media_play_pause():
+            if send_media_action("play"):
                 self._spotify_paused = False
                 self._paused = False
         opened = QDesktopServices.openUrl(QUrl(uri))

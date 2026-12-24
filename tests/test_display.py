@@ -575,8 +575,8 @@ class TestSpotifyPlayback:
 
         toggles = []
         monkeypatch.setattr(
-            media_mod, "send_media_play_pause",
-            lambda: toggles.append(True) or True,
+            media_mod, "send_media_action",
+            lambda action: toggles.append(action) or True,
         )
         opened = []
         monkeypatch.setattr(
@@ -599,17 +599,17 @@ class TestSpotifyPlayback:
 
         media.pause()
         assert media.paused is True
-        assert len(toggles) == 1
+        assert toggles == ["pause"]
         media.resume()
         assert media.paused is False
-        assert len(toggles) == 2
+        assert toggles == ["pause", "play"]
 
         # opening the link again while paused also resumes playback
         media.pause()
-        assert len(toggles) == 3
+        assert toggles == ["pause", "play", "pause"]
         media.open_spotify()
         assert media.paused is False
-        assert len(toggles) == 4
+        assert toggles == ["pause", "play", "pause", "play"]
         media.deleteLater()
 
 
@@ -755,7 +755,7 @@ class TestMediaStateMachine:
             "jparty.media.QDesktopServices.openUrl", lambda url: True
         )
         monkeypatch.setattr(
-            "jparty.media.send_media_play_pause", lambda: True
+            "jparty.media.send_media_action", lambda action: True
         )
         assert media._visualizer.isHidden()
         media.open_spotify()
