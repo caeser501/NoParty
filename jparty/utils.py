@@ -108,10 +108,15 @@ class AutosizeWidget(object):
             raise Exception("Need 1, 2, or 4 arguments")
 
     def autofitsize(self, stepsize=1):
+        """Largest pixel size <= initialSize that fits the label rect.
 
+        Binary-searches the size instead of walking down 1px at a time; the
+        old linear loop ran dozens of expensive QFontMetrics layouts per board
+        tile and caused a visible hitch when a board first loaded.
+        """
         font = self.font()
 
-        ml, mt, mr, md = self.autosize_margins
+        ml, mt, mr, _md = self.autosize_margins
         rect = self.rect().adjusted(
             int(self.width() * ml),
             int(self.height() * mt),
@@ -120,24 +125,26 @@ class AutosizeWidget(object):
         )
 
         text = self.plaintext()
+        initial = int(self.initialSize())
+        if initial <= 2:
+            return max(initial, 2)
 
-        font.setPixelSize(int(self.initialSize()))
-        size = font.pixelSize()
+        def fits(size: int) -> bool:
+            font.setPixelSize(size)
+            return rect.contains(QFontMetrics(font).boundingRect(rect, self.flags(), text))
 
-        def fullrect(font):
-            fm = QFontMetrics(font)
-            return fm.boundingRect(rect, self.flags(), text)
-
-        newrect = fullrect(font)
-        if not rect.contains(newrect):
-            while size > 2:
-                size -= stepsize
-                font.setPixelSize(size)
-                newrect = fullrect(font)
-                if rect.contains(newrect):
-                    return font.pixelSize()
-
-        return size
+        if fits(initial):
+            return initial
+        lo, hi = 2, initial - 1
+        best = 2
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if fits(mid):
+                best = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return best
 
 
 class DynamicLabel(QLabel, AutosizeWidget):

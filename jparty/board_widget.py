@@ -49,6 +49,8 @@ class CardLabel(QWidget):
         return max(12, int(self.height() * 0.58))
 
     def setText(self, text):
+        if self.label.text() == text:
+            return
         self.label.setText(text)
 
     @property

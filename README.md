@@ -6,6 +6,18 @@ NoParty is a local-first fork of [JParty](https://github.com/stuartthomas25/JPar
 
 Unlike upstream JParty, NoParty does **not** download games from J-Archive or the Wayback Machine. Games are self-contained local **session folders**: a `session.json` plus optional media files (normally in `media/`). Everything runs from the host laptop, including the buzzer web app and WebSocket server.
 
+## Screenshots
+
+| Lobby | Player board |
+| --- | --- |
+| ![Lobby QR screen](screenshots/lobby.png) | ![Player board](screenshots/board.png) |
+| **Question** | **Answer reveal** |
+| ![Question card](screenshots/question.png) | ![Answer reveal](screenshots/question-answer.png) |
+| **Final Question** | **Host board and moderator panel** |
+| ![Final Question screen](screenshots/final.png) | ![Host window](screenshots/host-board.png) |
+
+![Host window with a question open](screenshots/host-question.png)
+
 ## Requirements
 
 - **Windows 10/11** for the full feature set: the WASAPI system-audio visualizer uses `numpy` and `PyAudioWPatch`, and explicit Spotify play/pause uses `winrt-Windows.Media.Control`. Core Qt game logic and the test suite can run on Linux/macOS with platform-appropriate dependencies; CI runs the headless test suite on Windows, the supported target for play.

@@ -46,7 +46,9 @@ def test_stub_pangolin_starts_and_stops_own_tree_only(qapp, tmp_path, monkeypatc
         assert _wait_until(qapp, args_file.is_file)
         assert args_file.read_text(encoding="ascii").strip().endswith("up site")
         assert _wait_until(qapp, tunnel.is_running)
+        started = time.monotonic()
         tunnel.stop()
+        assert time.monotonic() - started < 0.75, "stop must not block the UI thread"
         assert not tunnel.is_running()
         assert unrelated.poll() is None, "unrelated process must not be killed"
     finally:

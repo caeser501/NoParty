@@ -15,6 +15,7 @@ from PyQt6.QtGui import QFont, QGuiApplication
 from PyQt6.QtMultimedia import QMediaDevices
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
+from jparty.audio import sound_engine
 from jparty.constants import PORT
 from jparty.controller import BuzzerController
 from jparty.game import Game
@@ -338,6 +339,7 @@ def main(argv=None) -> int:
     poll_timer.start()
     if args.auto_start_tunnel:
         host.moderator.tunnel.start()
+    QTimer.singleShot(0, sound_engine.warm_up)
 
     if args.single_screen:
         display.show_for_screens(fullscreen=False)

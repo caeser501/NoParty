@@ -93,6 +93,15 @@ class SoundEngine(QObject):
         except Exception:
             logger.warning("error stopping sound effect", exc_info=True)
 
+    def warm_up(self) -> None:
+        """Create the QtMultimedia player ahead of the first sound cue.
+
+        Constructing QAudioOutput/QMediaPlayer the first time loads the
+        platform audio backend and can block the GUI thread for ~100-200 ms;
+        doing it during idle startup keeps the host's Start-game click snappy.
+        """
+        self._ensure_player()
+
     # -- public API (any thread) ---------------------------------------------
 
     def play(self, name: str) -> None:
