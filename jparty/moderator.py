@@ -321,6 +321,15 @@ class ModeratorPanel(QWidget):
         self._teams_layout.setContentsMargins(0, 0, 0, 0)
         self._teams_layout.setSpacing(6)
         self._teams_scroll = self._teams_container
+        self._teams_container.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+        )
+        clue_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        fj_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
         right.addWidget(self._teams_container)
 
         add_row = QHBoxLayout()

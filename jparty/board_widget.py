@@ -278,6 +278,7 @@ class BoardWidget(QWidget):
         self.game = game
         self.host = host
         self._board = None
+        self._scale = 1.0
 
         self.grid_layout = QGridLayout(self)
         if host:
@@ -338,6 +339,21 @@ class BoardWidget(QWidget):
 
     # ---- interaction -----------------------------------------------------
 
+    def set_scale(self, scale: float):
+        """Scale display-only spacing/header sizing for larger screens."""
+        if self.host:
+            return
+        self._scale = scale
+        m = int(round(28 * scale))
+        top = int(round(18 * scale))
+        bottom = int(round(24 * scale))
+        self.grid_layout.setContentsMargins(m, top, m, bottom)
+        self.grid_layout.setSpacing(int(round(14 * scale)))
+        self.grid_layout.setVerticalSpacing(int(round(18 * scale)))
+        for card in self.category_cards:
+            card.setFixedHeight(int(round(92 * scale)))
+        self.update()
+
     def card_for_question(self, question):
         """Return the QuestionCard displaying ``question`` (or None)."""
         for column in self.question_cards:
@@ -362,6 +378,24 @@ class BoardWidget(QWidget):
         pen.setWidthF(1.8)
         painter.setPen(pen)
         painter.drawLine(int(left), int(y), int(right), int(y))
+        if (
+            not self.host
+            and self._board is not None
+            and getattr(self.game, "board_pending_advance", False)
+        ):
+            painter.setFont(theme.display_font(int(round(54 * self._scale))))
+            painter.setPen(QColor(theme.ACCENT))
+            area = self.rect().adjusted(
+                int(40 * self._scale),
+                int(y + 100 * self._scale),
+                -int(40 * self._scale),
+                -int(30 * self._scale),
+            )
+            painter.drawText(
+                area,
+                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                "BOARD COMPLETE",
+            )
 
     def _sync_controls(self):
         if not self.host or self._controls is None:

@@ -130,6 +130,7 @@ class _AudioVisualizer(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setMinimumHeight(60)
         self._phase = 0.0
+        self._idle = False
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._advance)
@@ -137,11 +138,14 @@ class _AudioVisualizer(QWidget):
 
     def show_idle(self):
         self._timer.stop()
+        self._idle = True
+        self._phase = 0.0
         self.show()
         self.update()
 
     def start(self):
         self._phase = 0.0
+        self._idle = False
         self.show()
         if not self._timer.isActive():
             self._timer.start()
@@ -169,9 +173,13 @@ class _AudioVisualizer(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setOpacity(0.32 if self._idle else 1.0)
         bars = 13
-        gap = max(7.0, width * 0.016)
-        bar_width = min(28.0, max(9.0, (width * 0.56 - gap * (bars - 1)) / bars))
+        gap = max(7.0, width * 0.014)
+        bar_width = min(
+            80.0,
+            max(10.0, (width * 0.58 - gap * (bars - 1)) / bars),
+        )
         total_width = bars * bar_width + (bars - 1) * gap
         left = (width - total_width) / 2
         max_height = height * 0.78

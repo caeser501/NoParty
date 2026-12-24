@@ -33,10 +33,10 @@ DARKBLUE = "#9a4dff"
 PAGE_TOP = "#2a0a66"
 PAGE_MID = "#4a1ba3"
 PAGE_BOTTOM = "#1b0642"
-TILE_TOP = "#8434f5"
-TILE_BOTTOM = "#6b24d8"
-TILE_HOVER_TOP = "#9a60ff"
-TILE_HOVER_BOTTOM = "#7a35e8"
+TILE_TOP = "#762de0"
+TILE_BOTTOM = "#6120c8"
+TILE_HOVER_TOP = "#8e55f2"
+TILE_HOVER_BOTTOM = "#7030da"
 TILE_TEXT = "#f9cd88"
 CARD_TOP = "#fdeac6"
 CARD_BOTTOM = "#f3c179"
@@ -164,6 +164,7 @@ QLabel#teamName {{
     color: {ACCENT};
 }}
 QLabel#teamScore {{
+    font-family: "Bahnschrift";
     font-size: 42px;
     font-weight: 900;
     color: {TEXT};

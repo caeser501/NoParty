@@ -12,6 +12,8 @@ describe:
 
 from __future__ import annotations
 
+import html
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QLabel,
@@ -33,6 +35,7 @@ class FinalDisplay(QWidget):
         self._review_info: dict | None = None
         self._verdict: bool | None = None
         self._finished_payload: dict | None = None
+        self._scale = 1.0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -143,6 +146,23 @@ class FinalDisplay(QWidget):
 
     def paintEvent(self, event):
         theme.paint_page_background(self)
+
+    def set_scale(self, scale: float):
+        self._scale = scale
+        self.setStyleSheet(
+            f"""
+QLabel#finalTitle {{ font-size: {int(round(44 * scale))}px; }}
+QLabel#finalCategory {{ font-size: {int(round(26 * scale))}px; }}
+QLabel#finalQuestion {{ font-size: {int(round(36 * scale))}px; }}
+QLabel#finalAnswer {{ font-size: {int(round(32 * scale))}px; }}
+QLabel#finalReviewTitle {{ font-size: {int(round(36 * scale))}px; }}
+QLabel#finalReviewText {{ font-size: {int(round(28 * scale))}px; }}
+QLabel#finalVerdict {{ font-size: {int(round(28 * scale))}px; }}
+QLabel#finalProgress {{ font-size: {int(round(18 * scale))}px; }}
+QLabel#finalWinners {{ font-size: {int(round(60 * scale))}px; }}
+QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
+"""
+        )
 
     # ------------------------------------------------------------------
     # slots
@@ -277,9 +297,21 @@ class FinalDisplay(QWidget):
             self.finish_title.setText("GAME OVER")
             self.finish_winners.setText("")
         standings = payload.get("standings") or []
-        lines = []
-        for i, row in enumerate(standings, start=1):
-            score = row["score"]
-            score_text = f"{score:,}" if abs(score) >= 1000 else str(score)
-            lines.append(f"{i}. {row['name']}  {score_text}")
-        self.finish_standings.setText("\n".join(lines))
+        if standings:
+            rows = []
+            for i, row in enumerate(standings, start=1):
+                score = row["score"]
+                score_text = f"{score:,}" if abs(score) >= 1000 else str(score)
+                rows.append(
+                    "<tr>"
+                    f"<td align='left' style='padding: 2px 32px 2px 0;'>"
+                    f"{i}. {html.escape(row['name'])}</td>"
+                    f"<td align='right' style='padding: 2px 0;'>{score_text}</td>"
+                    "</tr>"
+                )
+            self.finish_standings.setTextFormat(Qt.TextFormat.RichText)
+            self.finish_standings.setText(
+                "<table align='center' cellspacing='2'>" + "".join(rows) + "</table>"
+            )
+        else:
+            self.finish_standings.setText("")

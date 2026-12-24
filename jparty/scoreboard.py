@@ -7,7 +7,7 @@ Final Jeopardy review is highlighted.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -22,6 +22,7 @@ class ScoreBoard(QWidget):
         super().__init__(parent)
         self.game = game
         self._team_sig = None
+        self._scale = 1.0
         self._cards: dict[str, QFrame] = {}
         self._name_labels: dict[str, QLabel] = {}
         self._score_labels: dict[str, QLabel] = {}
@@ -43,6 +44,18 @@ class ScoreBoard(QWidget):
         game.question_closed.connect(self.refresh)
         self.refresh()
 
+    def set_scale(self, scale: float):
+        self._scale = scale
+        self._layout.setContentsMargins(
+            int(round(12 * scale)),
+            int(round(8 * scale)),
+            int(round(12 * scale)),
+            int(round(10 * scale)),
+        )
+        self._layout.setSpacing(int(round(10 * scale)))
+        self._team_sig = None
+        self.refresh()
+
     # ------------------------------------------------------------------
 
     def _highlight_team(self) -> str | None:
@@ -61,22 +74,34 @@ class ScoreBoard(QWidget):
         self._name_labels.clear()
         self._score_labels.clear()
 
+        scale = self._scale
         for team in teams:
             card = QFrame()
             card.setObjectName("teamCard")
             card.setProperty("highlight", False)
-            card.setMinimumWidth(130)
+            card.setMinimumWidth(int(round(130 * scale)))
             lay = QVBoxLayout(card)
-            lay.setContentsMargins(10, 6, 10, 6)
+            lay.setContentsMargins(
+                int(round(10 * scale)),
+                int(round(6 * scale)),
+                int(round(10 * scale)),
+                int(round(6 * scale)),
+            )
             lay.setSpacing(0)
             name = QLabel(team.name)
             name.setObjectName("teamName")
             name.setAlignment(Qt.AlignmentFlag.AlignCenter)
             name.setWordWrap(True)
+            name.setStyleSheet(
+                f"font-size: {int(round(17 * scale))}px;"
+            )
             score = QLabel("0")
             score.setObjectName("teamScore")
             score.setAlignment(Qt.AlignmentFlag.AlignCenter)
             score.setProperty("negative", False)
+            score.setStyleSheet(
+                f"font-size: {int(round(42 * scale))}px;"
+            )
             lay.addWidget(name)
             lay.addWidget(score)
             self._layout.addWidget(card, 1)
@@ -109,6 +134,15 @@ class ScoreBoard(QWidget):
                 if bool(card.property("highlight")) != is_hl:
                     card.setProperty("highlight", is_hl)
                     theme.repolish(card)
+        self._fit_all()
+        self._schedule_fit()
+
+    def _fit_all(self):
+        for team_id in list(self._score_labels):
+            self._fit_score(team_id)
+
+    def _schedule_fit(self):
+        QTimer.singleShot(0, self._fit_all)
 
     def _fit_score(self, team_id):
         label = self._score_labels.get(team_id)
@@ -117,20 +151,30 @@ class ScoreBoard(QWidget):
         text = label.text()
         if not text:
             return
-        width = label.width()
-        if width <= 0:
-            card = self._cards.get(team_id)
-            width = (card.width() - 20) if card is not None else 0
+        scale = self._scale
+        card = self._cards.get(team_id)
+        if card is not None and card.width() > 0:
+            margin = int(round(10 * scale))
+            width = card.width() - 2 * margin - 8
+        else:
+            width = label.width() - 4
         if width <= 16:
             return
-        size = 42
-        while size > 16:
-            if QFontMetrics(theme.display_font(size)).horizontalAdvance(text) <= width - 4:
+        base = int(round(42 * scale))
+        minimum = max(12, int(round(14 * scale)))
+        size = base
+        while size > minimum:
+            font = label.font()
+            font.setPixelSize(size)
+            if QFontMetrics(font).horizontalAdvance(text) <= width:
                 break
-            size -= 2
+            size -= 1
         label.setStyleSheet(f"font-size: {size}px;")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        for team_id in list(self._score_labels):
-            self._fit_score(team_id)
+        self._schedule_fit()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_fit()

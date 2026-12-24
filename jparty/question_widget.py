@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -78,35 +79,51 @@ def _draw_fitted_text(
     display = str(text).upper()
     width = max(1, rect.width())
     height = max(1, rect.height())
-    size = max(minimum, int(start_size))
-    font = theme.display_font(size)
-    metrics = QFontMetrics(font)
-    lines = _wrap_text(display, metrics, width)
-    while size > minimum:
-        font = theme.display_font(size)
+    lo = max(6, int(minimum))
+    hi = max(int(start_size), int(height * 1.05), lo)
+    best_size = lo
+    best_font = theme.display_font(lo)
+    best_metrics = QFontMetrics(best_font)
+    best_lines = _wrap_text(display, best_metrics, width)
+    best_pitch = max(
+        1, int((best_metrics.ascent() + best_metrics.descent()) * line_spacing)
+    )
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        font = theme.display_font(mid)
         metrics = QFontMetrics(font)
         lines = _wrap_text(display, metrics, width)
         pitch = max(1, int((metrics.ascent() + metrics.descent()) * line_spacing))
         total = len(lines) * pitch
-        fits_width = all(metrics.horizontalAdvance(line) <= width for line in lines)
-        if fits_width and total <= height:
-            break
-        size -= 2
-    pitch = max(1, int((metrics.ascent() + metrics.descent()) * line_spacing))
-    total = len(lines) * pitch
+        fits = (
+            all(metrics.horizontalAdvance(line) <= width for line in lines)
+            and total <= height
+        )
+        if fits:
+            best_size = mid
+            best_font = font
+            best_metrics = metrics
+            best_lines = lines
+            best_pitch = pitch
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    _ = best_size
+    pitch = best_pitch
+    total = len(best_lines) * pitch
     top = rect.top() + (height - total) / 2
-    painter.setFont(font)
+    painter.setFont(best_font)
     painter.setPen(QColor(color))
-    for i, line in enumerate(lines):
+    for i, line in enumerate(best_lines):
         if not line:
             continue
-        line_width = metrics.horizontalAdvance(line)
+        line_width = best_metrics.horizontalAdvance(line)
         x = rect.left() + (width - line_width) / 2
         baseline = (
             top
             + i * pitch
-            + metrics.ascent()
-            + max(0, (pitch - (metrics.ascent() + metrics.descent())) / 2)
+            + best_metrics.ascent()
+            + max(0, (pitch - (best_metrics.ascent() + best_metrics.descent())) / 2)
         )
         painter.drawText(int(round(x)), int(round(baseline)), line)
 
@@ -295,6 +312,7 @@ class QuestionWidget(QWidget):
         self._last_correct: bool | None = None
         self._shown_question = None
         self._answer_shown = False
+        self._scale = 1.0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(30, 18, 30, 20)
@@ -304,6 +322,7 @@ class QuestionWidget(QWidget):
         # Same top offset + row height + gap as the board's category line so
         # the line stays put when moving between board and question views.
         header_widget = QWidget(self)
+        self._header_widget = header_widget
         header_widget.setFixedHeight(92)
         header_lay = QVBoxLayout(header_widget)
         header_lay.setContentsMargins(0, 0, 0, 0)
@@ -332,14 +351,20 @@ class QuestionWidget(QWidget):
         header_lay.addStretch(1)
         root.addWidget(header_widget)
 
-        root.addSpacing(8)
+        self._gap_before_line = QSpacerItem(
+            0, 8, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
+        root.addItem(self._gap_before_line)
         divider = QFrame()
         divider.setFixedHeight(2)
         divider.setStyleSheet(
             f"background: rgba(247, 199, 126, 150); border: none;"
         )
         root.addWidget(divider)
-        root.addSpacing(8)
+        self._gap_after_line = QSpacerItem(
+            0, 8, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
+        root.addItem(self._gap_after_line)
 
         # Hidden data labels keep the small widget API used by tests/tools;
         # the card paints the big text itself.
@@ -400,6 +425,38 @@ class QuestionWidget(QWidget):
     # ------------------------------------------------------------------
     # slots
     # ------------------------------------------------------------------
+
+    def set_scale(self, scale: float):
+        self._scale = scale
+        root = self.layout()
+        root.setContentsMargins(
+            int(round(30 * scale)),
+            int(round(18 * scale)),
+            int(round(30 * scale)),
+            int(round(20 * scale)),
+        )
+        self._header_widget.setFixedHeight(int(round(92 * scale)))
+        gap = int(round(8 * scale))
+        self._gap_before_line.changeSize(
+            0, gap, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
+        self._gap_after_line.changeSize(
+            0, gap, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
+        meta_px = int(round(24 * scale))
+        meta_qss = f"color: {theme.ACCENT}; font-size: {meta_px}px; font-weight: 900;"
+        self.category_label.setStyleSheet(meta_qss)
+        self.value_label.setStyleSheet(meta_qss)
+        self.boost_badge.setStyleSheet(
+            f"background: {theme.ACCENT}; color: #1a1427; "
+            f"border-radius: {int(round(10 * scale))}px; "
+            f"padding: {int(round(4 * scale))}px {int(round(12 * scale))}px; "
+            f"font-size: {int(round(14 * scale))}px; font-weight: 800;"
+        )
+        self.status_label.setStyleSheet(
+            f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
+        )
+        root.invalidate()
 
     def _on_question_selected(self, _question, _board):
         self._last_correct = None

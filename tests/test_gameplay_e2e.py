@@ -664,7 +664,9 @@ def test_full_game_night_end_to_end(night):
     assert display.welcome.code_label.text() == c.room_code
     assert display.welcome.qr_label.pixmap().isNull() is False
     assert display.welcome.url_label.text() == c.join_urls()[0][1]
-    expected_qr = make_qr_pixmap(c.join_urls()[0][1], 300)
+    expected_qr = make_qr_pixmap(
+        c.join_urls()[0][1], display.welcome._qr_size
+    )
     assert (
         display.welcome.qr_label.pixmap().toImage() == expected_qr.toImage()
     ), "welcome QR payload must encode the controller's primary join URL"
@@ -1092,7 +1094,7 @@ def test_full_game_night_end_to_end(night):
     assert game.join_screen_requested is True
     assert display.current_page == "welcome"
     assert display.welcome.qr_label.pixmap().isNull() is False
-    qr_image = make_qr_pixmap(c.join_urls()[0][1], 300)
+    qr_image = make_qr_pixmap(c.join_urls()[0][1], display.welcome._qr_size)
     assert (
         display.welcome.qr_label.pixmap().toImage() == qr_image.toImage()
     ), "re-shown join QR must encode the primary join URL"

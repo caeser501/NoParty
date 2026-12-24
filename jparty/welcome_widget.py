@@ -85,6 +85,9 @@ class WelcomeScreen(QWidget):
         self.game = game
         self.setObjectName("welcomePage")
         self._qr_url = None
+        self._qr_size = 300
+        self._qr_px_size = None
+        self._scale = 1.0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(32, 12, 32, 12)
@@ -116,13 +119,13 @@ class WelcomeScreen(QWidget):
 
         self.qr_label = QLabel()
         self.qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr_label.setMinimumSize(300, 300)
+        self.qr_label.setFixedSize(300, 300)
         root.addWidget(self.qr_label, 1)
 
         self.url_label = QLabel("")
         self.url_label.setObjectName("metaLabel")
         self.url_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.url_label.setWordWrap(True)
+        self.url_label.setWordWrap(False)
         self.url_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -157,6 +160,31 @@ class WelcomeScreen(QWidget):
     def paintEvent(self, event):
         theme.paint_page_background(self)
 
+    def set_scale(self, scale: float):
+        self._scale = scale
+        root = self.layout()
+        root.setContentsMargins(
+            int(round(32 * scale)),
+            int(round(12 * scale)),
+            int(32 * scale),
+            int(round(12 * scale)),
+        )
+        root.setSpacing(max(2, int(round(4 * scale))))
+        self.setStyleSheet(
+            f"""
+QLabel#welcomeTitle {{ font-size: {int(round(40 * scale))}px; color: {theme.ACCENT}; font-weight: 900; }}
+QLabel#roomCode {{ font-size: {int(round(30 * scale))}px; color: {theme.ACCENT}; }}
+QLabel#metaLabel {{ font-size: {int(round(16 * scale))}px; color: {theme.MUTED}; }}
+QLabel#welcomeSubtitle {{ font-size: {int(round(15 * scale))}px; color: {theme.MUTED}; }}
+"""
+        )
+        qr_size = max(160, int(round(300 * scale)))
+        if qr_size != self._qr_size:
+            self._qr_size = qr_size
+            self.qr_label.setFixedSize(qr_size, qr_size)
+            self._qr_px_size = None
+            self.refresh()
+
     def refresh(self):
         session = self.game.session
         self.session_label.setText(
@@ -180,9 +208,11 @@ class WelcomeScreen(QWidget):
                 self.fallback_label.setText(f"Local fallback: {urls[1][1]}")
             else:
                 self.fallback_label.setText("")
-            if primary != self._qr_url:
+            size = self._qr_size
+            if primary != self._qr_url or size != self._qr_px_size:
                 self._qr_url = primary
-                self.qr_label.setPixmap(make_qr_pixmap(primary, 300))
+                self._qr_px_size = size
+                self.qr_label.setPixmap(make_qr_pixmap(primary, size))
         else:
             self.url_label.setText("")
             self.fallback_label.setText("")

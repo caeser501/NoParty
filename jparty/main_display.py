@@ -44,6 +44,7 @@ class DisplayWindow(QMainWindow):
         self.game = game
         self.setWindowTitle("NoParty — Display")
         self._board_ref = None
+        self._ui_scale = 0.0
 
         root = QWidget(self)
         root.setObjectName("appRoot")
@@ -80,6 +81,25 @@ class DisplayWindow(QMainWindow):
         game.fj_review_team.connect(lambda *_: self.sync())
 
         self.sync()
+        self._apply_display_scale()
+
+    def _apply_display_scale(self):
+        scale = max(0.75, min(1.45, self.height() / 1080.0))
+        if abs(scale - self._ui_scale) < 0.005:
+            return
+        self._ui_scale = scale
+        for widget in (
+            self.board_widget,
+            self.question_widget,
+            self.scoreboard,
+            self.welcome,
+            self.final_display,
+        ):
+            widget.set_scale(scale)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_display_scale()
 
     # ------------------------------------------------------------------
     # navigation
