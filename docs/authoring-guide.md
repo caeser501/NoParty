@@ -43,7 +43,7 @@ Rules:
 | `schema_version`  | int    | Must be `1`.                                                         |
 | `name`            | string | Non-empty; shown in the app and used in the `game_started` message.  |
 | `teams`           | list   | At least 1 entry, each `{"id": ..., "name": ...}`; non-empty names and **unique ids**. |
-| `boards`          | list   | At least 1 board (see [Boards](#3-boards-and-clue-values)).         |
+| `boards`          | list   | At least 1 board (see [Boards](#3-boards-and-question-values)).         |
 | `final_jeopardy`  | object | `{"category", "question", "answer"}`, all non-empty strings.        |
 
 Team `id`s are stable identifiers players' devices bind to when they join;
@@ -76,12 +76,12 @@ Skeleton (boards abbreviated — see the next section for the full shape):
 }
 ```
 
-## 3. Boards and clue values
+## 3. Boards and question values
 
 Each entry in `boards` has `id` (non-empty string, **unique** across
 boards), `name` (non-empty string) and `multiplier` (a finite number > 0;
 if omitted it defaults to `1.0`). Every board has **exactly 5 categories**,
-and every category has **exactly 5 questions** — a 5x5 board, 25 clues.
+and every category has **exactly 5 questions** — a 5x5 board, 25 questions.
 Category names must be non-empty strings.
 
 ```json
@@ -107,10 +107,10 @@ Category names must be non-empty strings.
 > In this snippet only the first category is spelled out; a real board
 > needs four more, each with exactly five questions.
 
-### Clue values are computed, not stored
+### Question values are computed, not stored
 
 Do **not** write a `value` (or `points`) field in the JSON — the validator
-rejects unknown question fields. A clue's value is computed at load time
+rejects unknown question fields. A question's value is computed at load time
 from its row and the board `multiplier`:
 
 ```text
@@ -134,20 +134,20 @@ Every question has these fields:
 | ---------- | -------------------------------------------------------------------- |
 | `id`       | Non-empty string, **unique across the whole session** (all boards).  |
 | `type`     | One of the question types below.                                     |
-| `question` | Non-empty string; the clue as shown/read aloud.                      |
+| `question` | Non-empty string; the question as shown/read aloud.                      |
 | `answer`   | Non-empty string; the correct response.                              |
 | `boost`    | Optional boolean (default `false`). See below.                       |
 
 Question `id`s are often written systematically, e.g. `b1c2q5` = board 1,
 category 2, question 5, which makes them easy to keep unique as you edit.
 
-### Boost clues
+### Boost questions
 
 `boost: true` replaces the classic Daily Double: the moderator assigns
-that clue to one team, and that team's **captain** (the one designated
+that question to one team, and that team's **captain** (the one designated
 captain device for the team) wagers an amount from **0 to 1000** before
-answering. Other teams cannot buzz on a boost clue. Leave `boost` out
-(or set it to `false`) for a normal clue anyone can buzz on.
+answering. Other teams cannot buzz on a boost question. Leave `boost` out
+(or set it to `false`) for a normal question anyone can buzz on.
 
 ### Question types and their extra fields
 
@@ -159,12 +159,12 @@ validator**, so don't add fields a type doesn't use (for example, an
 | Type                 | Extra fields                                                                 |
 | -------------------- | ---------------------------------------------------------------------------- |
 | `text`               | — none.                                                                      |
-| `image`              | `image` (required): path to the picture shown with the clue.                 |
+| `image`              | `image` (required): path to the picture shown with the question.                 |
 | `pixel_image`        | `image` (required); optional `pixel_size` (int >= 2, default `40`) and `duration` (seconds > 0, default `12`) — the picture starts as large blocks and resolves over `duration` seconds. |
 | `zoom_image`         | `image` (required); optional `start_zoom` (default `6`), `end_zoom` (default `1`) and `duration` (default `12`), with `start_zoom > end_zoom >= 1` — the picture slowly zooms in over `duration` seconds. |
-| `video`              | `video` (required): path to the clip shown with the clue.                    |
-| `audio`              | `audio` (required in the JSON): path to the clip played with the clue. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
-| `audio_video_reveal` | `audio` + `video` (both required): audio plays during the clue, and the video is revealed when the answer resolves. |
+| `video`              | `video` (required): path to the clip shown with the question.                    |
+| `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
+| `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
 | `spotify`            | `url` (required): must start with `https://open.spotify.com/` or `spotify:`. The host plays it manually on their own device; the app only stores the link. |
 
 A few examples:
@@ -212,15 +212,15 @@ A few examples:
 - **Non-audio media must exist** when the session loads. A missing image
   or video file is an error and the session will not load.
 - **Missing audio files are only a warning.** The session still loads and
-  the clue simply plays without sound, so placeholder or optional audio is
+  the question simply plays without sound, so placeholder or optional audio is
   safe to reference.
 - Common formats: **PNG/JPG** for images, **MP4/WebM** for video and
   **WAV/MP3** for audio. These are recommendations, not extensions the
   validator enforces; actual playback depends on what the display machine
   supports.
 - Audio playback in particular depends on the host OS's QtMultimedia
-  backend, so test audio clues on the machine you will host from. If a
-  format has no backend there, the clue still loads (missing/unplayable
+  backend, so test audio questions on the machine you will host from. If a
+  format has no backend there, the question still loads (missing/unplayable
   audio never blocks the game).
 
 ## 6. Validation
@@ -240,7 +240,7 @@ Replace `sessions/sample` with your session folder. A valid session prints
 one `OK` line and exits with status 0:
 
 ```text
-OK   sessions/sample: 'Sample Game Night', 3 teams, 3 boards x 5x5 (75 clues), 1 final question
+OK   sessions/sample: 'Sample Game Night', 3 teams, 3 boards x 5x5 (75 questions), 1 final question
 ```
 
 On failure it prints `FAIL <folder>` followed by **every** problem found —
@@ -275,12 +275,12 @@ sessions/sample/
   Trouble (multiplier `1.5`, values 150–750) and Champion Round
   (multiplier `2.0`, values 200–1000), each a full 5x5 board.
 - **Question mix:** mostly `text`, plus a `pixel_image` (tiger) and a
-  `zoom_image` (Stonehenge) with custom effect settings, `image` clues
-  (space view, checkerboard) and an `audio` clue (a short two-note tone).
-- **Boost clues:** three `boost: true` questions — the bowling-pins clue
-  in Double Trouble, the Hamlet clue in Champion Round, and a "Would You
-  Rather" clue in Champion Round.
-- **Final Jeopardy:** category "Party Legend".
+  `zoom_image` (Stonehenge) with custom effect settings, `image` questions
+  (space view, checkerboard) and an `audio` question (a short two-note tone).
+- **Boost questions:** three `boost: true` questions — the bowling-pins question
+  in Double Trouble, the Hamlet question in Champion Round, and a "Would You
+  Rather" question in Champion Round.
+- **Final Question:** category "Party Legend".
 
 The placeholder images and tone were generated by
 `scripts/make_sample_media.py`, a pure-Python script (PNGs written with
@@ -315,13 +315,13 @@ The editor has three tabs:
 
 - **Teams** — add, rename and remove teams (ids are generated from names).
 - **Boards** — add/remove boards, set the board name and multiplier, click a
-  category header to rename it, and click any clue cell to edit the
-  question. The clue editor exposes the type picker, question/answer, the
+  category header to rename it, and click any question cell to edit the
+  question. The question editor exposes the type picker, question/answer, the
   boost flag, media pickers (chosen files are copied into the session's
   `media/` folder), the Spotify link field, and the pixelation/zoom
-  parameters. The grid always previews the computed clue values for the
+  parameters. The grid always previews the computed question values for the
   current multiplier.
-- **Final Jeopardy** — category, question and answer.
+- **Final Question** — category, question and answer.
 
 Saving validates everything with the same rules as the CLI validator and
 refuses to write if any required field or non-audio media file is missing.
@@ -335,9 +335,9 @@ After a successful save the lobby reloads the session automatically.
    `name`, define your `teams` (unique ids), and write the
    `final_jeopardy` category/question/answer.
 3. **Edit the boards:** each board needs an `id`, `name` and `multiplier`,
-   exactly 5 categories with exactly 5 questions each. Remember clue
+   exactly 5 categories with exactly 5 questions each. Remember question
    values come from the multiplier — never store them. Mark any boost
-   clues with `"boost": true`.
+   questions with `"boost": true`.
 4. **Add media files** to `media/` and reference them with relative paths
    such as `"media/space.png"`. Only add fields the question type allows.
 5. **Run the validator** from the repo root and fix everything it reports:

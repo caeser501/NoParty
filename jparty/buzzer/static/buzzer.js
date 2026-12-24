@@ -424,7 +424,7 @@
                 break;
 
             case "fj_accepted":
-                showToast("Final Jeopardy answer submitted!", "success");
+                showToast("Final Question answer submitted.", "success");
                 state.fjPrompt = null;
                 showPage("buzz");
                 break;

@@ -1,8 +1,8 @@
-"""Player-facing Final Jeopardy display.
+"""Player-facing Final Question display.
 
 Observes the game only. Advancing the review (``Game.fj_advance``) is driven
-by the moderator panel — this widget just renders whatever state the game
-signals describe:
+by the host panel — this widget just renders whatever state the game signals
+describe:
 
 * submission phase — category, question and how many captains submitted;
 * review — the team currently under review (in ascending-score order), its
@@ -48,7 +48,7 @@ class FinalDisplay(QWidget):
         lay = QVBoxLayout(self.page_submit)
         lay.setContentsMargins(40, 32, 40, 32)
         lay.setSpacing(14)
-        title = QLabel("FINAL JEOPARDY")
+        title = QLabel("FINAL QUESTION")
         title.setObjectName("finalTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(title)
@@ -76,7 +76,7 @@ class FinalDisplay(QWidget):
         lay = QVBoxLayout(self.page_review)
         lay.setContentsMargins(40, 28, 40, 32)
         lay.setSpacing(10)
-        self.review_title = QLabel("FINAL JEOPARDY REVIEW")
+        self.review_title = QLabel("FINAL QUESTION REVIEW")
         self.review_title.setObjectName("finalReviewTitle")
         self.review_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.review_title)
@@ -194,9 +194,7 @@ class FinalDisplay(QWidget):
         self.question_label.setText(question)
         total = len(getattr(self.game.session, "teams", []))
         got = len(self.game.fj_submissions)
-        self.submissions_label.setText(
-            f"Captains submitting… {got} / {total} teams have submitted."
-        )
+        self.submissions_label.setText(f"{got} / {total} submitted")
 
     def _render_review(self):
         g = self.game
@@ -226,18 +224,16 @@ class FinalDisplay(QWidget):
         self.review_team_label.setText(info["team_name"])
         wager = info["wager"]
         score = info.get("score", 0)
-        self.review_wager_label.setText(
-            f"Wager: {wager}   ·   Score before review: {score}"
-        )
+        self.review_wager_label.setText(f"Wager {wager}  ·  Score {score}")
         self.review_answer_label.setText(info["answer"])
         if self._verdict is True:
-            self.verdict_label.setText("✓ Correct!")
+            self.verdict_label.setText("Correct")
             result = "correct"
         elif self._verdict is False:
-            self.verdict_label.setText(f"✗ Wrong — −{wager}")
+            self.verdict_label.setText(f"Wrong  ({-wager})")
             result = "wrong"
         else:
-            self.verdict_label.setText("Waiting for the host's judgment…")
+            self.verdict_label.setText("Waiting for host")
             result = None
         self.verdict_label.setProperty("result", result)
         theme.repolish(self.verdict_label)
@@ -282,5 +278,5 @@ class FinalDisplay(QWidget):
         for i, row in enumerate(standings, start=1):
             score = row["score"]
             score_text = f"{score:,}" if abs(score) >= 1000 else str(score)
-            lines.append(f"{i}. {row['name']} — {score_text}")
+            lines.append(f"{i}. {row['name']}  {score_text}")
         self.finish_standings.setText("\n".join(lines))

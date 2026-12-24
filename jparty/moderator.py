@@ -97,7 +97,7 @@ class ModeratorPanel(QWidget):
 
         # ---- header ------------------------------------------------------
         header = QHBoxLayout()
-        self._title_label = _bold(QLabel(f"Moderator — {self.session.name}"))
+        self._title_label = _bold(QLabel(f"Host — {self.session.name}"))
         self._title_label.setStyleSheet("font-size: 16px;")
         self._title_label.setWordWrap(True)
         header.addWidget(self._title_label, 1)
@@ -115,13 +115,13 @@ class ModeratorPanel(QWidget):
         self._note_label.setStyleSheet(
             "padding: 5px 8px; border-radius: 4px; background: #2b2440; color: #f4ecd8;"
         )
+        self._note_label.hide()
         root.addWidget(self._note_label)
 
         qr_row = QHBoxLayout()
         self._qr_btn = _icon(QPushButton("Show join QR"), "qr")
         self._qr_btn.setToolTip(
-            "Show the lobby QR code / room code on the player display to let "
-            "phones rejoin (only when no clue is open)"
+            "Show the join QR and room code on the player display between questions"
         )
         self._qr_btn.clicked.connect(self._on_toggle_qr)
         qr_row.addWidget(self._qr_btn)
@@ -135,12 +135,12 @@ class ModeratorPanel(QWidget):
         left = body
         right = body
 
-        # ================= LEFT: clue + final ============================
-        clue_group = QGroupBox("Current clue")
+        # ================= LEFT: question + final ========================
+        clue_group = QGroupBox("Current question")
         clue_lay = QVBoxLayout(clue_group)
         clue_lay.setSpacing(6)
 
-        self._clue_meta = QLabel("No clue open.")
+        self._clue_meta = QLabel("No question open.")
         self._clue_meta.setStyleSheet("color: #8f86b8;")
         clue_lay.addWidget(self._clue_meta)
 
@@ -168,11 +168,11 @@ class ModeratorPanel(QWidget):
         clue_lay.addWidget(self._clue_status)
 
         clue_btn_row = QHBoxLayout()
-        self._close_btn = _icon(QPushButton("Close clue"), "back")
+        self._close_btn = _icon(QPushButton("Close question"), "back")
         self._close_btn.clicked.connect(self._on_close_clue)
         clue_btn_row.addWidget(self._close_btn)
         self._reveal_btn = _icon(QPushButton("Show answer"), "eye")
-        self._reveal_btn.setToolTip("Reveal the answer on the player display")
+        self._reveal_btn.setToolTip("Show the answer on the player display")
         self._reveal_btn.clicked.connect(self._on_reveal_answer)
         clue_btn_row.addWidget(self._reveal_btn)
         clue_btn_row.addStretch(1)
@@ -223,7 +223,7 @@ class ModeratorPanel(QWidget):
 
         left.addWidget(clue_group)
 
-        fj_group = QGroupBox("Final Jeopardy")
+        fj_group = QGroupBox("Final Question")
         fj_lay = QVBoxLayout(fj_group)
         fj_lay.setSpacing(6)
         self._fj_info = QLabel("Not started.")
@@ -234,7 +234,7 @@ class ModeratorPanel(QWidget):
         fj_lay.addWidget(self._fj_info)
 
         fj_row = QHBoxLayout()
-        self._start_final_btn = _icon(QPushButton("Start Final Jeopardy"), "play")
+        self._start_final_btn = _icon(QPushButton("Start Final Question"), "play")
         self._start_final_btn.clicked.connect(self._on_start_final)
         fj_row.addWidget(self._start_final_btn)
         fj_row.addStretch(1)
@@ -283,7 +283,7 @@ class ModeratorPanel(QWidget):
 
         media_row = QHBoxLayout()
         self._replay_btn = _icon(QPushButton("Replay media"), "replay")
-        self._replay_btn.setToolTip("Replay this video/audio/effect from the start")
+        self._replay_btn.setToolTip("Replay from the start")
         self._replay_btn.clicked.connect(self.game.restart_media)
         media_row.addWidget(self._replay_btn)
         self._spotify_btn = _icon(QPushButton("Open in Spotify app"), "spotify")
@@ -296,7 +296,7 @@ class ModeratorPanel(QWidget):
         right.addLayout(media_row)
 
         teams_header = QHBoxLayout()
-        delta_lbl = QLabel("Point adjust:")
+        delta_lbl = QLabel("Adjust points:")
         teams_header.addWidget(delta_lbl)
         self._delta_spin = QSpinBox()
         self._delta_spin.setRange(1, 1_000_000)
@@ -357,6 +357,7 @@ class ModeratorPanel(QWidget):
     def _on_note(self, text: str):
         self._last_note = text
         self._note_label.setText(text)
+        self._note_label.setVisible(bool(text.strip()))
 
     def _on_controller_event(self, kind: str, payload: dict):
         if kind in ("join", "leave"):
@@ -424,7 +425,7 @@ class ModeratorPanel(QWidget):
                 self,
                 "Skip board",
                 f"End “{self.game.current_board.name}” now? "
-                "Remaining clues stay unplayed.",
+                "Remaining questions stay unplayed.",
             )
             != QMessageBox.StandardButton.Yes
         ):
@@ -451,8 +452,8 @@ class ModeratorPanel(QWidget):
         if (
             QMessageBox.question(
                 self,
-                "Final Jeopardy",
-                "Open Final Jeopardy submissions for every team?",
+                "Final Question",
+                "Open the Final Question for every team?",
             )
             != QMessageBox.StandardButton.Yes
         ):
@@ -492,20 +493,19 @@ class ModeratorPanel(QWidget):
                 or g.answered
             ):
                 g.moderator_note.emit(
-                    "Buzzers can only be opened while a clue is waiting for a buzz."
+                    "Buzzers can only open while a question is waiting for a buzz."
                 )
                 self._refresh()
                 return
             if g.current_question.boost and not g._boost_cancelled:
                 if g.boost_team_id is None:
-                    note = "Assign the boost to a team before buzzers can open."
+                    note = "Assign the boost to a team first."
                 elif g.active_wager is None:
-                    note = "Waiting for the boost wager before buzzers can open."
+                    note = "Waiting for the boost wager."
                 else:
                     note = (
-                        "Boost questions don't use buzzers — the assigned team "
-                        "gets the floor after the wager. Press Cancel boost or "
-                        "Close clue."
+                        "Boost questions don't use buzzers. Press Cancel boost "
+                        "or Close question."
                     )
                 g.moderator_note.emit(note)
                 self._refresh()
@@ -515,7 +515,7 @@ class ModeratorPanel(QWidget):
             remaining = all_ids - g.locked_out_team_ids
             if not remaining:
                 g.mark_no_teams_left()
-                g.moderator_note.emit("No teams are left to buzz on this clue.")
+                g.moderator_note.emit("No teams left to buzz on this question.")
                 self._refresh()
                 return
             if remaining != all_ids:
@@ -624,15 +624,19 @@ class ModeratorPanel(QWidget):
 
     def _refresh_header(self):
         g = self.game
-        self._title_label.setText(f"Moderator — {self.session.name}")
-        parts = [f"Phase: {g.phase.value.upper()}"]
-        if g.board_order:
+        self._title_label.setText(f"Host — {self.session.name}")
+        parts = []
+        if g.phase is Phase.PLAYING and g.board_order:
             parts.append(
-                f"Board {min(g.board_index + 1, len(g.board_order))}/{len(g.board_order)}"
+                f"Board {min(g.board_index + 1, len(g.board_order))} of {len(g.board_order)}"
             )
             board = g.current_board
             if board is not None:
-                parts.append(f"{board.name} (×{board.multiplier:g})")
+                parts.append(board.name)
+        elif g.phase is Phase.FINAL:
+            parts.append("Final Question")
+        elif g.phase is Phase.FINISHED:
+            parts.append("Finished")
         self._board_label.setText(" · ".join(parts))
 
     def _category_name(self, question) -> str:
@@ -650,24 +654,20 @@ class ModeratorPanel(QWidget):
         playing = g.phase is Phase.PLAYING
 
         if q is None:
-            self._clue_meta.setText(
-                "No clue open — pick a clue on the board."
-                if playing
-                else "No clue open."
-            )
+            self._clue_meta.setText("No question open.")
             self._clue_text.setText("")
             self._answer_label.setText("")
             self._clue_status.setText("")
         else:
             cat = self._category_name(q)
-            meta = [f"${q.value}", q.type.upper()]
+            meta = [str(q.value), q.type]
             if cat:
                 meta.insert(0, cat)
             if q.boost:
-                meta.append("BOOST")
+                meta.append("Boost")
             self._clue_meta.setText(" · ".join(meta))
             self._clue_text.setText(q.question)
-            self._answer_label.setText(f"Answer: {q.answer}")
+            self._answer_label.setText(q.answer)
             self._clue_status.setText(self._clue_status_text(g, q))
 
         can_judge = (
@@ -717,23 +717,23 @@ class ModeratorPanel(QWidget):
 
     def _clue_status_text(self, g, q) -> str:
         if g.last_judgment is True:
-            return "Correct! Press “Close clue” to go back to the board."
+            return "Correct"
         if g.last_judgment is False:
             if g.awaiting_rebuzz:
                 return (
-                    "Wrong answer — other teams can still buzz."
+                    "Wrong — other teams can still buzz."
                     if self.controller.buzz_open
-                    else "Wrong answer — press “Open buzzers” for other teams."
+                    else "Wrong — press Open buzzers for other teams."
                 )
             if g.answer_revealed:
-                return "Wrong answer — answer revealed. Press “Close clue”."
-            return "Wrong answer — press “Show answer” or “Close clue”."
+                return "Wrong — answer shown."
+            return "Wrong — press Show answer or Close question."
         if g.answer_revealed:
-            return "Answer revealed — press “Close clue” to go back to the board."
+            return "Answer shown."
         if g.answered:
             if g.last_judgment is None:
-                return "No teams left to answer — press “Show answer” or “Close clue”."
-            return "Answer judged — press “Close clue” to go back to the board."
+                return "No teams left — press Show answer or Close question."
+            return "Judged."
         if (
             q.boost
             and not g._boost_cancelled
@@ -743,36 +743,27 @@ class ModeratorPanel(QWidget):
             name = g.team_name(g.boost_team_id) if g.boost_team_id else "Team"
             if g.buzz_team_id is None:
                 return (
-                    f"BOOST wager {g.active_wager} by {name} — answering phone "
-                    "removed; press Cancel boost or Close clue."
+                    f"Boost wager {g.active_wager} by {name} — press Cancel boost "
+                    "or Close question."
                 )
             return (
-                f"BOOST wager {g.active_wager} by {name} — press "
-                "“Reveal question” to show the clue."
+                f"Boost wager {g.active_wager} by {name} — press Reveal question."
             )
         if g.buzz_team_id is not None:
-            text = (
-                f"{g.team_name(g.buzz_team_id)} buzzed "
-                f"({g.buzz_device_name}) — judge the answer."
-            )
+            text = f"{g.team_name(g.buzz_team_id)} buzzed ({g.buzz_device_name})."
             if g.active_wager is not None:
                 text += f" Boost wager: {g.active_wager}."
             return text
         if q.boost and not g._boost_cancelled:
             if g.boost_team_id is None:
-                return "BOOST - assign the clue to a team so its captain can wager."
+                return "Boost — assign to a team."
             name = g.team_name(g.boost_team_id)
             if g.active_wager is None:
-                return f"BOOST assigned to {name} - waiting for the captain's wager."
-            if g.buzz_team_id is not None:
-                return f"BOOST wager {g.active_wager} by {name} - they have the floor."
-            return (
-                f"BOOST wager {g.active_wager} by {name} — answering phone "
-                "removed; press Cancel boost or Close clue."
-            )
+                return f"Boost assigned to {name} — waiting for wager."
+            return f"Boost wager {g.active_wager} by {name}."
         if self.controller.buzz_open:
-            return "Buzzers open — waiting for a buzz."
-        return "Buzzers closed — press Open buzzers when ready."
+            return "Buzzers open."
+        return "Buzzers closed."
 
     def _populate_boost_combo(self):
         current = self._boost_combo.currentData()
@@ -819,20 +810,12 @@ class ModeratorPanel(QWidget):
         self._fj_next_btn.setEnabled(reviewing and self._fj_pending_judged)
         self._fj_next_btn.setVisible(reviewing)
 
-        if phase is Phase.LOBBY:
-            text = "Not started — final follows the last board."
-        elif phase is Phase.PLAYING:
-            text = (
-                "Not started. Captains will wager 0 to their score "
-                "(up to 1000 when negative)."
-            )
+        if phase is Phase.LOBBY or phase is Phase.PLAYING:
+            text = "Not started."
         elif phase is Phase.FINAL:
             if not getattr(g, "_review_started", False):
                 got = len(g.fj_submissions)
-                text = (
-                    f"Submissions open — {got}/{len(self.session.teams)} teams "
-                    "have submitted."
-                )
+                text = f"{got}/{len(self.session.teams)} submitted"
             elif self._fj_current is not None:
                 cur = self._fj_current
                 text = (
@@ -842,7 +825,7 @@ class ModeratorPanel(QWidget):
                 )
                 if self._fj_pending_judged and self._fj_last_judged is not None:
                     ok = self._fj_last_judged[0]
-                    text += "\nJudged: ✓ Correct" if ok else "\nJudged: ✗ Wrong"
+                    text += "\nCorrect" if ok else "\nWrong"
             else:
                 text = "Reviewing…"
         else:  # FINISHED
@@ -850,11 +833,11 @@ class ModeratorPanel(QWidget):
             winners = payload.get("winners") or []
             names = [g.team_name(tid) for tid in winners]
             if payload.get("tie"):
-                text = "Tie: " + ", ".join(names) if names else "Game finished."
+                text = "Tie: " + ", ".join(names) if names else "Finished."
             elif names:
                 text = f"Winner: {names[0]}"
             else:
-                text = "Game finished."
+                text = "Finished."
         self._fj_info.setText(text)
 
     def _refresh_controls(self):
@@ -1013,7 +996,7 @@ class ModeratorPanel(QWidget):
             for dev in devices:
                 lay.addLayout(self._make_device_row(dev, compact=False))
         else:
-            empty = QLabel("No phones connected yet.")
+            empty = QLabel("No phones connected.")
             empty.setWordWrap(True)
             empty.setStyleSheet("color: #8f86b8; font-style: italic;")
             lay.addWidget(empty)
@@ -1025,7 +1008,7 @@ class ModeratorPanel(QWidget):
         online = device.ws is not None
         status_lbl = QLabel(
             f"{'●' if online else '○'} {device.name}"
-            + ("  ★ captain" if device.captain else "")
+            + (" (captain)" if device.captain else "")
         )
         status_lbl.setToolTip("online" if online else "offline")
         status_lbl.setWordWrap(True)

@@ -136,10 +136,7 @@ class WelcomeScreen(QWidget):
         )
         root.addWidget(self.fallback_label)
 
-        self.hint_label = QLabel(
-            "Scan the QR code or type the address, enter the room code, "
-            "pick your name and team — then wait for the host to start."
-        )
+        self.hint_label = QLabel("Scan to join")
         self.hint_label.setObjectName("welcomeSubtitle")
         self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint_label.setWordWrap(True)
@@ -189,9 +186,9 @@ class WelcomeScreen(QWidget):
 
         names = [t.name for t in getattr(session, "teams", [])]
         if names:
-            self.teams_label.setText("Teams: " + "  ·  ".join(names))
+            self.teams_label.setText("Teams: " + ", ".join(names))
         else:
-            self.teams_label.setText("No teams yet — add teams in the moderator panel.")
+            self.teams_label.setText("No teams yet.")
 
 
 class SessionSetupWidget(QWidget):
@@ -214,11 +211,6 @@ class SessionSetupWidget(QWidget):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(title)
 
-        subtitle = QLabel("Host lobby — pick a session and the boards to play.")
-        subtitle.setObjectName("welcomeSubtitle")
-        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(subtitle)
-
         session_row = QHBoxLayout()
         session_row.addWidget(QLabel("Session:"))
         self.session_combo = QComboBox()
@@ -238,7 +230,7 @@ class SessionSetupWidget(QWidget):
         action_row = QHBoxLayout()
         action_row.addStretch(1)
         self.edit_session_btn = _icon(QPushButton("Edit session…"), "edit")
-        self.edit_session_btn.setToolTip("Edit this session's teams, boards and clues")
+        self.edit_session_btn.setToolTip("Edit this session")
         self.edit_session_btn.clicked.connect(self._on_edit_session)
         action_row.addWidget(self.edit_session_btn)
         self.new_session_btn = _icon(QPushButton("New session…"), "add")
@@ -260,10 +252,7 @@ class SessionSetupWidget(QWidget):
         boards_group = QGroupBox("Boards to play (in this order)")
         boards_lay = QVBoxLayout(boards_group)
         boards_lay.setSpacing(6)
-        hint = QLabel(
-            "Untick a board to skip it. Use ▲ / ▼ to change the order. "
-            "Final Jeopardy follows the last board played."
-        )
+        hint = QLabel("Uncheck to skip. Final Question follows the last board.")
         hint.setObjectName("welcomeSubtitle")
         hint.setWordWrap(True)
         boards_lay.addWidget(hint)
@@ -442,12 +431,10 @@ class SessionSetupWidget(QWidget):
                 )
                 self.summary_label.setText(
                     f"{session.name}: {len(session.teams)} teams · "
-                    f"{len(session.boards)} boards · {n_q} clues · 1 final question"
+                    f"{len(session.boards)} boards · {n_q} questions"
                 )
             else:
-                self.summary_label.setText(
-                    "No session loaded. Pick a folder that contains session.json."
-                )
+                self.summary_label.setText("No session loaded.")
             self._refresh_team_label()
             self.edit_session_btn.setEnabled(
                 bool(
@@ -463,9 +450,9 @@ class SessionSetupWidget(QWidget):
     def _refresh_team_label(self):
         names = [t.name for t in getattr(self.game.session, "teams", [])]
         self.team_label.setText(
-            "Teams: " + "  ·  ".join(names) + "   (add / rename / remove on the right)"
+            "Teams: " + ", ".join(names)
             if names
-            else "No teams yet — add teams on the right."
+            else "No teams yet."
         )
 
     # ------------------------------------------------------------------
@@ -478,7 +465,7 @@ class SessionSetupWidget(QWidget):
         for board in getattr(self.game.session, "boards", []):
             values = " / ".join(str(v) for v in board.value_rows)
             item = QListWidgetItem(f"{board.name}   (×{board.multiplier:g})")
-            item.setToolTip(f"Clue values: {values}")
+            item.setToolTip(f"Question values: {values}")
             item.setFlags(
                 Qt.ItemFlag.ItemIsUserCheckable
                 | Qt.ItemFlag.ItemIsEnabled

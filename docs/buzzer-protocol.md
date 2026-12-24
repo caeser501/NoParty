@@ -67,7 +67,7 @@ panel.
 - `{"type": "prompt_wager", "min": 0, "max": 1000, "question": "BOOST!"}` —
   sent to the **captain** of the boost team; opens the wager form.
 - `{"type": "prompt_fj", "max_wager": 750}` — sent to **all captains**; opens
-  the Final Jeopardy form (wager + answer text).
+  the Final Question form (wager + answer text).
 - `{"type": "prompt_closed"}` — an open prompt (wager/FJ) was closed by the
   host without an answer; forms go back to waiting.
 - `{"type": "wager_accepted", "amount": 250}` — echo to the captain.
@@ -103,6 +103,6 @@ Exactly one device per team is the captain (host-designated from the moderator
 panel). Captains receive `prompt_wager` / `prompt_fj` and are the only devices
 whose `wager` / `fj_answer` messages are processed. If a captain's device
 detaches or is kicked, captaincy does **not** transfer automatically — the
-host must appoint a new captain from the moderator panel. Prompts sent to a
+host must appoint a new captain from the host panel. Prompts sent to a
 team with no captain are simply not delivered (the host sees this and can
 re-appoint).

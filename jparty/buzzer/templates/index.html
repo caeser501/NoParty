@@ -59,8 +59,7 @@
                 <span id="conn-dot-2" class="conn-dot"></span>
                 <span id="conn-label-2" class="conn-label">Connecting&hellip;</span>
             </div>
-            <p class="hint">Leave this page open and turn off Auto-Lock / Low Power Mode if your
-                phone still locks. On HTTPS the page requests a screen wake lock automatically.</p>
+            <p class="hint">Keep this page open while you play.</p>
         </div>
     </main>
 
@@ -93,10 +92,10 @@
         </div>
     </main>
 
-    <!-- FINAL JEOPARDY page (captain only) -->
+    <!-- FINAL QUESTION page (captain only) -->
     <main id="page-fj" class="page hidden">
         <div class="card">
-            <h2 class="prompt-title">Final Jeopardy</h2>
+            <h2 class="prompt-title">Final Question</h2>
             <p class="hint">Enter your wager and answer (wager 0 &ndash; <span id="fj-max-label">750</span>)</p>
             <form id="fj-form" class="form-stack" autocomplete="off">
                 <label class="field-label" for="fj-wager-input">Wager</label>
@@ -104,7 +103,7 @@
                        inputmode="numeric" pattern="[0-9]*" placeholder="Wager" required>
                 <label class="field-label" for="fj-answer-input">Answer</label>
                 <input id="fj-answer-input" class="text-input" type="text"
-                       autocapitalize="sentences" maxlength="200" placeholder="What is &hellip;?" required>
+                       autocapitalize="sentences" maxlength="200" placeholder="Your answer" required>
                 <div id="fj-error" class="inline-error hidden" role="alert"></div>
                 <button class="btn btn-primary btn-block" type="submit">Submit answer</button>
             </form>

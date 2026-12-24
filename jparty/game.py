@@ -243,7 +243,7 @@ class Game(QObject):
         self.scores_changed.emit()
         self.moderator_note.emit(
             f"Board {self.board_index + 1}/{len(board_order)}: "
-            f"{self.current_board.name} — pick a clue."
+            f"{self.current_board.name} — pick a question."
         )
         return True
 
@@ -286,11 +286,11 @@ class Game(QObject):
             return False
         if self.board_pending_advance:
             self.moderator_note.emit(
-                "Board complete - advance before picking another clue."
+                "Board complete — advance before picking another question."
             )
             return False
         if getattr(question, "_played", False):
-            self.moderator_note.emit("That clue has already been played.")
+            self.moderator_note.emit("That question has already been played.")
             return False
         self._teardown_question()
 
@@ -321,7 +321,7 @@ class Game(QObject):
         if question.boost:
             # Buzzers stay closed until the captain wagers (assign_boost).
             self.moderator_note.emit(
-                "BOOST clue — assign it to a team so the captain can wager."
+                "BOOST — assign it to a team so the captain can wager."
             )
         else:
             self.controller.open_buzzers()
@@ -348,7 +348,7 @@ class Game(QObject):
         self.boost_cancelled.emit()
         self.question_visibility_changed.emit()
         self.media_state_changed.emit()
-        self.moderator_note.emit("Boost cancelled — clue plays for everyone.")
+        self.moderator_note.emit("Boost cancelled — question plays for everyone.")
 
     # ------------------------------------------------------------------
     # answering
@@ -478,7 +478,7 @@ class Game(QObject):
         self.board_pending_advance = True
         if self.board_index + 1 >= len(self.board_order):
             self.moderator_note.emit(
-                "Board complete — press Start Final Jeopardy when ready."
+                "Board complete — press Start Final Question when ready."
             )
         else:
             self.moderator_note.emit(
@@ -501,7 +501,7 @@ class Game(QObject):
             if self.board_index < len(self.board_order):
                 self.moderator_note.emit(
                     f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                    f"{self.board_order[self.board_index].name} - pick a clue."
+                    f"{self.board_order[self.board_index].name} — pick a question."
                 )
                 self.board_pending_changed.emit()
                 return
@@ -530,10 +530,10 @@ class Game(QObject):
         if self.board_index < len(self.board_order):
             self.moderator_note.emit(
                 f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                f"{self.board_order[self.board_index].name} — pick a clue."
+                f"{self.board_order[self.board_index].name} — pick a question."
             )
         else:
-            self.moderator_note.emit("All boards played - Final Jeopardy is ready.")
+            self.moderator_note.emit("All boards played — Final Question is ready.")
         self.board_pending_changed.emit()
 
     def toggle_join_screen(self, force: bool | None = None):
@@ -724,7 +724,7 @@ class Game(QObject):
             if was_boost_floor:
                 self.moderator_note.emit(
                     "Boost answering phone was removed — press Cancel boost "
-                    "or Close clue."
+                    "or Close question."
                 )
             else:
                 self.moderator_note.emit(
@@ -926,9 +926,7 @@ class Game(QObject):
         self.fj_submissions[team_id] = {"wager": int(wager), "answer": answer}
         got = len(self.fj_submissions)
         total = len(self.session.teams)
-        self.moderator_note.emit(
-            f"Final Jeopardy: {got}/{total} teams submitted."
-        )
+        self.moderator_note.emit(f"Final Question: {got}/{total} teams submitted.")
         self.fj_submissions_changed.emit()
 
     # ------------------------------------------------------------------
@@ -959,8 +957,7 @@ class Game(QObject):
         play_wave("dd.wav")
         self.boost_assigned.emit(team_id)
         self.moderator_note.emit(
-            f"Boost assigned to {self.team_name(team_id)} — "
-            "waiting for the captain's wager."
+            f"Boost assigned to {self.team_name(team_id)} — waiting for wager."
         )
         return True
 
@@ -996,7 +993,7 @@ class Game(QObject):
         self._set_phase(Phase.FINAL)
         play_wave("final.wav")
         self.moderator_note.emit(
-            "Final Jeopardy — captains submit their wagers and answers."
+            "Final Question — captains submit their wagers and answers."
         )
 
     def start_final_review(self):

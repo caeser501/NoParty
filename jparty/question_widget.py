@@ -1,11 +1,11 @@
 """Player-facing question stage.
 
 Shows the category, value, boost badge, the shared question media widget
-(:attr:`Game.media`) and the question text. Normal clues are visible
-immediately; boost clues stay hidden (with their media) until the wager is
+(:attr:`Game.media`) and the question text. Normal questions are visible
+immediately; boost questions stay hidden (with their media) until the wager is
 accepted and the host reveals the question. Any buzz pauses media/effects
 immediately. After judging, the answer (only on correct or host reveal) and a
-correct/wrong banner are shown.
+simple correct/wrong status are shown.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class QuestionWidget(QWidget):
         self.category_label.setObjectName("questionCategory")
         header.addWidget(self.category_label)
         header.addStretch(1)
-        self.boost_badge = QLabel("★ BOOST")
+        self.boost_badge = QLabel("BOOST")
         self.boost_badge.setObjectName("boostBadge")
         self.boost_badge.hide()
         header.addWidget(self.boost_badge)
@@ -140,63 +140,41 @@ class QuestionWidget(QWidget):
             return
 
         self.category_label.setText(self._category_name(q).upper())
-        self.value_label.setText(f"${q.value}")
+        self.value_label.setText(f"{q.value}")
 
         # boost badge
         if q.boost and not g._boost_cancelled:
-            if g.boost_team_id is not None:
-                who = g.team_name(g.boost_team_id)
-                if g.active_wager is not None:
-                    self.boost_badge.setText(f"★ BOOST · {who} · {g.active_wager}")
-                else:
-                    self.boost_badge.setText(f"★ BOOST · {who}")
-            else:
-                self.boost_badge.setText("★ BOOST")
+            self.boost_badge.setText("BOOST")
             self.boost_badge.show()
         else:
             self.boost_badge.hide()
 
-        # Boost clues stay hidden until the wager is in and the host reveals
-        # the question; all other clues are visible immediately.
+        # Boost questions stay hidden until the wager is in and the host
+        # reveals the question; all other questions are visible immediately.
         visible = bool(getattr(g, "question_visible", True))
         if self.media is not None:
             self.media.setVisible(visible)
         if visible:
             self.question_label.setText(q.question)
         else:
-            self.question_label.setText(
-                "★ BOOST — question hidden until the host reveals it"
-            )
+            self.question_label.setText("")
 
         # the answer only appears after a correct answer or a host reveal
         if g.answer_revealed:
-            self.answer_label.setText(f"Answer: {q.answer}")
+            self.answer_label.setText(q.answer)
         else:
             self.answer_label.setText("")
 
-        # status line
+        # keep the player display to a simple result; the host panel has
+        # the detailed state
         status = ""
         result = None
         if g.last_judgment is True and g.answered:
-            status = "✓ Correct!"
+            status = "Correct"
             result = "correct"
         elif g.last_judgment is False:
-            status = "✗ Wrong"
-            if g.awaiting_rebuzz:
-                status += " — other teams can still buzz!"
+            status = "Wrong"
             result = "wrong"
-        elif g.buzz_team_id is not None:
-            status = f"🔔 {g.team_name(g.buzz_team_id)} buzzed!"
-        elif q.boost and not g._boost_cancelled:
-            if g.boost_team_id is None:
-                status = "BOOST — waiting for the host to assign this clue"
-            elif g.active_wager is None:
-                status = f"BOOST — {g.team_name(g.boost_team_id)} is wagering…"
-            else:
-                status = (
-                    f"BOOST — {g.team_name(g.boost_team_id)} "
-                    f"wagers {g.active_wager}"
-                )
         self.status_label.setText(status)
         self._set_result_property(result)
 

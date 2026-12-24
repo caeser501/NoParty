@@ -685,7 +685,7 @@ def main(argv=None):
         print(
             f"OK   {folder}: {session.name!r}, {len(session.teams)} teams, "
             f"{len(session.boards)} boards x {BOARD_CATEGORIES}x{BOARD_QUESTIONS} "
-            f"({n_q} clues), 1 final question"
+            f"({n_q} questions), 1 final question"
         )
     return 1 if failures else 0
 

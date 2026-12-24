@@ -661,11 +661,11 @@ class BuzzerController(QObject):
             return
         if not device.captain:
             self._send(ws, {"type": "error", "code": "not_captain",
-                            "message": "Only the team captain can submit Final Jeopardy."})
+                            "message": "Only the team captain can submit the Final Question."})
             return
         if not self._fj_open:
             self._send(ws, {"type": "error", "code": "no_prompt",
-                            "message": "Final Jeopardy submission is closed."})
+                            "message": "Final Question submission is closed."})
             return
         if device.team_id in self._fj_submitted:
             self._send(ws, {"type": "error", "code": "duplicate",

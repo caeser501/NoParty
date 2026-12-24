@@ -197,7 +197,7 @@ class QuestionMediaWidget(QWidget):
         if qtype in ("image", "pixel_image", "zoom_image"):
             pixmap = self._load_image(question)
             if pixmap is None:
-                self._show_message("image unavailable")
+                self._show_message("Image unavailable")
                 return
             self._full_pixmap = pixmap
             self._image_label.show()
@@ -213,7 +213,7 @@ class QuestionMediaWidget(QWidget):
         elif qtype in ("video", "audio_video_reveal"):
             player = self._ensure_player()
             if player is None:
-                self._show_message("video unavailable")
+                self._show_message("Video unavailable")
                 return
             if qtype == "audio_video_reveal":
                 # play the question audio now; the video is revealed on
@@ -224,9 +224,9 @@ class QuestionMediaWidget(QWidget):
                         "audio file missing for audio_video_reveal question %s",
                         question.id,
                     )
-                    self._show_message("♪ audio unavailable")
+                    self._show_message("Audio unavailable")
                 else:
-                    self._show_message("♪ playing audio…")
+                    self._show_message("Playing audio")
                     self._want_playing = True
                     player.setSource(QUrl.fromLocalFile(str(audio_path)))
                     player.play()
@@ -234,7 +234,7 @@ class QuestionMediaWidget(QWidget):
             else:
                 path = question.media_path(session, "video")
                 if path is None or not os.path.isfile(str(path)):
-                    self._show_message("video file missing")
+                    self._show_message("Video unavailable")
                     return
                 self._video_widget.show()
                 player.setVideoOutput(self._video_widget)
@@ -244,25 +244,22 @@ class QuestionMediaWidget(QWidget):
         elif qtype == "audio":
             player = self._ensure_player()
             if player is None:
-                self._show_message("audio unavailable")
+                self._show_message("Audio unavailable")
                 return
             path = question.media_path(session, "audio")
             if path is None or not os.path.isfile(str(path)):
                 # audio is optional by design: warn, show a placeholder
                 logger.warning("audio file missing for question %s", question.id)
-                self._show_message("♪ audio unavailable")
+                self._show_message("Audio unavailable")
                 return
-            self._show_message("♪ playing audio…")
+            self._show_message("Playing audio")
             self._want_playing = True
             player.setSource(QUrl.fromLocalFile(str(path)))
             player.play()
         elif qtype == "spotify":
             self._spotify_started = False
             self._spotify_paused = False
-            self._spotify_label.setText(
-                "🎵  This question is a Spotify track.\n"
-                "The host will play it manually."
-            )
+            self._spotify_label.setText("Spotify")
             self._spotify_label.show()
             self._spotify_button.show()
         # "text" and unknown types: nothing to show
@@ -418,7 +415,7 @@ class QuestionMediaWidget(QWidget):
                     and (self._question.type == "audio" or not self._video_revealed)
                     and self._player.source().isValid()
                 ):
-                    self._show_message("♪ playing audio…")
+                    self._show_message("Playing audio")
             except Exception:
                 logger.warning("error restarting media", exc_info=True)
 

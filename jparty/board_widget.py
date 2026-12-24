@@ -106,7 +106,7 @@ class QuestionCard(CardLabel):
     def _value_text(self):
         if not self.is_active():
             return ""
-        text = f"${self._question.value}"
+        text = f"{self._question.value}"
         if self.host and self._question.boost:
             text += "  ★"
         return text

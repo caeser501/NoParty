@@ -211,7 +211,7 @@ class HostWindow(QMainWindow):
         self.header_label.setWordWrap(True)
         board_lay.addWidget(self.header_label)
 
-        # Board-complete / Final-Jeopardy advance banner (host-driven).
+        # Board-complete / Final Question advance banner (host-driven).
         self.advance_bar = QFrame()
         self.advance_bar.setObjectName("advanceBar")
         adv_lay = QHBoxLayout(self.advance_bar)
@@ -291,11 +291,11 @@ class HostWindow(QMainWindow):
             if g.board_pending_advance:
                 name = board.name if board is not None else "Board"
                 if g.board_index + 1 >= len(g.board_order):
-                    info = (f"{name} complete — last board!", "Start Final Jeopardy", "play")
+                    info = (f"{name} complete", "Start Final Question", "play")
                 else:
                     info = (f"{name} complete", "Next board", "next")
             elif board is None and g.board_index >= len(g.board_order):
-                info = ("All boards played", "Start Final Jeopardy", "play")
+                info = ("All boards complete", "Start Final Question", "play")
         if info is None:
             self.advance_bar.hide()
             return
@@ -308,15 +308,17 @@ class HostWindow(QMainWindow):
     def _refresh_header(self):
         g = self.game
         session = g.session
-        parts = [session.name, g.phase.value.upper()]
+        parts = [session.name]
         if g.board_order:
-            idx = min(g.board_index + 1, len(g.board_order))
             board = g.current_board
             if board is not None:
-                parts.append(f"Board {idx}/{len(g.board_order)} — {board.name} (×{board.multiplier:g})")
+                parts.append(
+                    f"Board {min(g.board_index + 1, len(g.board_order))} of "
+                    f"{len(g.board_order)}: {board.name}"
+                )
             else:
-                parts.append("All boards played — Final Jeopardy is ready")
-        self.header_label.setText("   ·   ".join(parts))
+                parts.append("All boards complete")
+        self.header_label.setText("  ·  ".join(parts))
 
     def _on_question_selected(self):
         self._sync_board()

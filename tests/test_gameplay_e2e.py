@@ -704,7 +704,7 @@ def test_full_game_night_end_to_end(night):
     assert c.buzz_open is False
     assert media.paused is True
     assert panel._wrong_btn.isEnabled() and panel._correct_btn.isEnabled()
-    assert "buzzed" in display.question_widget.status_label.text()
+    assert display.question_widget.status_label.text() == ""
 
     # Host judges Wrong from the moderator panel.
     bob.drain()
@@ -800,8 +800,8 @@ def test_full_game_night_end_to_end(night):
     assert game.current_question is qb
     assert game.question_visible is False
     assert display.current_page == "question"
+    assert display.question_widget.question_label.text() == ""
     assert qb.question not in display.question_widget.question_label.text()
-    assert "hidden" in display.question_widget.question_label.text().lower()
     assert display.question_widget.answer_label.text() == ""
     assert qb.answer not in display.question_widget.answer_label.text()
     assert media.paused is True

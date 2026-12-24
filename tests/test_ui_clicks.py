@@ -122,6 +122,19 @@ class TestLobbyAndBoardClicks:
         assert ui.display.current_page == "board"
         assert card.text == ""  # played card blanked
 
+    def test_board_value_font_stays_big_after_opening_and_closing(self, ui):
+        _start_game_by_click(ui)
+        card = ui.host.board_widget.question_cards[0][0]
+        sibling = ui.host.board_widget.question_cards[1][0]
+        before = sibling.label.font().pixelSize()
+        assert before > 20
+        _click(card, ui.qapp)
+        assert ui.game.current_question is card.question
+        assert sibling.label.font().pixelSize() == before
+        _click(ui.panel._close_btn, ui.qapp)
+        assert ui.game.current_question is None
+        assert sibling.label.font().pixelSize() == before
+
     def test_moderator_buzzer_toggle_by_clicking(self, ui):
         _start_game_by_click(ui)
         q = _first_clue(ui.host, type_="text", boost=False)
@@ -204,7 +217,7 @@ class TestBoardAdvanceClicks:
         ui.qapp.processEvents()
         assert ui.game.current_board is None
         assert ui.host.advance_bar.isVisibleTo(ui.host)
-        assert ui.host.advance_btn.text() == "Start Final Jeopardy"
+        assert ui.host.advance_btn.text() == "Start Final Question"
         _click(ui.host.advance_btn, ui.qapp)
         assert ui.game.phase is Phase.FINAL
         assert ui.display.current_page == "final"
@@ -234,7 +247,7 @@ class TestBoardAdvanceClicks:
         assert ui.game.board_pending_advance is True
         assert ui.game.phase is Phase.PLAYING
         assert ui.host.advance_bar.isVisibleTo(ui.host)
-        assert ui.host.advance_btn.text() == "Start Final Jeopardy"
+        assert ui.host.advance_btn.text() == "Start Final Question"
         _click(ui.host.advance_btn, ui.qapp)
         assert ui.game.phase is Phase.FINAL
         assert ui.display.current_page == "final"

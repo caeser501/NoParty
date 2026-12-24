@@ -14,23 +14,23 @@ directly on it:
 - **3 teams:** Alpha Testers, Beta Buzzers, Gamma Gamers.
 - **3 boards** at ×1.0 / ×1.5 / ×2.0 — test skipping/reordering them in the
   host lobby before starting.
-- **75 clues** using every question type: `text`, `image`, `pixel_image`,
+- **75 questions** using every question type: `text`, `image`, `pixel_image`,
   `zoom_image`, `video`, `audio`, `audio_video_reveal`, `spotify`.
-- **Boost clues** on every board — across the session they cover text, image,
+- **Boost questions** on every board — across the session they cover text, image,
   audio and audio-video-reveal boosts.
 - A deliberately **missing audio file** (`optional_missing_audio.wav`) to
-  verify audio is optional (session loads, clue shows “audio unavailable”).
-- **Final Jeopardy** question.
+  verify audio is optional (session loads, question shows “audio unavailable”).
+- **Final Question** question.
 
 ## Quick tour (Board 1 — Feature Tour)
 
 | Category / row | What it tests |
 | --- | --- |
-| Text & Basics 100 | Plain text clue; visible immediately, any buzz claims the floor and pauses media/effects |
-| Text & Basics 200 | Negative scoring (miss a 200-point clue from 0 → −200) |
-| Text & Basics 300 | **Boost** (text): assign → captain wagers 0–1000 → that team gets the floor, question stays hidden until you press **Reveal question** in the moderator panel under the clue text |
-| Text & Basics 400 | Image clue (`image_rainbow.png`) |
-| Text & Basics 500 | **Boost** image clue |
+| Text & Basics 100 | Plain text question; visible immediately, any buzz claims the floor and pauses media/effects |
+| Text & Basics 200 | Negative scoring (miss a 200-point question from 0 → −200) |
+| Text & Basics 300 | **Boost** (text): assign → captain wagers 0–1000 → that team gets the floor, question stays hidden until you press **Reveal question** in the host panel under the question text |
+| Text & Basics 400 | Image question (`image_rainbow.png`) |
+| Text & Basics 500 | **Boost** image question |
 | Effects 100 | `pixel_image` slow reveal (60 px blocks, 10 s) |
 | Effects 200 | `pixel_image` faster reveal (20 px blocks, 5 s) |
 | Effects 300 | `zoom_image` slow zoom-out (×8 → ×1, 10 s) |
@@ -38,13 +38,13 @@ directly on it:
 | Effects 500 | Long `pixel_image` reveal (10 px blocks, 20 s) for Pause / Replay testing |
 | Audio 100–200 | `audio` clip (`beeps.wav`); buzz pauses it |
 | Audio 300 | Missing audio → warning only, placeholder on display |
-| Audio 400 | **Boost** audio clue |
+| Audio 400 | **Boost** audio question |
 | Audio 500 | Pause / Resume / Stop / Replay controls |
 | Video & Reveal 100–300 | `video` clip (`video_clip.mp4`); buzz pauses at frame, resume/replay |
 | Video & Reveal 400 | `audio_video_reveal`: audio first; the answer video appears after a correct answer or “Show answer” (not on a wrong answer) |
 | Video & Reveal 500 | **Boost** `audio_video_reveal` |
 | Spotify & Controls 100–200 | `spotify`: **Open in Spotify app** opens the `spotify:` URI directly in the desktop app; buzz pauses Spotify (OS media key) and judging/resume continues it |
-| Spotify & Controls 300–500 | Custom point adjust, mixed image, wrong-answer flow (answer hidden, other teams can still buzz; host decides “Show answer” / Close clue) |
+| Spotify & Controls 300–500 | Custom point adjust, mixed image, wrong-answer flow (answer hidden, other teams can still buzz; host decides “Show answer” / Close question) |
 
 ## Timed effects / media notes
 
@@ -55,23 +55,23 @@ directly on it:
 - **Any buzz** freezes video/audio/effects at their current frame immediately;
   judging (or the moderator's Resume media) continues from there.
 - **Wrong answers don't reveal the answer.** The buzzed team is locked out of
-  that clue and the buzzers reopen for the remaining teams; the answer (and any
+  that question and the buzzers reopen for the remaining teams; the answer (and any
   `audio_video_reveal` video) only appears on a correct answer or when the host
   presses **Show answer**.
 - **Boosts skip the buzz and hide the question:** assign the boost, let the
-  captain wager; the team has the floor immediately, but the clue (and its
+  captain wager; the team has the floor immediately, but the question (and its
   media) stay hidden on the player display until the host presses **Reveal
-  question** in the moderator panel under the clue text.
-- **Board advance is host-driven:** after the last clue on a board closes, a
-  host banner offers **Next board** (or **Start Final Jeopardy** on the last
+  question** in the host panel under the question text.
+- **Board advance is host-driven:** after the last question on a board closes, a
+  host banner offers **Next board** (or **Start Final Question** on the last
   board, in the same place). **Skip board…** still advances directly; after
-  skipping the last board the same banner starts Final Jeopardy.
-- **Media controls live in the clicked clue tile:** only Play/Pause and
-  Replay (or Play/Pause + Spotify for Spotify clues) appear there. Shared
-  controls — Correct / Wrong, Show answer, Close clue and the boost controls
-  (Assign / Reveal question / Cancel) — stay in the moderator panel under the
+  skipping the last board the same banner starts Final Question.
+- **Media controls live in the clicked question tile:** only Play/Pause and
+  Replay (or Play/Pause + Spotify for Spotify questions) appear there. Shared
+  controls — Correct / Wrong, Show answer, Close question and the boost controls
+  (Assign / Reveal question / Cancel) — stay in the host panel under the
   question text; **Show join QR** swaps the player display back to the lobby
-  QR between clues.
+  QR between questions.
 - Video/audio files were generated by `scripts/make_testgame.py` (Qt images,
   standard-library WAVs, ffmpeg MP4s). Re-run it to regenerate everything.
 

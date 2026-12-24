@@ -3,7 +3,7 @@
 Lets the host author and edit a ``session.json`` without leaving the app:
 
 * :class:`SessionEditorDialog` — session name, teams, boards (5×5 preview,
-  multiplier, category rename), Final Jeopardy;
+  multiplier, category rename), Final Question;
 * :class:`QuestionEditorDialog` — per-question type, text, answer, boost flag,
   media file picking (copied into the session's ``media/`` folder) and the
   pixelation / zoom effect settings.
@@ -153,7 +153,7 @@ def new_session_data(name: str) -> dict:
                 {
                     "id": f"b1c{ci + 1}q{qi + 1}",
                     "type": "text",
-                    "question": "New clue",
+                    "question": "New question",
                     "answer": "New answer",
                     "boost": False,
                 }
@@ -446,7 +446,7 @@ class QuestionEditorDialog(QDialog):
 
 
 class SessionEditorDialog(QDialog):
-    """Edit a whole session (teams, boards, Final Jeopardy) and save it."""
+    """Edit a whole session (teams, boards, Final Question) and save it."""
 
     def __init__(self, data: dict, session_dir, parent=None):
         super().__init__(parent)
@@ -479,7 +479,7 @@ class SessionEditorDialog(QDialog):
         self.final_tab = self._build_final_tab()
         self.tabs.addTab(self.teams_tab, "Teams")
         self.tabs.addTab(self.boards_tab, "Boards")
-        self.tabs.addTab(self.final_tab, "Final Jeopardy")
+        self.tabs.addTab(self.final_tab, "Final Question")
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -501,10 +501,7 @@ class SessionEditorDialog(QDialog):
     def _build_teams_tab(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
-        hint = QLabel(
-            "Teams can also be added / renamed / removed during the game from "
-            "the moderator panel; this list is what gets saved to the session."
-        )
+        hint = QLabel("Teams can also be edited during the game from the host panel.")
         hint.setWordWrap(True)
         lay.addWidget(hint)
 
@@ -612,10 +609,7 @@ class SessionEditorDialog(QDialog):
         self.multiplier_spin.valueChanged.connect(self._on_multiplier_changed)
         meta.addRow("Multiplier", self.multiplier_spin)
         right.addLayout(meta)
-        hint = QLabel(
-            "Click a category header to rename it, or a clue cell to edit the "
-            "question, type, media and effects."
-        )
+        hint = QLabel("Click a category name to rename it, or a question to edit it.")
         hint.setWordWrap(True)
         right.addWidget(hint)
 
@@ -768,7 +762,7 @@ class SessionEditorDialog(QDialog):
                     {
                         "id": qid,
                         "type": "text",
-                        "question": "New clue",
+                        "question": "New question",
                         "answer": "New answer",
                         "boost": False,
                     }
@@ -794,7 +788,7 @@ class SessionEditorDialog(QDialog):
         self._load_board(self._current_board)
 
     # ------------------------------------------------------------------
-    # final jeopardy tab
+    # final question tab
     # ------------------------------------------------------------------
 
     def _build_final_tab(self) -> QWidget:

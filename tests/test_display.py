@@ -89,12 +89,12 @@ class TestQuestionWidget:
         assert widget.question_label.text() == q.question
         assert q.boost is False
         assert widget.category_label.text() != ""
-        assert widget.value_label.text() == f"${q.value}"
+        assert widget.value_label.text() == str(q.value)
 
         game.handle_event("buzz", {"device": make_device()})
         assert game.buzz_team_id == TEAM_A
         assert widget.question_label.text() == q.question
-        assert "buzzed" in widget.status_label.text()
+        assert widget.status_label.text() == ""
         assert media.paused is True
         widget.deleteLater()
 
@@ -121,7 +121,7 @@ class TestQuestionWidget:
         game.reveal_boost_question()
         assert game.question_visible is True
         assert widget.question_label.text() == q.question
-        assert game.team_name(TEAM_B) in widget.status_label.text()
+        assert widget.status_label.text() == ""
         game.resolve_answer(True)
         assert game.scores[TEAM_B] == 100
         widget.deleteLater()
@@ -151,7 +151,7 @@ class TestQuestionWidget:
         game.select_clue(q)
         game.handle_event("buzz", {"device": make_device()})
         assert game.buzz_team_id == TEAM_A
-        assert "buzzed" in widget.status_label.text()
+        assert widget.status_label.text() == ""
         assert media.paused is True
 
         game.resolve_answer(False)
@@ -176,9 +176,9 @@ class TestQuestionWidget:
         q = first_clue(game.session, board_index=board_idx, boost=True)
         game.select_clue(q)
         assert not widget.boost_badge.isHidden()
-        assert "BOOST" in widget.boost_badge.text()
+        assert widget.boost_badge.text() == "BOOST"
         game.assign_boost(TEAM_B)
-        assert game.team_name(TEAM_B) in widget.boost_badge.text()
+        assert widget.boost_badge.text() == "BOOST"
         widget.deleteLater()
 
     def test_cancelled_boost_hides_badge(self, env):
@@ -712,7 +712,7 @@ class TestMediaStateMachine:
         fake._source = QUrl.fromLocalFile("fake.wav")
         media.restart()
         assert not media._image_label.isHidden()
-        assert "playing audio" in media._image_label.text()
+        assert "playing audio" in media._image_label.text().lower()
         # restart rewinds cleanly even after EndOfMedia
         assert fake.calls[-3:] == ["stop", ("setPosition", 0), "play"]
         media.deleteLater()

@@ -815,8 +815,8 @@ class TestBoardProgression:
             game.skip_board()
         assert game.board_index == len(boards)
         assert game.current_board is None
-        assert any("Final Jeopardy is ready" in n for n in notes)
-        # the same continue action starts Final Jeopardy after a skipped last board
+        assert any("Final Question is ready" in n for n in notes)
+        # the same continue action starts Final Question after a skipped last board
         game.continue_after_board()
         assert game.phase is Phase.FINAL
 
