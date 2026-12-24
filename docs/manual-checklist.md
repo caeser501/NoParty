@@ -35,11 +35,11 @@ audio_video_reveal or spotify).
 
 - [ ] Lock the phone while the buzzer page is open (HTTPS/Pangolin) — Expected: the page requests a screen wake lock so the screen stays awake where supported; if the phone still locks or drops the socket, unlocking auto-reconnects the same device (and re-binds mid-game) without re-entering details.
 - [ ] Join flow — Expected: typing the room code auto-loads the team list (even before entering a name); fill in a name, pick a team and press Join once. The list refreshes when the tab regains focus (e.g. host added a team).
-- [ ] On the player display lobby, read the room code, QR code, join URL and team list. — Expected: room code matches the host host panel header; QR encodes the shown join URL; session name and teams are listed.
+- [ ] On the player display lobby, read the room code, QR code, join URL and team list. — Expected: room code matches the host panel header; QR encodes the shown join URL; session name and teams are listed.
 - [ ] Scan the QR (or type the URL) on a phone. — Expected: buzzer page loads inside a few seconds with the room code pre-filled (`/?room=ABCD`).
 - [ ] Submit a wrong room code. — Expected: an error is shown (`bad_room`); no team list is presented.
 - [ ] Enter the correct room code, a display name and a team, then join. — Expected: "joined" state on the phone (name + team shown); the device appears in the host panel under that team with a green online dot (●).
-- [ ] Join a second phone to the same team and more phones to another team. — Expected: all devices listed under their teams; "No phones connected yet." placeholders replaced.
+- [ ] Join a second phone to the same team and more phones to another team. — Expected: all devices listed under their teams; "No phones connected." placeholders replaced.
 - [ ] Reload the buzzer page on a joined phone. — Expected: the same device is recognised (long-lived `noparty_token` cookie), no duplicate device appears in the panel.
 - [ ] Re-join the same phone choosing a different team/name. — Expected: the existing device is re-bound to the new name/team, the old socket is dropped, panel updates in place.
 - [ ] Join with an empty name or a bogus team. — Expected: a validation error on the phone; no device is created.
@@ -98,8 +98,8 @@ audio_video_reveal or spotify).
 
 ## 7. Boosts (hidden question + host reveal)
 
-- [ ] Open a `boost: true` question. — Expected: host meta shows Boost; boost row (team dropdown + Assign / Reveal question / Cancel) visible under the question text; the player display hides the question text/media ("BOOST — question hidden…"); the clicked question tile on the host board shows no shared buttons (only media controls once a media boost is revealed).
-- [ ] Assign the boost to a team that has a captain online. — Expected: only that team's captain phone receives the wager prompt (0–1000); other phones and non-captain phones on that team get nothing; moderator shows "waiting for the captain's wager".
+- [ ] Open a `boost: true` question. — Expected: host meta shows Boost; boost row (team dropdown + Assign / Reveal question / Cancel) visible under the question text; the player display hides the question text/media (the BOOST badge with the question text blank); the clicked question tile on the host board shows no shared buttons (only media controls once a media boost is revealed).
+- [ ] Assign the boost to a team that has a captain online. — Expected: only that team's captain phone receives the wager prompt (0–1000); other phones and non-captain phones on that team get nothing; moderator shows "waiting for wager".
 - [ ] Try to open buzzers before the wager / on any boost question. — Expected: blocked with an explanation note (boosts don't use buzzers).
 - [ ] Submit wagers of 0 and 1000 from the captain; also try −1 and 1001. — Expected: 0 and 1000 are accepted (`wager_accepted`, moderator shows the wager); out-of-range values are rejected/not accepted.
 - [ ] Have a non-captain attempt a wager (e.g. stale/replayed prompt). — Expected: rejected (`not_captain`); game state unchanged.
@@ -115,7 +115,7 @@ audio_video_reveal or spotify).
 - [ ] Finish/skip the last board. — Expected: host header reports all boards played / Final Question ready; "Start Final Question" available (also usable early during play, after its confirmation dialog).
 - [ ] Cancel, then confirm, "Start Final Question". — Expected: cancel leaves the game untouched; confirm opens submission on phones and shows the FJ category/question stage on the display.
 - [ ] Check who can submit: captains only, with wager capped at their opening FJ score (0 if they choose; up to 1000 when the score is negative). — Expected: each captain phone gets the FJ prompt (`prompt_fj` with correct `max_wager`); non-captains get nothing and cannot submit.
-- [ ] Submit an answer + wager from each captain; try an over-max wager. — Expected: valid submissions echo `fj_accepted` and the moderator count climbs "n/N teams have submitted"; over-max is rejected without counting.
+- [ ] Submit an answer + wager from each captain; try an over-max wager. — Expected: valid submissions echo `fj_accepted` and the moderator count climbs "x/y submitted"; over-max is rejected without counting.
 - [ ] Leave one team unsubmitted and start the review. — Expected: "Start review" closes any open prompts (`prompt_closed`); review begins without crashing (unsubmitted team handled at wager 0 / visibly skipped).
 - [ ] Step through the review with ✓Correct / ✗Wrong / "Next team →". — Expected: teams are reviewed one at a time in ascending pre-FJ score order (`[i/N]`, team, wager, answer on host; team shown on display); Correct adds the wager, Wrong subtracts it; Correct/Wrong disable after judging and "Next team →" enables only then; Next before judging does nothing.
 - [ ] Finish the review with a clear leader. — Expected: game finished; display and host panel name the single winner and final standings; scoreboard strip hides in the finished phase.
@@ -139,7 +139,7 @@ audio_video_reveal or spotify).
 
 ## 10. Moderator panel — score adjust and media controls
 
-- [ ] Set Point adjust to a custom value (e.g. 250) and use +/− on a team during play. — Expected: button labels update to +250/−250; only that team's score changes, identically on host card, host scoreboard and display scoreboard; scores may go negative.
+- [ ] Set Adjust points to a custom value (e.g. 250) and use +/− on a team during play. — Expected: button labels update to +250/−250; only that team's score changes, identically on host card, host scoreboard and display scoreboard; scores may go negative.
 - [ ] Use extremes (1 and 1,000,000). — Expected: spinbox clamps to its 1–1,000,000 range; adjustments apply exactly.
 - [ ] During lobby/FJ phases, check the adjust controls. — Expected: point-adjust spinbox and +/− buttons are disabled.
 - [ ] On a media question (video/audio), use Pause → Resume → Stop → Replay media. — Expected: Pause freezes playback and flips to "Resume media", Resume continues in place; Stop halts playback; **Replay media** restarts the question media from the beginning (even after it ended).

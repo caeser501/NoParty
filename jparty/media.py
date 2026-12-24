@@ -478,7 +478,7 @@ class QuestionMediaWidget(QWidget):
             if (
                 status == QMediaPlayer.MediaStatus.EndOfMedia
                 and not self._image_label.isHidden()
-                and self._image_label.text().startswith("♪")
+                and self._image_label.text().startswith("Playing audio")
             ):
                 # drop the "playing audio…" placeholder once playback ends
                 self._image_label.clear()
@@ -489,7 +489,7 @@ class QuestionMediaWidget(QWidget):
                 and self._question is not None
                 and self._question.type in ("audio", "audio_video_reveal")
             ):
-                self._show_message("♪ audio unavailable")
+                self._show_message("Audio unavailable")
 
     @property
     def has_media(self) -> bool:

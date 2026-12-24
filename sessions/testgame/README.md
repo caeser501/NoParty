@@ -53,7 +53,7 @@ directly on it:
 - **Zoom** starts at `start_zoom` and zooms out to `end_zoom` over `duration`
   seconds.
 - **Any buzz** freezes video/audio/effects at their current frame immediately;
-  judging (or the moderator's Resume media) continues from there.
+  judging (or the host Pause/Resume media) continues from there.
 - **Wrong answers don't reveal the answer.** The buzzed team is locked out of
   that question and the buzzers reopen for the remaining teams; the answer (and any
   `audio_video_reveal` video) only appears on a correct answer or when the host

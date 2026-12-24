@@ -126,14 +126,19 @@ class TestLobbyAndBoardClicks:
         _start_game_by_click(ui)
         card = ui.host.board_widget.question_cards[0][0]
         sibling = ui.host.board_widget.question_cards[1][0]
+        display_sibling = ui.display.board_widget.question_cards[1][0]
         before = sibling.label.font().pixelSize()
+        display_before = display_sibling.label.font().pixelSize()
         assert before > 20
+        assert display_before > 20
         _click(card, ui.qapp)
         assert ui.game.current_question is card.question
         assert sibling.label.font().pixelSize() == before
+        assert display_sibling.label.font().pixelSize() == display_before
         _click(ui.panel._close_btn, ui.qapp)
         assert ui.game.current_question is None
         assert sibling.label.font().pixelSize() == before
+        assert display_sibling.label.font().pixelSize() == display_before
 
     def test_moderator_buzzer_toggle_by_clicking(self, ui):
         _start_game_by_click(ui)

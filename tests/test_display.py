@@ -703,7 +703,7 @@ class TestMediaStateMachine:
         fake = FakeMediaPlayer()
         media._player = fake
         media._question = SimpleNamespace(type="audio")
-        media._show_message("♪ playing audio…")
+        media._show_message("Playing audio")
         media._want_playing = True
         media._on_media_status_changed(QMediaPlayer.MediaStatus.EndOfMedia)
         assert media._image_label.isHidden()
@@ -722,7 +722,7 @@ class TestMediaStateMachine:
         fake = FakeMediaPlayer()
         media._player = fake
         media._question = SimpleNamespace(type="audio")
-        media._show_message("♪ playing audio…")
+        media._show_message("Playing audio")
         media._on_media_status_changed(QMediaPlayer.MediaStatus.InvalidMedia)
         assert not media._image_label.isHidden()
         assert "unavailable" in media._image_label.text()
