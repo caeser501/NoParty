@@ -155,7 +155,8 @@
         var d = new Date();
         d.setTime(d.getTime() + 30 * 24 * 60 * 60 * 1000); // ~30 days
         document.cookie = "noparty_token=" + encodeURIComponent(token) +
-            "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
+            "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax" +
+            (window.location.protocol === "https:" ? "; Secure" : "");
     }
 
     function ensureDeviceToken() {

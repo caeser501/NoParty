@@ -134,6 +134,21 @@ class FinalDisplay(QWidget):
         lay.addStretch(1)
         self.stack.addWidget(self.page_finished)
 
+        for label in (
+            self.category_label,
+            self.question_label,
+            self.submissions_label,
+            self.review_title,
+            self.review_progress,
+            self.review_team_label,
+            self.review_wager_label,
+            self.review_answer_label,
+            self.verdict_label,
+            self.finish_title,
+            self.finish_winners,
+        ):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+
         # ---- game signals ------------------------------------------------
         game.phase_changed.connect(lambda *_: self.refresh())
         game.session_changed.connect(lambda *_: self.refresh())

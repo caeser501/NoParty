@@ -16,6 +16,7 @@ import queue
 import secrets
 import socket
 import threading
+import time
 import uuid
 
 import tornado.escape
@@ -29,6 +30,13 @@ from jparty.constants import EVENT_POLL_MS, PORT, ROOM_CODE_LENGTH
 logger = logging.getLogger(__name__)
 
 _ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
+_MAX_WS_CONNECTIONS = 64
+_MAX_DEVICES = 256
+_MAX_FJ_ANSWER = 500
+_ROOM_FAIL_LIMIT = 20
+_ROOM_FAIL_WINDOW = 10.0
+_ROOM_BLOCK_SECONDS = 30.0
+_WS_MSG_LIMIT_PER_SEC = 50
 
 
 def generate_room_code() -> str:
@@ -184,6 +192,32 @@ class BuzzerController(QObject):
         self._stopped = threading.Event()
         self._ready = threading.Event()
         self._startup_error: BaseException | None = None
+        self._ws_connections: set = set()
+        self._room_failures = 0
+        self._room_fail_window = 0.0
+        self._room_block_until = 0.0
+
+    def _room_attempt_allowed(self) -> bool:
+        now = time.monotonic()
+        if now < self._room_block_until:
+            return False
+        if now - self._room_fail_window > _ROOM_FAIL_WINDOW:
+            self._room_fail_window = now
+            self._room_failures = 0
+        return True
+
+    def _note_room_failure(self):
+        now = time.monotonic()
+        if now - self._room_fail_window > _ROOM_FAIL_WINDOW:
+            self._room_fail_window = now
+            self._room_failures = 0
+        self._room_failures += 1
+        if self._room_failures >= _ROOM_FAIL_LIMIT:
+            self._room_block_until = now + _ROOM_BLOCK_SECONDS
+            self._room_failures = 0
+
+    def _note_room_success(self):
+        self._room_failures = 0
 
     # ------------------------------------------------------------------
     # join URLs (QR code / welcome screen)
@@ -229,9 +263,7 @@ class BuzzerController(QObject):
             self._thread.join(timeout=2.0)
             self._thread = None
             raise err
-        logger.info(
-            "buzzer server starting on port %s (room %s)", self.port, self.room_code
-        )
+        logger.debug("buzzer server starting on port %s (room %s)", self.port, self.room_code)
 
     def stop(self):
         """Stop the tornado server and join its thread (GUI shutdown)."""
@@ -290,6 +322,7 @@ class BuzzerController(QObject):
             template_path=template_path,
             static_path=static_path,
             cookie_secret=secrets.token_hex(32),
+            websocket_max_message_size=16384,
         )
         app.controller = self
         return app
@@ -484,6 +517,10 @@ class BuzzerController(QObject):
 
     def _handle(self, ws: tornado.websocket.WebSocketHandler, msg: dict):
         mtype = msg.get("type")
+        if not isinstance(mtype, str):
+            self._send(ws, {"type": "error", "code": "bad_message",
+                            "message": "message type must be a string"})
+            return
         try:
             with self._lock:
                 if mtype == "get_teams":
@@ -502,9 +539,9 @@ class BuzzerController(QObject):
                     self._send(ws, {"type": "pong"})
                 else:
                     self._send(ws, {"type": "error", "code": "unknown_type",
-                                    "message": f"unknown message type {mtype!r}"})
+                                    "message": "unknown message type"})
         except Exception:
-            logger.exception("error handling buzzer message %r", msg)
+            logger.exception("error handling buzzer message (%s)", type(msg).__name__)
             self._send(ws, {"type": "error", "code": "server_error",
                             "message": "internal server error"})
 
@@ -519,34 +556,61 @@ class BuzzerController(QObject):
     def _snapshot(device: Device) -> DeviceSnapshot:
         return DeviceSnapshot(device)
 
-    def _on_get_teams(self, ws, msg):
-        if msg.get("room_code", "").upper() != self.room_code:
+    def _check_room(self, ws, msg) -> str | None:
+        raw = msg.get("room_code")
+        if not isinstance(raw, str):
             self._send(ws, {"type": "error", "code": "bad_room",
                             "message": "Wrong room code. Check the host screen."})
+            return None
+        if not self._room_attempt_allowed():
+            self._send(ws, {"type": "error", "code": "rate_limited",
+                            "message": "Too many attempts. Wait a moment."})
+            return None
+        room = raw.strip().upper()
+        if room != self.room_code:
+            self._note_room_failure()
+            self._send(ws, {"type": "error", "code": "bad_room",
+                            "message": "Wrong room code. Check the host screen."})
+            return None
+        self._note_room_success()
+        return room
+
+    def _on_get_teams(self, ws, msg):
+        room = self._check_room(ws, msg)
+        if room is None:
             return
         self._send(ws, {
             "type": "teams",
-            "room_code": msg.get("room_code", "").upper(),
+            "room_code": room,
             "teams": [self.teams[k] for k in self.teams],
         })
 
     def _on_join(self, ws, msg):
-        if msg.get("room_code", "").upper() != self.room_code:
-            self._send(ws, {"type": "error", "code": "bad_room",
-                            "message": "Wrong room code. Check the host screen."})
+        room = self._check_room(ws, msg)
+        if room is None:
             return
         team_id = msg.get("team_id")
-        if team_id not in self.teams:
+        if not isinstance(team_id, str) or team_id not in self.teams:
             self._send(ws, {"type": "error", "code": "bad_team",
                             "message": "That team does not exist."})
             return
-        name = str(msg.get("name") or "").strip()
+        raw_name = msg.get("name")
+        if not isinstance(raw_name, str):
+            self._send(ws, {"type": "error", "code": "bad_name",
+                            "message": "Please enter a name (1-40 characters)."})
+            return
+        name = raw_name.strip()
         if not name or len(name) > 40:
             self._send(ws, {"type": "error", "code": "bad_name",
                             "message": "Please enter a name (1-40 characters)."})
             return
 
-        token = str(msg.get("token") or "")
+        raw_token = msg.get("token")
+        if raw_token is not None and not isinstance(raw_token, str):
+            self._send(ws, {"type": "error", "code": "bad_message",
+                            "message": "invalid token"})
+            return
+        token = raw_token or ""
         device = self.devices.get(token) if token and len(token) == 32 else None
         rebound = False
         # A kicked device is removed from the registry (and a stale kicked
@@ -554,13 +618,21 @@ class BuzzerController(QObject):
         if device is not None and device.kicked:
             device = None
         if device is not None:
-            # rebind: update name/team, but keep captaincy when not changing team
+            # rebind: update name/team, but keep captaincy only for an
+            # unchanged name on the same team
+            name_changed = device.name != name
             device.name = name
             if device.team_id != team_id:
                 device.team_id = team_id
                 device.captain = False
+            elif name_changed:
+                device.captain = False
             rebound = True
         else:
+            if len(self.devices) >= _MAX_DEVICES:
+                self._send(ws, {"type": "error", "code": "room_full",
+                                "message": "The room is full."})
+                return
             device = Device(uuid.uuid4().hex, name, secrets.token_hex(16), team_id)
             self.devices[device.token] = device
 
@@ -672,7 +744,16 @@ class BuzzerController(QObject):
                             "message": "Your team already submitted."})
             return
         wager = msg.get("wager")
-        answer = str(msg.get("answer") or "").strip()
+        raw_answer = msg.get("answer")
+        if not isinstance(raw_answer, str):
+            self._send(ws, {"type": "error", "code": "bad_answer",
+                            "message": "Please enter your response."})
+            return
+        answer = raw_answer.strip()
+        if len(answer) > _MAX_FJ_ANSWER:
+            self._send(ws, {"type": "error", "code": "bad_answer",
+                            "message": f"Keep responses under {_MAX_FJ_ANSWER} characters."})
+            return
         cap = self._fj_cap_for(device)
         if not isinstance(wager, int) or isinstance(wager, bool) or not (0 <= wager <= cap):
             self._send(ws, {"type": "error", "code": "bad_wager",
@@ -857,6 +938,14 @@ class BuzzerController(QObject):
 class MainHandler(tornado.web.RequestHandler):
     """Serve the buzzer web app (join page)."""
 
+    def prepare(self):
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("X-Frame-Options", "DENY")
+        self.set_header(
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'",
+        )
+
     def get(self):
         self.render("index.html")
 
@@ -877,9 +966,24 @@ class BuzzerSocketHandler(tornado.websocket.WebSocketHandler):
         return {}
 
     def open(self):
+        controller = self.controller
+        with controller._lock:
+            if len(controller._ws_connections) >= _MAX_WS_CONNECTIONS:
+                self.close(1013, "server busy")
+                return
+            controller._ws_connections.add(self)
+        self._msg_window = time.monotonic()
+        self._msg_count = 0
         self.set_nodelay(True)
 
     def on_message(self, message):
+        now = time.monotonic()
+        if now - self._msg_window > 1.0:
+            self._msg_window = now
+            self._msg_count = 0
+        self._msg_count += 1
+        if self._msg_count > _WS_MSG_LIMIT_PER_SEC:
+            return
         try:
             msg = tornado.escape.json_decode(message)
         except Exception:
@@ -903,6 +1007,7 @@ class BuzzerSocketHandler(tornado.websocket.WebSocketHandler):
     def on_close(self):
         controller = self.controller
         with controller._lock:
+            controller._ws_connections.discard(self)
             dev = controller._find_device(self)
             if dev is None or dev.kicked:
                 return

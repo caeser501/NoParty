@@ -112,6 +112,7 @@ class ModeratorPanel(QWidget):
         root.addWidget(self._board_label)
 
         self._note_label = QLabel("")
+        self._note_label.setTextFormat(Qt.TextFormat.PlainText)
         self._note_label.setWordWrap(True)
         self._note_label.setStyleSheet(
             "padding: 5px 8px; border-radius: 4px; background: #2b2440; color: #f4ecd8;"
@@ -142,10 +143,12 @@ class ModeratorPanel(QWidget):
         clue_lay.setSpacing(6)
 
         self._clue_meta = QLabel("No question open.")
+        self._clue_meta.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_meta.setStyleSheet("color: #8f86b8;")
         clue_lay.addWidget(self._clue_meta)
 
         self._clue_text = QLabel("")
+        self._clue_text.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_text.setWordWrap(True)
         self._clue_text.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -154,6 +157,7 @@ class ModeratorPanel(QWidget):
         clue_lay.addWidget(self._clue_text)
 
         self._answer_label = QLabel("")
+        self._answer_label.setTextFormat(Qt.TextFormat.PlainText)
         self._answer_label.setWordWrap(True)
         self._answer_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -164,6 +168,7 @@ class ModeratorPanel(QWidget):
         clue_lay.addWidget(self._answer_label)
 
         self._clue_status = QLabel("")
+        self._clue_status.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_status.setWordWrap(True)
         self._clue_status.setStyleSheet("font-weight: bold;")
         clue_lay.addWidget(self._clue_status)
@@ -231,6 +236,7 @@ class ModeratorPanel(QWidget):
         fj_lay = QVBoxLayout(fj_group)
         fj_lay.setSpacing(6)
         self._fj_info = QLabel("Not started.")
+        self._fj_info.setTextFormat(Qt.TextFormat.PlainText)
         self._fj_info.setWordWrap(True)
         self._fj_info.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -675,7 +681,13 @@ class ModeratorPanel(QWidget):
             self._clue_text.setText("")
             self._answer_label.setText("")
             self._clue_status.setText("")
+            self._clue_text.hide()
+            self._answer_label.hide()
+            self._clue_status.hide()
         else:
+            self._clue_text.show()
+            self._answer_label.show()
+            self._clue_status.show()
             cat = self._category_name(q)
             meta = [str(q.value), q.type]
             if cat:
@@ -965,6 +977,7 @@ class ModeratorPanel(QWidget):
 
         top_row = QHBoxLayout()
         name_lbl = _bold(QLabel(team.name))
+        name_lbl.setTextFormat(Qt.TextFormat.PlainText)
         name_lbl.setWordWrap(True)
         name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         top_row.addWidget(name_lbl, 1)
@@ -1027,6 +1040,7 @@ class ModeratorPanel(QWidget):
             f"{'●' if online else '○'} {device.name}"
             + (" (captain)" if device.captain else "")
         )
+        status_lbl.setTextFormat(Qt.TextFormat.PlainText)
         status_lbl.setToolTip("online" if online else "offline")
         status_lbl.setWordWrap(True)
         status_lbl.setStyleSheet(

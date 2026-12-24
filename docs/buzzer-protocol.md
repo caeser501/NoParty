@@ -12,7 +12,7 @@ panel.
 
 ## Join flow (client -> server)
 
-1. `{"type": "get_teams", "room_code": "ABCD"}`
+1. `{"type": "get_teams", "room_code": "ABCD2345"}`
    -> `{"type": "teams", "room_code": "ABCD",
        "teams": [{"id": "alpha", "name": "Team Alpha"}, ...]}`
    or `{"type": "error", "code": "bad_room", "message": "..."}`
@@ -20,7 +20,7 @@ panel.
    The room code is shown by the host (welcome screen + QR). The join URL may
    carry it as a query param: `/?room=ABCD` — the page pre-fills the field.
 
-2. `{"type": "join", "room_code": "ABCD", "name": "Alice", "team_id": "alpha"}`
+2. `{"type": "join", "room_code": "ABCD2345", "name": "Alice", "team_id": "alpha"}`
    -> `{"type": "joined", "token": "...", "device": {"id": "...", "name": "Alice"},
        "team": {"id": "alpha", "name": "Team Alpha"}, "captain": false,
        "buzz_open": false, "game_started": null | "Game Night 2026"}`

@@ -65,12 +65,19 @@ def spotify_uri(url: str) -> str:
     """
     url = (url or "").strip()
     if url.startswith("spotify:"):
-        return url
+        parts = url.split("#", 1)[0].split(":")
+        if (
+            len(parts) >= 3
+            and parts[1] in _SPOTIFY_KINDS
+            and parts[2]
+            and len(parts[2]) <= 64
+            and all(c.isalnum() or c in "-_." for c in parts[2])
+        ):
+            return url
+        return ""
     parsed = urlparse(url)
-    host = parsed.netloc.lower()
-    if parsed.scheme in ("http", "https") and (
-        host == "open.spotify.com" or host.endswith(".spotify.com")
-    ):
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and host == "open.spotify.com":
         parts = [p for p in parsed.path.split("/") if p]
         if len(parts) >= 2 and parts[0] in _SPOTIFY_KINDS:
             kind, spotify_id = parts[0], parts[1]
@@ -222,6 +229,7 @@ class QuestionMediaWidget(QWidget):
         # image / effect surface
         self._image_label = QLabel(self)
         self._image_label.setObjectName("mediaMessage")
+        self._image_label.setTextFormat(Qt.TextFormat.PlainText)
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._image_label.setWordWrap(True)
         pal = self._image_label.palette()
@@ -735,8 +743,17 @@ class QuestionMediaWidget(QWidget):
         """
         if self._question is None or not self._question.url:
             return
-        url = self._question.url
+        url = self._question.url.strip()
         uri = spotify_uri(url)
+        if not uri:
+            return
+        parsed = urlparse(url)
+        host_ok = (
+            parsed.scheme == "https"
+            and (parsed.hostname or "").lower() == "open.spotify.com"
+        )
+        if not url.startswith("spotify:") and not host_ok:
+            return
         # Resume before opening the link in case the handler restarts playback.
         was_paused = self._spotify_paused
         if was_paused:
@@ -744,7 +761,7 @@ class QuestionMediaWidget(QWidget):
                 self._spotify_paused = False
                 self._paused = False
         opened = QDesktopServices.openUrl(QUrl(uri))
-        if not opened and uri != url:
+        if not opened and host_ok and uri != url:
             opened = QDesktopServices.openUrl(QUrl(url))
         if opened:
             self._spotify_started = True

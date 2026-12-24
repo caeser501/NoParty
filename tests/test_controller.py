@@ -160,6 +160,61 @@ class TestHandshake:
 
         run(scenario())
 
+    def test_malformed_field_types_are_rejected_cleanly(self, harness):
+        async def scenario():
+            ws = await connect(harness)
+            try:
+                await ws.write_message(
+                    json.dumps({"type": "get_teams", "room_code": {"x": 1}})
+                )
+                assert (await recv(ws))["code"] == "bad_room"
+                await ws.write_message(
+                    json.dumps(
+                        {
+                            "type": "join",
+                            "room_code": harness.controller.room_code,
+                            "team_id": "quokkas",
+                            "name": {"x": 1},
+                        }
+                    )
+                )
+                assert (await recv(ws))["code"] == "bad_name"
+                await ws.write_message(
+                    json.dumps(
+                        {
+                            "type": "join",
+                            "room_code": harness.controller.room_code,
+                            "team_id": ["x"],
+                            "name": "Alice",
+                        }
+                    )
+                )
+                assert (await recv(ws))["code"] == "bad_team"
+            finally:
+                ws.close()
+
+        run(scenario())
+
+    def test_room_code_guessing_is_throttled(self, harness):
+        async def scenario():
+            ws = await connect(harness)
+            try:
+                for _ in range(20):
+                    await ws.write_message(
+                        json.dumps({"type": "get_teams", "room_code": "WRONG"})
+                    )
+                    assert (await recv(ws))["code"] == "bad_room"
+                await ws.write_message(
+                    json.dumps(
+                        {"type": "get_teams", "room_code": harness.controller.room_code}
+                    )
+                )
+                assert (await recv(ws))["code"] == "rate_limited"
+            finally:
+                ws.close()
+
+        run(scenario())
+
 
 # --------------------------------------------------------------------------
 # joins
@@ -201,6 +256,47 @@ class TestJoin:
                 assert resp["code"] == "bad_team"
                 resp = await join(ws, room, "quokkas", "   ")
                 assert resp["code"] == "bad_name"
+            finally:
+                ws.close()
+
+        run(scenario())
+
+    def test_rebind_with_new_name_drops_captaincy(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            ws = await connect(harness)
+            try:
+                first = await join(ws, room, "quokkas", "Alice")
+                dev = harness.controller.devices[first["token"]]
+                harness.controller.set_captain(dev, True)
+                await recv(ws)  # captain_changed
+                second = await join(ws, room, "quokkas", "Mallory", first["token"])
+                assert second["captain"] is False
+                assert dev.name == "Mallory"
+            finally:
+                ws.close()
+
+        run(scenario())
+
+    def test_final_answer_length_is_capped(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            ws = await connect(harness)
+            try:
+                joined = await join(ws, room, "quokkas", "Alice")
+                harness.events.clear()
+                dev = harness.controller.devices[joined["token"]]
+                harness.controller.set_captain(dev, True)
+                await recv(ws)  # captain_changed
+                harness.controller.prompt_fj({"quokkas": 1000})
+                prompt = await recv(ws)
+                assert prompt["type"] == "prompt_fj"
+                await ws.write_message(
+                    json.dumps(
+                        {"type": "fj_answer", "wager": 0, "answer": "x" * 501}
+                    )
+                )
+                assert (await recv(ws))["code"] == "bad_answer"
             finally:
                 ws.close()
 
@@ -625,7 +721,7 @@ class TestDeviceLifecycle:
 
     def test_room_code_alphabet_and_length(self, harness):
         code = harness.controller.room_code
-        assert len(code) == 4
+        assert len(code) == 8
         assert all(c in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for c in code)
 
     def test_join_replays_game_started_and_buzz_state(self, harness):

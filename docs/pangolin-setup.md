@@ -65,6 +65,10 @@ In the Pangolin dashboard add a **Resource**:
   account just to buzz. Make the resource publicly accessible (no-auth /
   bypass auth) or grant the relevant role to everyone playing; otherwise
   phones are redirected to a login page and the WebSocket join fails.
+  **Security note:** public no-auth exposure relies on the 8-character room
+  code as the only shared secret (server throttles failed code attempts);
+  enable Pangolin auth/SSO if you want a stronger gate on who can reach the
+  join page.
 
 ## 3. Start NoParty with the public URL
 
@@ -97,10 +101,11 @@ tunnel.
   is plain HTTP proxy (not a static file rule) and does not strip the
   `Upgrade`/`Connection` headers.
 - **LAN direct play** still works without Pangolin: phones on the same
-  network can scan the fallback URL/QR part of the lobby screen. Windows
+  network can scan the fallback URL/QR part of the lobby screen. Plain HTTP
+  LAN fallback is unencrypted — use it on trusted networks only. Windows
   Defender may ask to allow Python on private networks the first time the
   buzzer server starts — allow private networks.
 - **No inbound ports:** Newt connects outbound to your Pangolin server, so
   the laptop does not need a public IP or port forwarding.
 - **Troubleshooting:** check `latest.log` on the laptop; a normal start logs
-  `buzzer server listening on :8080` and the room code.
+  `buzzer server listening on :8080`.

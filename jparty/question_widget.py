@@ -369,8 +369,10 @@ class QuestionWidget(QWidget):
         # Hidden data labels keep the small widget API used by tests/tools;
         # the card paints the big text itself.
         self.question_label = QLabel("")
+        self.question_label.setTextFormat(Qt.TextFormat.PlainText)
         self.question_label.hide()
         self.answer_label = QLabel("")
+        self.answer_label.setTextFormat(Qt.TextFormat.PlainText)
         self.answer_label.hide()
 
         self.card = FlipCard(self)

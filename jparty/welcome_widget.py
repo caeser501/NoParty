@@ -100,6 +100,7 @@ class WelcomeScreen(QWidget):
         root.addWidget(self.title_label)
 
         self.session_label = QLabel("")
+        self.session_label.setTextFormat(Qt.TextFormat.PlainText)
         self.session_label.setObjectName("welcomeSubtitle")
         self.session_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.session_label.setWordWrap(True)
@@ -147,6 +148,7 @@ class WelcomeScreen(QWidget):
         root.addWidget(self.hint_label)
 
         self.teams_label = QLabel("")
+        self.teams_label.setTextFormat(Qt.TextFormat.PlainText)
         self.teams_label.setObjectName("welcomeSubtitle")
         self.teams_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.teams_label.setWordWrap(True)

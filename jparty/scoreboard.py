@@ -9,7 +9,14 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFontMetrics
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from jparty import theme
 from jparty.game import Phase
@@ -90,6 +97,7 @@ class ScoreBoard(QWidget):
             lay.setSpacing(0)
             name = QLabel(team.name)
             name.setObjectName("teamName")
+            name.setTextFormat(Qt.TextFormat.PlainText)
             name.setAlignment(Qt.AlignmentFlag.AlignCenter)
             name.setWordWrap(True)
             name.setStyleSheet(
@@ -99,6 +107,10 @@ class ScoreBoard(QWidget):
             score.setObjectName("teamScore")
             score.setAlignment(Qt.AlignmentFlag.AlignCenter)
             score.setProperty("negative", False)
+            score.setMinimumWidth(0)
+            score.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+            )
             score.setStyleSheet(
                 f"font-size: {int(round(42 * scale))}px;"
             )
@@ -123,7 +135,6 @@ class ScoreBoard(QWidget):
             score_label = self._score_labels.get(team.id)
             if score_label is not None:
                 score_label.setText(f"{score:,}" if abs(score) >= 1000 else str(score))
-                self._fit_score(team.id)
                 negative = score < 0
                 if bool(score_label.property("negative")) != negative:
                     score_label.setProperty("negative", negative)
@@ -138,38 +149,40 @@ class ScoreBoard(QWidget):
         self._schedule_fit()
 
     def _fit_all(self):
-        for team_id in list(self._score_labels):
-            self._fit_score(team_id)
+        scale = self._scale
+        base = int(round(42 * scale))
+        minimum = max(12, int(round(14 * scale)))
+        sizes = []
+        labels = []
+        for team_id, label in self._score_labels.items():
+            text = label.text()
+            if not text:
+                continue
+            card = self._cards.get(team_id)
+            if card is not None and card.width() > 0:
+                margin = int(round(10 * scale))
+                width = card.width() - 2 * margin - 8
+            else:
+                width = label.width() - 4
+            if width <= 16:
+                continue
+            size = base
+            while size > minimum:
+                font = label.font()
+                font.setPixelSize(size)
+                if QFontMetrics(font).horizontalAdvance(text) <= width:
+                    break
+                size -= 1
+            sizes.append(size)
+            labels.append(label)
+        if not sizes:
+            return
+        common = min(sizes)
+        for label in labels:
+            label.setStyleSheet(f"font-size: {common}px;")
 
     def _schedule_fit(self):
         QTimer.singleShot(0, self._fit_all)
-
-    def _fit_score(self, team_id):
-        label = self._score_labels.get(team_id)
-        if label is None:
-            return
-        text = label.text()
-        if not text:
-            return
-        scale = self._scale
-        card = self._cards.get(team_id)
-        if card is not None and card.width() > 0:
-            margin = int(round(10 * scale))
-            width = card.width() - 2 * margin - 8
-        else:
-            width = label.width() - 4
-        if width <= 16:
-            return
-        base = int(round(42 * scale))
-        minimum = max(12, int(round(14 * scale)))
-        size = base
-        while size > minimum:
-            font = label.font()
-            font.setPixelSize(size)
-            if QFontMetrics(font).horizontalAdvance(text) <= width:
-                break
-            size -= 1
-        label.setStyleSheet(f"font-size: {size}px;")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
