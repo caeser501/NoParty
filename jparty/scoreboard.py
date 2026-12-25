@@ -7,8 +7,8 @@ Final Jeopardy review is highlighted.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QRect, QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QFontMetrics, QPainter
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -47,12 +47,22 @@ class _FusionScoreBox(QFrame):
         super().__init__(parent)
         self.compact = False
         self.highlighted = False
+        self._score_font = theme.pixel_font(52)
+        self._score_color = QColor(theme.INK)
         self.label = QLabel("0", self)
         self.label.setObjectName("teamScore")
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # The label keeps the text/properties used by tests and styling; the
+        # number itself is painted below so ink bounds are visually centered.
+        self.label.hide()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 4, 0)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.label)
+
+    def set_score_style(self, font: QFont, color: str) -> None:
+        self._score_font = QFont(font)
+        self._score_color = QColor(color)
+        self.update()
 
     def paintEvent(self, event):
         offset = 3 if self.compact else 4
@@ -62,6 +72,26 @@ class _FusionScoreBox(QFrame):
         theme.hard_shadow_draw(
             painter, self.rect(), fill, offset=offset, border=border
         )
+        text = self.label.text()
+        if text:
+            body_w = max(1, self.width() - offset)
+            body_h = max(1, self.height() - offset)
+            inner_w = max(1, body_w - 2 * border)
+            inner_h = max(1, body_h - 2 * border)
+            cx = border + inner_w / 2.0
+            cy = border + inner_h / 2.0
+            metrics = QFontMetrics(self._score_font)
+            ink = metrics.tightBoundingRect(text)
+            pen_x = cx - ink.x() - ink.width() / 2.0
+            baseline = cy - ink.y() - ink.height() / 2.0
+            if not self.compact:
+                # Press Start 2P carries empty rows below the digit ink; lift
+                # the reported box so the visible glyph is vertically centered.
+                baseline += self._score_font.pixelSize() * (3.5 / 52.0)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+            painter.setFont(self._score_font)
+            painter.setPen(self._score_color)
+            painter.drawText(QPointF(pen_x, baseline), text)
         painter.end()
 
 
@@ -242,7 +272,6 @@ class ScoreBoard(QWidget):
             box = _FusionScoreBox()
             box.compact = compact
             box.label.setProperty("negative", False)
-            box.layout().setContentsMargins(0, 0, 3 if compact else 4, 0)
             box.setMinimumWidth(int(round(box_w * scale)))
             box.setMinimumHeight(int(round(box_h * scale)))
             box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -252,6 +281,12 @@ class ScoreBoard(QWidget):
             score.setStyleSheet(
                 self._fusion_label_style(False, compact, base_font, False)
             )
+            base_qfont = (
+                theme.display_font(base_font)
+                if compact
+                else theme.pixel_font(base_font)
+            )
+            box.set_score_style(base_qfont, theme.INK)
             lay.addWidget(box, 0, Qt.AlignmentFlag.AlignVCenter)
             self._layout.addWidget(card, 1)
             self._cards[team.id] = card
@@ -347,9 +382,21 @@ class ScoreBoard(QWidget):
                         self._fusion_label_style(is_hl, compact, size, negative)
                     )
                     box = self._score_boxes.get(team.id)
-                    if box is not None and (box.highlighted != is_hl):
-                        box.highlighted = is_hl
-                        box.update()
+                    if box is not None:
+                        font = (
+                            theme.display_font(size)
+                            if compact
+                            else theme.pixel_font(size)
+                        )
+                        color = (
+                            "#FFFFFF"
+                            if is_hl
+                            else (theme.BAD if negative else theme.INK)
+                        )
+                        box.set_score_style(font, color)
+                        if box.highlighted != is_hl:
+                            box.highlighted = is_hl
+                            box.update()
                     tag = self._buzz_tags.get(team.id)
                     if tag is not None:
                         name = getattr(g, "buzz_device_name", None) if is_hl else None
@@ -451,6 +498,19 @@ class ScoreBoard(QWidget):
                 label.setStyleSheet(
                     self._fusion_label_style(highlighted, compact, size, negative)
                 )
+                box = self._score_boxes.get(team_id)
+                if box is not None:
+                    font = (
+                        theme.display_font(size)
+                        if compact
+                        else theme.pixel_font(size)
+                    )
+                    color = (
+                        "#FFFFFF"
+                        if highlighted
+                        else (theme.BAD if negative else theme.INK)
+                    )
+                    box.set_score_style(font, color)
 
     def _schedule_fit(self):
         QTimer.singleShot(0, self._fit_all)
