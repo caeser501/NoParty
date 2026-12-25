@@ -66,12 +66,12 @@ audio_video_reveal or spotify).
 - [ ] In board view during the game (no question open), press "Show join QR" on the host panel. — Expected: player display switches to the lobby join screen with room code + QR; button becomes "Hide join QR"; clicking a board question hides the QR and opens the question; the button is disabled while a question is open (in the lobby the player display already shows the QR).
 - [ ] Start the game with a reordered, partially skipped selection. — Expected: host switches to the board page with header "<session name>  Board 1/N: <name>"; display shows the first selected board; skipped boards never appear; phones receive `game_started` and buzzers activate.
 - [ ] Start the game in board view. — Expected: host switches to the first selected board; the player display enters onboarding with the Start page (large title + compact team strip), then **Next** steps through How to play (mini board illustration), Buzzer test (stage columns with chunky player pills), Ready, and finally board 1. The host panel has Previous/Next buttons and a stage dropdown for onboarding pages, boards and Final Question.
+- [ ] On Board 1 before opening any question, press **Previous**. — Expected: display returns to onboarding (Ready first, then earlier pages), and **Next** from Ready returns to Board 1. After opening any question, Previous from Board 1 no longer enters onboarding; use Reset to lobby to replay it.
 - [ ] On the Buzzer test page, have every connected phone buzz repeatedly. — Expected: each accepted buzz lights that player's pill and team card, plays the buzzer cue every time, and never locks anyone out; moving away from the page closes test buzzers.
-- [ ] During board play (no question open), press **Test buzzers** in the host panel. — Expected: display switches to the Buzzer test page, phones can buzz repeatedly with lights/sound, stage navigation is temporarily locked, and **Stop test buzzers** returns to the same board with scores/questions preserved. Button disabled while a question is open.
+- [ ] During board play (no question open), press **Test buzzers** in the host panel. — Expected: display switches to the Buzzer test page (hiding any join QR), phones can buzz repeatedly with lights/sound, stage navigation, host board clicks, board-advance banner and Settings are temporarily locked, and **Stop test** returns to the same board with scores/questions preserved. Button disabled while a question is open.
 - [ ] Play to the end of a board (last question closed). — Expected: the board does **not** auto-advance; host board shows a banner "Board complete" with a **Next board** button (final board: **Start Final Question**), and the host decides when to continue. New boards build up their tiles in a diagonal wave from top-left to bottom-right.
-- [ ] Click **Next board** in that banner (or **Start Final Question** on the last board). — Expected: next selected board loads; on the last board Final Question submissions open immediately from the same button. **Skip board…** still asks for confirmation ("Remaining questions stay unplayed") and advances directly; after skipping the last board the banner offers **Start Final Question** in the same place.
+- [ ] Click **Next board** in that banner (or **Start Final Question** on the last board). — Expected: next selected board loads; on the last board Final Question submissions open immediately from the same button. The fixed stage bar's **Next stage**/dropdown can also jump ahead directly (ending the current board's remaining questions unplayed).
 - [ ] While the board-complete banner is showing, try to pick a question from the next board (or programmatically select a question): Expected: rejected with a note to advance first; nothing is consumed, and no banner is clickable while a question is open.
-- [ ] Cancel the Skip board confirmation. — Expected: nothing changes; current board and questions remain playable.
 
 ## 5. Question types (one question of each, on the player display)
 
@@ -82,7 +82,7 @@ audio_video_reveal or spotify).
 - [ ] `video` — Expected: clip plays on the display with the question (sound via host speakers).
 - [ ] `audio` — Expected: clip plays while the question is live; with a deliberately missing audio file the session still loads (warning only) and the question runs silently without blocking the game.
 - [ ] `audio_video_reveal` — Expected: audio plays during the question; the video is revealed only when the answer resolves (judged/closed path), not before.
-- [ ] `spotify` — Expected: select the question, then press **Open in Spotify app** in the host panel — it opens the link directly in the Spotify desktop app (a `spotify:` URI with the track id/timestamp; falls back to the web link if the handler is missing). The game flow is not blocked.
+- [ ] `spotify` — Expected: select the question, then press **Spotify** in the host panel — it opens the link directly in the Spotify desktop app (a `spotify:` URI with the track id/timestamp; falls back to the web link if the handler is missing). The game flow is not blocked.
 - [ ] Non-audio media file missing from a session. — Expected: session load fails with the validator error naming the missing file (contrast with the audio case above).
 
 ## 6. Buzzing, wrong answers and pause-on-buzz
@@ -145,9 +145,9 @@ audio_video_reveal or spotify).
 - [ ] Set Adjust points to a custom value (e.g. 250) and use +/− on a team during play. — Expected: button labels update to +250/−250; only that team's score changes, identically on host card, host scoreboard and display scoreboard; scores may go negative.
 - [ ] Use extremes (1 and 1,000,000). — Expected: spinbox clamps to its 1–1,000,000 range; adjustments apply exactly.
 - [ ] During lobby/FJ phases, check the adjust controls. — Expected: point-adjust spinbox and +/− buttons are disabled.
-- [ ] On a media question (video/audio), use Pause → Resume → Stop → Replay media. — Expected: Pause freezes playback and flips to "Resume media", Resume continues in place; Stop halts playback; **Replay media** restarts the question media from the beginning (even after it ended).
-- [ ] On a text question (or with no question open), check the media buttons. — Expected: Pause/Stop/Replay media and Open in Spotify app are all disabled.
-- [ ] Buzz-pause a media question (§6), then press Resume media. — Expected: playback resumes from the buzz point; no restart or jump to the end.
+- [ ] On a media question (video/audio), use Pause → Resume → Stop → Replay. — Expected: Pause freezes playback and flips to "Resume", Resume continues in place; Stop halts playback; **Replay** restarts the question media from the beginning (even after it ended).
+- [ ] On a text question (or with no question open), check the media buttons. — Expected: Pause/Replay/Stop and Spotify are disabled. Action groups fill the host panel in balanced equal-width rows: top actions, question actions, team controls, and the two-row media bar (Open buzzers / Pause / Replay, then Stop / Spotify).
+- [ ] Buzz-pause a media question (§6), then press Resume. — Expected: playback resumes from the buzz point; no restart or jump to the end.
 - [ ] Toggle "Open buzzers"/"Close buzzers" repeatedly. — Expected: label flips each time and phones receive the matching open/closed state.
 
 ## 11. Reset and shutdown

@@ -27,7 +27,7 @@ from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.session import BOARD_CATEGORIES, BOARD_QUESTIONS
 from jparty.style import MyLabel
-from jparty.transitions import pop_in
+from jparty.transitions import pop_in, stop_pop_in
 
 
 class CardLabel(QWidget):
@@ -438,28 +438,12 @@ class BoardWidget(QWidget):
 
     # ---- board reveal transition -----------------------------------------
 
-    def _stop_reveal(self) -> None:
-        self._reveal_pending = False
+    def _stop_reveal(self, cancel_pending: bool = True) -> None:
+        if cancel_pending:
+            self._reveal_pending = False
         for group in self._reveal_groups:
-            try:
-                group.stop()
-                group.deleteLater()
-            except RuntimeError:
-                pass
+            stop_pop_in(group)
         self._reveal_groups.clear()
-        for card in self.category_cards:
-            try:
-                if card.graphicsEffect() is not None:
-                    card.setGraphicsEffect(None)
-            except RuntimeError:
-                pass
-        for column in self.question_cards:
-            for card in column:
-                try:
-                    if card.graphicsEffect() is not None:
-                        card.setGraphicsEffect(None)
-                except RuntimeError:
-                    pass
 
     def _schedule_reveal(self) -> None:
         self._reveal_pending = True
@@ -530,6 +514,10 @@ class BoardWidget(QWidget):
         """Re-read every clue's played state (e.g. after a clue is closed)."""
         if self._board is None:
             return
+        # Stop stale in-flight snapshots after a state refresh, but keep a
+        # newly scheduled reveal alive (phase + stage signals can both sync
+        # before the initial 0ms reveal timer fires).
+        self._stop_reveal(cancel_pending=False)
         for col in range(BOARD_CATEGORIES):
             category = self._board.categories[col]
             for row in range(BOARD_QUESTIONS):

@@ -23,10 +23,11 @@ def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
     u = s / 24.0  # design on a 24px grid
     p.scale(u, u)
 
-    text = QColor(tint or theme.TEXT)
-    accent = QColor(tint or theme.ACCENT)
-    good = QColor(theme.GOOD)
-    bad = QColor(theme.BAD)
+    override = QColor(tint) if tint else None
+    text = override or QColor(theme.TEXT)
+    accent = override or QColor(theme.ACCENT)
+    good = override or QColor(theme.GOOD)
+    bad = override or QColor(theme.BAD)
     muted = QColor(theme.MUTED)
 
     def pen(color, width=2.0, cap=Qt.PenCapStyle.RoundCap):
@@ -127,16 +128,6 @@ def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
             p.drawPolyline([QPointF(5, 15), QPointF(12, 8), QPointF(19, 15)])
         else:
             p.drawPolyline([QPointF(5, 9), QPointF(12, 16), QPointF(19, 9)])
-    elif name == "skip":
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(accent)
-        path = QPainterPath()
-        path.moveTo(5, 5)
-        path.lineTo(14, 12)
-        path.lineTo(5, 19)
-        path.closeSubpath()
-        p.drawPath(path)
-        p.drawRect(QRectF(16, 5, 3, 14))
     elif name in ("add", "plus"):
         pen(good, 2.8)
         line(12, 5, 12, 19)

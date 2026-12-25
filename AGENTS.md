@@ -64,7 +64,9 @@ runs read it from the working directory.
 - Once code changes are complete, run the full test suite plus the relevant
   audits/quality checks for the changed surface (performance, QA/playtesting,
   security, UI/visual checks, or frozen-build smoke tests as applicable) before
-  reporting the work as done. Report exactly what was validated and what still
+  reporting the work as done. Rarely are none relevant: start at least one
+  appropriate audit after normal changes, and only skip audits for genuinely
+  trivial/minor changes. Report exactly what was validated and what still
   needs real-device/runtime verification.
 - Treat input as untrusted: keep plain-text labels for user/game content,
   validate session/media paths, and avoid exposing local details in logs or
@@ -80,9 +82,15 @@ runs read it from the working directory.
   - `performance-engineer` — latency, hot paths, rendering, scalability.
   - `qa-expert` — risk-based test strategy, playtesting, release gating.
   - `security-auditor` — security review and hardening.
+  - `creative-director` — visual quality, composition, motion/game feel, and
+    real rendered screenshot/animation-frame review.
   - `ponytail` — lazy-senior minimal-change implementation.
   - `browser` — in-app browser automation and inspection.
   - `report` — filing OpenCode issues.
+
+When a change touches visible UI, motion, or layout, run a
+`creative-director` review on real rendered captures (including peak animation
+frames and multiple window sizes), not just a code/heuristic check.
 
 ## Audit/subagent behaviour
 

@@ -823,6 +823,13 @@ class OnboardingBuzzerPage(OnboardingPage):
         root.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignHCenter)
         game.test_buzz.connect(self._on_test_buzz)
 
+    def refresh(self):
+        from jparty.game import Phase
+
+        # Mid-game Test buzzers reuses this page; hide the onboarding dots so
+        # it doesn't look like a step back through the intro.
+        self.progress.setVisible(self.game.phase is Phase.ONBOARDING)
+
     def _on_test_buzz(self, team_id: str, device_id: str):
         self.roster.flash(team_id, device_id)
         label = self.roster._user_labels.get((team_id, device_id))

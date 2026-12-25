@@ -276,9 +276,10 @@ class HostWindow(QMainWindow):
         self.game = game
         self.controller = controller if controller is not None else game.controller
         self.setWindowTitle("NoParty — Host")
-        self.setMinimumSize(900, 600)
+        self.setMinimumSize(1080, 640)
         self.resize(1500, 950)
         self._board_ref = None
+        self._last_sync_phase = None
 
         root = QWidget(self)
         root.setObjectName("appRoot")
@@ -325,7 +326,7 @@ class HostWindow(QMainWindow):
         adv_lay.addWidget(self.advance_label, 1)
         self.advance_btn = QPushButton("Next board")
         self.advance_btn.setObjectName("primaryButton")
-        self.advance_btn.setIcon(get_icon("next"))
+        self.advance_btn.setIcon(get_icon("next", "#1a1427"))
         self.advance_btn.setIconSize(QSize(16, 16))
         self.advance_btn.clicked.connect(self.game.continue_after_board)
         adv_lay.addWidget(self.advance_btn)
@@ -342,6 +343,7 @@ class HostWindow(QMainWindow):
         # ---- right: always-visible stage navigator + scrollable panel -----
         self.moderator = ModeratorPanel(game, self.controller)
         right_panel = QWidget(self.splitter)
+        right_panel.setMinimumWidth(430)
         right_lay = QVBoxLayout(right_panel)
         right_lay.setContentsMargins(0, 0, 0, 0)
         right_lay.setSpacing(0)
@@ -383,6 +385,12 @@ class HostWindow(QMainWindow):
 
     def sync(self):
         g = self.game
+        entering_play = (
+            g.phase is Phase.PLAYING
+            and self._last_sync_phase is not None
+            and self._last_sync_phase is not Phase.PLAYING
+        )
+        self._last_sync_phase = g.phase
         target = self.setup if g.phase is Phase.LOBBY else self.board_page
         if self.stack.currentWidget() is not target:
             direction = int(getattr(g, "nav_direction", 0) or 0)
@@ -392,7 +400,7 @@ class HostWindow(QMainWindow):
         if g.phase is Phase.LOBBY:
             self._clear_board()
         else:
-            self._sync_board()
+            self._sync_board(force_reload=entering_play)
         self._refresh_header()
         self._refresh_advance()
 
@@ -430,7 +438,12 @@ class HostWindow(QMainWindow):
     def _refresh_advance(self):
         g = self.game
         info = None
-        if g.phase is Phase.PLAYING and g.board_order and g.current_question is None:
+        if (
+            g.phase is Phase.PLAYING
+            and g.board_order
+            and g.current_question is None
+            and not getattr(g, "buzzer_test_active", False)
+        ):
             board = g.current_board
             if g.board_pending_advance:
                 name = board.name if board is not None else "Board"
@@ -464,12 +477,12 @@ class HostWindow(QMainWindow):
         self._refresh_header()
         self._refresh_advance()
 
-    def _sync_board(self):
+    def _sync_board(self, force_reload: bool = False):
         board = self.game.current_board
         if board is None:
             self._clear_board()
             return
-        if self._board_ref is not board:
+        if force_reload or self._board_ref is not board:
             self._board_ref = board
             self.board_widget.load_board(board)
         else:

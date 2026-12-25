@@ -269,6 +269,8 @@ class TestJoin:
                 assert resp["code"] == "bad_name"
                 resp = await join(ws, room, "quokkas", "Alice\nforged line")
                 assert resp["code"] == "bad_name"
+                resp = await join(ws, room, "quokkas", "Al\x85ice")
+                assert resp["code"] == "bad_name"
             finally:
                 ws.close()
 

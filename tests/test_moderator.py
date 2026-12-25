@@ -131,7 +131,7 @@ class TestInitialState:
         assert not panel._correct_btn.isEnabled()
         assert not panel._wrong_btn.isEnabled()
         assert not panel._close_btn.isEnabled()
-        assert not panel._skip_board_btn.isEnabled()
+        assert not hasattr(panel, "_skip_board_btn")
         assert not panel._pause_btn.isEnabled()
         assert not panel._delta_spin.isEnabled()
         assert panel._buzzer_btn.text() == "Open buzzers"
@@ -242,10 +242,11 @@ class TestClueControls:
         assert game.current_question is None
         assert not panel._close_btn.isEnabled()
 
-    def test_skip_board_with_confirmation(self, env, monkeypatch):
+    def test_stage_jump_skips_remaining_board_questions(self, env):
         game, controller, media, panel = play(env)
-        confirm_yes(monkeypatch)
-        panel._on_skip_board()
+        # Stage navigation is the single way to leave a board early.
+        assert game.goto_stage(f"board:{game.session.boards[1].id}")
+        panel._refresh()
         assert game.board_index == 1
         assert game.current_board.id == "board-2"
 
@@ -338,13 +339,18 @@ class TestMediaControls:
         assert panel._stop_btn.isEnabled()
         assert panel._replay_btn.isEnabled()
         assert not panel._spotify_btn.isEnabled()  # text clue, not Spotify
+        assert panel._replay_btn.text() == "Replay"
+        assert panel._stop_btn.text() == "Stop"
+        assert panel._spotify_btn.text() == "Spotify"
 
         panel._on_pause_resume()
         assert media.paused is True
-        assert panel._pause_btn.text() == "Resume media"
+        assert panel._pause_btn.text() == "Resume"
+        assert "Resume" in panel._pause_btn.toolTip()
         panel._on_pause_resume()
         assert media.paused is False
-        assert panel._pause_btn.text() == "Pause media"
+        assert panel._pause_btn.text() == "Pause"
+        assert "Pause" in panel._pause_btn.toolTip()
 
 
 # --------------------------------------------------------------------------

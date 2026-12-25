@@ -142,9 +142,9 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 
 - Flexible team count (add, rename, or remove teams in the lobby/panel), with any number of phones per team. The lobby and onboarding start/ready pages use the same compact team-card strip as the board scoreboard, with connected player names listed horizontally inside each team card instead of scores.
 - Host opens/closes buzzers and adjudicates questions; a buzz pauses playing media/effects in place.
-- **Pre-game onboarding pages:** Start (large title + compact team roster strip), How to play (illustrative mini board), Buzzer test (stage-style team columns with chunky player pills; every player's pill and team card lights up on every buzz, with unlimited repeat buzzes and a buzzer cue each time), and Ready (next advances to board 1).
+- **Pre-game onboarding pages:** Start (large title + compact team roster strip), How to play (illustrative mini board), Buzzer test (stage-style team columns with chunky player pills; every player's pill and team card lights up on every buzz, with unlimited repeat buzzes and a buzzer cue each time), and Ready (next advances to board 1). Before the first question has been opened, **Previous** from Board 1 steps back into onboarding; once any question is opened, onboarding stays one-way and Reset to lobby replays it.
 - **Unified moderator flow:** **Previous / Next** buttons and a stage dropdown jump across onboarding pages, boards and the Final Question. Board changes build up via a diagonal top-left → bottom-right tile wave.
-- **Mid-game buzzer test:** the moderator always-visible stage bar includes a **Test buzzers** toggle during boards. It temporarily shows the buzzer test page with all phones able to buzz repeatedly, then returns to the exact board in progress (blocked while a question is open).
+- **Mid-game buzzer test:** the moderator panel's compact two-row controls include a **Test buzzers** toggle during boards. It temporarily shows the buzzer test page with all phones able to buzz repeatedly, clears any join QR, locks stage/tile/advance actions, and returns to the exact board in progress (blocked while a question is open).
 - **Question-style Final Question:** the Final Question uses the same card stage and cream FlipCard as normal questions, and its controls live inside the **Current question** box (no separate Final Question panel).
 - **Boost questions** replace Daily Doubles: assign the boost to a team, that team's **captain** wagers 0–1000, then the host reveals the hidden question; the assigned team has the floor.
 - **Wrong answers** lock out only the team that answered wrong and reopen buzzers for remaining teams; the answer is not revealed until a correct answer or **Show answer**.
@@ -167,4 +167,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **279 tests** (verified passing in this checkout).
+Current suite: **286 tests** (verified passing in this checkout).

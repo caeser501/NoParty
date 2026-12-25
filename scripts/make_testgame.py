@@ -432,15 +432,15 @@ def make_boards():
         ]),
         ("Spotify & Controls", [
             spotify(
-                "Spotify test: press 'Open in Spotify app' on the moderator "
+                "Spotify test: press 'Spotify' on the moderator "
                 "panel (opens the link on the host laptop at t=15). Buzz on "
                 "this question pauses/resumes the OS media player (Spotify).",
                 "Manual Spotify playback",
                 "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?t=15",
             ),
             spotify(
-                "Second Spotify link (timestamp 30s). Press 'Open in Spotify "
-                "app' and control playback manually; buzzing pauses and "
+                "Second Spotify link (timestamp 30s). Press 'Spotify' "
+                "and control playback manually; buzzing pauses and "
                 "judging resumes Spotify.",
                 "Manual Spotify playback",
                 "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?t=30",

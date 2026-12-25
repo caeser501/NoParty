@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty.icons import get_icon
+from jparty.utils import add_balanced_button_row
 from jparty.session import (
     BASE_VALUES,
     BOARD_CATEGORIES,
@@ -604,17 +605,17 @@ class SessionEditorDialog(QDialog):
         self.board_list = QListWidget()
         self.board_list.currentRowChanged.connect(self._on_board_selected)
         left.addWidget(self.board_list, 1)
-        b_row = QHBoxLayout()
         self.add_board_btn = _icon(QPushButton("Add board"), "add")
         self.add_board_btn.clicked.connect(self._on_add_board)
-        b_row.addWidget(self.add_board_btn)
         self.remove_board_btn = _icon(QPushButton("Remove"), "remove")
         self.remove_board_btn.clicked.connect(self._on_remove_board)
-        b_row.addWidget(self.remove_board_btn)
-        left.addLayout(b_row)
+        self.remove_board_btn.setMinimumWidth(
+            self.add_board_btn.minimumSizeHint().width()
+        )
+        add_balanced_button_row(left, self.add_board_btn, self.remove_board_btn)
         left_w = QWidget()
         left_w.setLayout(left)
-        left_w.setMaximumWidth(230)
+        left_w.setFixedWidth(258)
         lay.addWidget(left_w)
 
         right = QVBoxLayout()

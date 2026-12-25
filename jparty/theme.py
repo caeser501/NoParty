@@ -340,6 +340,17 @@ QPushButton#primaryButton {{
 QPushButton#primaryButton:hover {{
     background: #ffe08f;
 }}
+QPushButton[compact="true"] {{
+    padding: 6px 7px;
+}}
+QPushButton#testBuzzersButton[active="true"] {{
+    background: {ACCENT};
+    color: #1a1427;
+    border: 1px solid {ACCENT};
+}}
+QPushButton#testBuzzersButton[active="true"]:hover {{
+    background: #ffe08f;
+}}
 QComboBox, QLineEdit, QSpinBox, QListWidget, QTextEdit, QPlainTextEdit {{
     background: {PANEL};
     color: {TEXT};
@@ -347,6 +358,11 @@ QComboBox, QLineEdit, QSpinBox, QListWidget, QTextEdit, QPlainTextEdit {{
     border-radius: 8px;
     padding: 4px 8px;
     selection-background-color: {ACCENT_2};
+}}
+QComboBox:disabled {{
+    background: {PANEL};
+    color: #a99bd4;
+    border-color: {PANEL};
 }}
 QComboBox QAbstractItemView {{
     background: {PANEL};

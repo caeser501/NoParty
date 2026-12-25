@@ -15,11 +15,13 @@ from PyQt6.QtCore import (
     QEasingCurve,
     QParallelAnimationGroup,
     QPropertyAnimation,
+    QRect,
     QRectF,
     QSequentialAnimationGroup,
     Qt,
     pyqtProperty,
 )
+from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import (
     QGraphicsEffect,
     QGraphicsOpacityEffect,
@@ -198,6 +200,83 @@ class PopEffect(QGraphicsEffect):
         painter.restore()
 
 
+class _PopOverlay(QWidget):
+    """Paints a card snapshot on the board so overshoot can spill into gaps.
+
+    A QGraphicsEffect on the card itself clips a scale > 1 to the card's own
+    rectangle, flattening its rounded edges during the overshoot. This overlay
+    lives one level up (on the board), already contains the card's pixels, and
+    only scales its geometry + opacity, so the rounded shape stays intact.
+    """
+
+    def __init__(self, parent: QWidget, pixmap):
+        super().__init__(parent)
+        self._pixmap = pixmap
+        self._opacity = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+
+    def get_opacity(self) -> float:
+        return self._opacity
+
+    def set_opacity(self, value: float) -> None:
+        self._opacity = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    opacity = pyqtProperty(float, get_opacity, set_opacity)
+
+    def get_pop_rect(self) -> QRect:
+        return self.geometry()
+
+    def set_pop_rect(self, rect: QRect) -> None:
+        rect = QRect(rect)
+        parent = self.parentWidget()
+        if parent is not None:
+            bounds = parent.rect()
+            # Keep the overshoot inside the board bounds instead of letting
+            # the board itself clip the outermost cards.
+            if rect.left() < bounds.left():
+                rect.moveLeft(bounds.left())
+            if rect.right() > bounds.right():
+                rect.moveRight(bounds.right())
+            if rect.top() < bounds.top():
+                rect.moveTop(bounds.top())
+            if rect.bottom() > bounds.bottom():
+                rect.moveBottom(bounds.bottom())
+        self.setGeometry(rect)
+
+    popRect = pyqtProperty(QRect, get_pop_rect, set_pop_rect)
+
+    def paintEvent(self, event) -> None:
+        if self._opacity <= 0.0 or self._pixmap is None or self._pixmap.isNull():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.setOpacity(self._opacity)
+        painter.drawPixmap(self.rect(), self._pixmap)
+
+
+def stop_pop_in(group) -> None:
+    """Stop a ``pop_in`` group and restore the animated widget immediately."""
+    if group is None:
+        return
+    try:
+        group.stop()
+    except RuntimeError:
+        return
+    cleanup = getattr(group, "_pop_cleanup", None)
+    if cleanup is not None:
+        try:
+            group._pop_cleanup = None
+        except RuntimeError:
+            pass
+        cleanup()
+    try:
+        group.deleteLater()
+    except RuntimeError:
+        pass
+
+
 def pop_in(
     widget: QWidget,
     delay_ms: int = 0,
@@ -206,25 +285,68 @@ def pop_in(
 ):
     """Pop a widget in with a style-neutral scale + fade animation.
 
+    The scaled snapshot is painted in a sibling overlay on the widget's parent
+    so the overshoot is never clipped to the widget's original rectangle.
     The returned animation group is parented to the widget so callers can
-    keep it alive simply by keeping the widget; cancel/delete it when the
-    widget is torn down or restarted.
+    keep it alive simply by keeping the widget; use :func:`stop_pop_in` to
+    cancel it early.
     """
-    effect = PopEffect(widget)
-    effect.set_scale(start_scale)
-    effect.set_opacity(0.0)
-    widget.setGraphicsEffect(effect)
-
     group = QSequentialAnimationGroup(widget)
+    parent = widget.parentWidget()
+    if (
+        parent is None
+        or not widget.isVisible()
+        or widget.width() <= 0
+        or widget.height() <= 0
+    ):
+        return group
+
+    base_rect = widget.geometry()
+    snapshot = widget.grab()
+    overlay = _PopOverlay(parent, snapshot)
+
+    start_w = max(1, int(round(base_rect.width() * start_scale)))
+    start_h = max(1, int(round(base_rect.height() * start_scale)))
+    start_rect = QRect(0, 0, start_w, start_h)
+    start_rect.moveCenter(base_rect.center())
+    overlay.set_pop_rect(start_rect)
+    overlay.set_opacity(0.0)
+    overlay.show()
+    overlay.raise_()
+
+    hide_effect = QGraphicsOpacityEffect(widget)
+    hide_effect.setOpacity(0.0)
+    widget.setGraphicsEffect(hide_effect)
+
+    cleaned = False
+
+    def cleanup() -> None:
+        nonlocal cleaned
+        if cleaned:
+            return
+        cleaned = True
+        try:
+            overlay.hide()
+            overlay.deleteLater()
+        except RuntimeError:
+            pass
+        try:
+            if widget.graphicsEffect() is hide_effect:
+                widget.setGraphicsEffect(None)
+        except RuntimeError:
+            pass
+
+    group._pop_cleanup = cleanup
+
     if delay_ms > 0:
         group.addPause(int(delay_ms))
     parallel = QParallelAnimationGroup(group)
-    scale_anim = QPropertyAnimation(effect, b"scale", parallel)
+    scale_anim = QPropertyAnimation(overlay, b"popRect", parallel)
     scale_anim.setDuration(int(duration_ms))
-    scale_anim.setStartValue(float(start_scale))
-    scale_anim.setEndValue(1.0)
+    scale_anim.setStartValue(start_rect)
+    scale_anim.setEndValue(base_rect)
     scale_anim.setEasingCurve(QEasingCurve.Type.OutBack)
-    fade_anim = QPropertyAnimation(effect, b"opacity", parallel)
+    fade_anim = QPropertyAnimation(overlay, b"opacity", parallel)
     fade_anim.setDuration(max(80, min(int(duration_ms), 220)))
     fade_anim.setStartValue(0.0)
     fade_anim.setEndValue(1.0)
@@ -233,13 +355,6 @@ def pop_in(
     parallel.addAnimation(fade_anim)
     group.addAnimation(parallel)
 
-    def done():
-        try:
-            if widget.graphicsEffect() is effect:
-                widget.setGraphicsEffect(None)
-        except RuntimeError:
-            pass
-
-    group.finished.connect(done)
+    group.finished.connect(cleanup)
     group.start()
     return group

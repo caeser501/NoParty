@@ -616,7 +616,10 @@ class BuzzerController(QObject):
         if (
             not name
             or len(name) > 40
-            or any(ord(ch) < 32 or ord(ch) == 127 for ch in name)
+            or any(
+                ord(ch) < 32 or 127 <= ord(ch) <= 159
+                for ch in name
+            )
         ):
             self._send(ws, {"type": "error", "code": "bad_name",
                             "message": "Please enter a name (1-40 characters)."})

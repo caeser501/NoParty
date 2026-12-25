@@ -43,7 +43,7 @@ directly on it:
 | Video & Reveal 100–300 | `video` clip (`video_clip.mp4`); buzz pauses at frame, resume/replay |
 | Video & Reveal 400 | `audio_video_reveal`: audio first; the answer video appears after a correct answer or “Show answer” (not on a wrong answer) |
 | Video & Reveal 500 | **Boost** `audio_video_reveal` |
-| Spotify & Controls 100–200 | `spotify`: **Open in Spotify app** opens the `spotify:` URI directly in the desktop app; buzz explicitly pauses Spotify (Windows media session) and judging/resume continues it; closing the question pauses it |
+| Spotify & Controls 100–200 | `spotify`: **Spotify** opens the `spotify:` URI directly in the desktop app; buzz explicitly pauses Spotify (Windows media session) and judging/resume continues it; closing the question pauses it |
 | Spotify & Controls 300–500 | Custom point adjust, mixed image, wrong-answer flow (answer hidden, other teams can still buzz; host decides “Show answer” / Close question) |
 
 ## Timed effects / media notes
@@ -53,7 +53,7 @@ directly on it:
 - **Zoom** starts at `start_zoom` and zooms out to `end_zoom` over `duration`
   seconds.
 - **Any buzz** freezes video/audio/effects at their current frame immediately;
-  judging (or the host Pause/Resume media) continues from there.
+  judging (or the host Pause/Resume) continues from there.
 - **Wrong answers don't reveal the answer.** The buzzed team is locked out of
   that question and the buzzers reopen for the remaining teams; the answer (and any
   `audio_video_reveal` video) only appears on a correct answer or when the host
@@ -64,8 +64,8 @@ directly on it:
   question** in the host panel under the question text.
 - **Board advance is host-driven:** after the last question on a board closes, a
   host banner offers **Next board** (or **Start Final Question** on the last
-  board, in the same place). **Skip board…** still advances directly; after
-  skipping the last board the same banner starts Final Question.
+  board, in the same place). The fixed stage bar's **Next stage**/dropdown can
+  also jump to another board or Final Question directly.
 - **Media controls live in the clicked question tile:** only Play/Pause and
   Replay (or Play/Pause + Spotify for Spotify questions) appear there. Shared
   controls — Correct / Wrong, Show answer, Close question and the boost controls

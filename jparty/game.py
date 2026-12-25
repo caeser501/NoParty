@@ -136,6 +136,7 @@ class Game(QObject):
         self.board_pending_advance = False
         self._board_before_final: int | None = None
         self.buzzer_test_active = False
+        self._question_opened = False
         self.onboarding_index = 0
         self.nav_direction = 0
 
@@ -257,6 +258,7 @@ class Game(QObject):
         self.board_pending_advance = False
         self._board_before_final = None
         self.buzzer_test_active = False
+        self._question_opened = False
         self.onboarding_index = 0
         self.fj_submissions = {}
         self.fj_order = []
@@ -310,6 +312,7 @@ class Game(QObject):
         self.board_pending_advance = False
         self._board_before_final = None
         self.buzzer_test_active = False
+        self._question_opened = False
         self.onboarding_index = 0
         self.nav_direction = -1
         self.boost_team_id = None
@@ -393,13 +396,6 @@ class Game(QObject):
             return ONBOARDING_PAGES[self.onboarding_index] == "buzzer"
         return self.phase is Phase.PLAYING and bool(self.buzzer_test_active)
 
-    def _stop_buzzer_test_state(self) -> bool:
-        was = bool(self.buzzer_test_active)
-        self.buzzer_test_active = False
-        if was:
-            self.controller.close_buzzers()
-        return was
-
     def start_buzzer_test(self) -> bool:
         """Temporarily open the buzzer test page during board play."""
         if self.phase is not Phase.PLAYING:
@@ -413,10 +409,11 @@ class Game(QObject):
             return True
         self.buzzer_test_active = True
         self.nav_direction = 1
+        self._clear_join_screen()
         self.controller.open_test_buzzers()
         self.stage_changed.emit()
         self.moderator_note.emit(
-            "Buzzer test active — every phone can buzz repeatedly; press Stop test buzzers to return."
+            "Buzzer test active — every phone can buzz repeatedly; press Stop test to return."
         )
         return True
 
@@ -436,16 +433,27 @@ class Game(QObject):
             return self.stop_buzzer_test()
         return self.start_buzzer_test()
 
+    def _onboarding_reachable_from_board(self) -> bool:
+        """Before the first question opens, Board 1 can step back to onboarding."""
+        return (
+            self.phase is Phase.PLAYING
+            and not self._question_opened
+            and self.board_index == 0
+            and self.current_board is not None
+            and self.current_question is None
+            and not self.board_pending_advance
+        )
+
     def flow_stages(self) -> list[tuple[str, str]]:
         """Ordered `(stage_id, label)` entries for the unified flow."""
         if self.phase in (Phase.LOBBY, Phase.FINISHED):
             return []
         stages: list[tuple[str, str]] = []
-        if self.phase is Phase.ONBOARDING:
+        if self.phase is Phase.ONBOARDING or self._onboarding_reachable_from_board():
             for i, page in enumerate(ONBOARDING_PAGES):
                 stages.append((f"onboarding:{i}", ONBOARDING_LABELS[page]))
         for i, board in enumerate(self.board_order):
-            stages.append((f"board:{board.id}", f"Board {i + 1}: {board.name}"))
+            stages.append((f"board:{board.id}", f"Board {i + 1}"))
         stages.append(("final", "Final Question"))
         return stages
 
@@ -463,6 +471,8 @@ class Game(QObject):
         return ""
 
     def navigate_stage(self, delta: int) -> bool:
+        if self.buzzer_test_active:
+            return False
         stages = self.flow_stages()
         if not stages:
             return False
@@ -490,20 +500,17 @@ class Game(QObject):
         """Jump to any onboarding page, board, or Final Question stage."""
         if self.phase in (Phase.LOBBY, Phase.FINISHED):
             return False
-        was_testing = self._stop_buzzer_test_state()
+        if self.buzzer_test_active:
+            self.moderator_note.emit(
+                "Stop the buzzer test before leaving the buzzer test."
+            )
+            return False
         stages = self.flow_stages()
         stage_ids = [sid for sid, _label in stages]
         if stage_id not in stage_ids:
-            if was_testing:
-                self.stage_changed.emit()
             return False
         current = self.current_stage_id()
         if stage_id == current:
-            if was_testing:
-                self.nav_direction = -1
-                self.stage_changed.emit()
-                self.moderator_note.emit("Buzzer test ended.")
-                return True
             return False
         if direction is None or direction == 0:
             try:
@@ -516,13 +523,30 @@ class Game(QObject):
                 direction = 1
 
         if stage_id.startswith("onboarding:"):
-            if self.phase is not Phase.ONBOARDING:
-                return False
             try:
                 index = int(stage_id.split(":", 1)[1])
             except ValueError:
                 return False
-            return self.goto_onboarding(index, direction=direction)
+            index = max(0, min(index, len(ONBOARDING_PAGES) - 1))
+            if self.phase is Phase.ONBOARDING:
+                return self.goto_onboarding(index, direction=direction)
+            if self._onboarding_reachable_from_board():
+                # Board 1 before the first question: step back into onboarding.
+                self._clear_join_screen()
+                self.controller.close_prompts()
+                self.controller.close_buzzers()
+                self.nav_direction = direction
+                self.onboarding_index = index
+                if ONBOARDING_PAGES[index] == "buzzer":
+                    self.controller.open_test_buzzers()
+                self._set_phase(Phase.ONBOARDING)
+                self.board_pending_changed.emit()
+                self.stage_changed.emit()
+                self.moderator_note.emit(
+                    f"Onboarding \u2014 {ONBOARDING_LABELS[ONBOARDING_PAGES[index]]}."
+                )
+                return True
+            return False
 
         if stage_id.startswith("board:"):
             board_id = stage_id.split(":", 1)[1]
@@ -604,8 +628,10 @@ class Game(QObject):
         if self.phase is not Phase.PLAYING:
             return False
         if self.buzzer_test_active:
-            self._stop_buzzer_test_state()
-            self.stage_changed.emit()
+            self.moderator_note.emit(
+                "Stop the buzzer test before opening a question."
+            )
+            return False
         if self.board_pending_advance:
             self.moderator_note.emit(
                 "Board complete — advance before picking another question."
@@ -617,6 +643,7 @@ class Game(QObject):
         self._teardown_question()
 
         question._played = True  # consumed the moment it is picked
+        self._question_opened = True
         self.current_question = question
         self.answered = False
         self.locked_out_team_ids = set()
@@ -816,8 +843,10 @@ class Game(QObject):
         if self.current_question is not None:
             return
         if self.buzzer_test_active:
-            self._stop_buzzer_test_state()
-            self.stage_changed.emit()
+            self.moderator_note.emit(
+                "Stop the buzzer test before advancing the board."
+            )
+            return
         if self.board_pending_advance:
             board = self.current_board
             self.board_pending_advance = False
@@ -844,9 +873,12 @@ class Game(QObject):
         board = self.current_board
         if self.phase is not Phase.PLAYING or board is None:
             return
-        had_question = self.current_question is not None
         if self.buzzer_test_active:
-            self._stop_buzzer_test_state()
+            self.moderator_note.emit(
+                "Stop the buzzer test before advancing the board."
+            )
+            return
+        had_question = self.current_question is not None
         self._teardown_question()
         self._clear_join_screen()
         if had_question:
@@ -858,6 +890,11 @@ class Game(QObject):
     def configure_boards(self, multipliers: dict[str, float], skipped_ids: set[str]) -> bool:
         """Apply live board multiplier changes and skip upcoming boards."""
         if self.phase is not Phase.PLAYING:
+            return False
+        if self.buzzer_test_active:
+            self.moderator_note.emit(
+                "Stop the buzzer test before changing game settings."
+            )
             return False
         if self.current_question is not None:
             self.moderator_note.emit(
@@ -1360,6 +1397,11 @@ class Game(QObject):
     def start_final(self):
         """Open Final Jeopardy submission for every team captain."""
         if self.phase is not Phase.PLAYING:
+            return
+        if self.buzzer_test_active:
+            self.moderator_note.emit(
+                "Stop the buzzer test before starting Final Question."
+            )
             return
         had_question = self.current_question is not None
         self._board_before_final = (

@@ -2,7 +2,7 @@
 
 One dockable widget that gives the host everything needed to run a game:
 
-* clue flow - judge correct/wrong, close clue, skip board;
+* clue flow - judge correct/wrong, close clue;
 * boost flow — assign the current boost clue to a team / cancel it;
 * Final Jeopardy — start submissions, start the ascending-score review,
   judge each team, advance to the next team;
@@ -48,12 +48,13 @@ from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.session import Team
 from jparty.tunnel import PangolinTunnel
+from jparty.utils import add_balanced_button_row
 
 logger = logging.getLogger(__name__)
 
 
-def _icon(btn, name: str, size: int = 16):
-    btn.setIcon(get_icon(name))
+def _icon(btn, name: str, size: int = 16, tint: str | None = None):
+    btn.setIcon(get_icon(name, tint))
     btn.setIconSize(QSize(size, size))
     return btn
 
@@ -190,28 +191,26 @@ class ModeratorPanel(QWidget):
         self._note_label.hide()
         root.addWidget(self._note_label)
 
-        qr_row = QHBoxLayout()
         self._qr_btn = _icon(QPushButton("Show join QR"), "qr")
         self._qr_btn.setToolTip(
             "Show the join QR and room code on the player display between questions"
         )
         self._qr_btn.clicked.connect(self._on_toggle_qr)
-        qr_row.addWidget(self._qr_btn)
         self._tunnel_btn = _icon(QPushButton("Start tunnel"), "play")
         self._tunnel_btn.setToolTip(
             "Start or stop the Pangolin tunnel (pangolin up site)"
         )
         self._tunnel_btn.clicked.connect(self._on_toggle_tunnel)
-        qr_row.addWidget(self._tunnel_btn)
         self._test_buzzers_btn = _icon(QPushButton("Test buzzers"), "buzzer")
+        self._test_buzzers_btn.setObjectName("testBuzzersButton")
         self._test_buzzers_btn.setToolTip(
             "Temporarily show the buzzer test page (all phones can buzz "
             "repeatedly) and return to the current board"
         )
         self._test_buzzers_btn.clicked.connect(self._on_toggle_test_buzzers)
-        qr_row.addWidget(self._test_buzzers_btn)
-        qr_row.addStretch(1)
-        root.addLayout(qr_row)
+        add_balanced_button_row(
+            root, self._qr_btn, self._tunnel_btn, self._test_buzzers_btn
+        )
         self.tunnel.state_changed.connect(self._refresh_controls)
 
         # ---- single-column body (the host wraps this in a scroll area) ---
@@ -257,26 +256,18 @@ class ModeratorPanel(QWidget):
         self._clue_status.setStyleSheet("font-weight: bold;")
         clue_lay.addWidget(self._clue_status)
 
-        clue_btn_row = QHBoxLayout()
         self._close_btn = _icon(QPushButton("Close question"), "back")
         self._close_btn.clicked.connect(self._on_close_clue)
-        clue_btn_row.addWidget(self._close_btn)
         self._reveal_btn = _icon(QPushButton("Show answer"), "eye")
         self._reveal_btn.setToolTip("Show the answer on the player display")
         self._reveal_btn.clicked.connect(self._on_reveal_answer)
-        clue_btn_row.addWidget(self._reveal_btn)
-        clue_btn_row.addStretch(1)
-        clue_lay.addLayout(clue_btn_row)
+        add_balanced_button_row(clue_lay, self._close_btn, self._reveal_btn)
 
-        judge_row = QHBoxLayout()
         self._correct_btn = _icon(QPushButton("Correct"), "check")
         self._correct_btn.clicked.connect(lambda: self._on_judge_pressed(True))
-        judge_row.addWidget(self._correct_btn)
         self._wrong_btn = _icon(QPushButton("Wrong"), "cross")
         self._wrong_btn.clicked.connect(lambda: self._on_judge_pressed(False))
-        judge_row.addWidget(self._wrong_btn)
-        judge_row.addStretch(1)
-        clue_lay.addLayout(judge_row)
+        add_balanced_button_row(clue_lay, self._correct_btn, self._wrong_btn)
 
         boost_row = QHBoxLayout()
         self._boost_label = QLabel("Boost team:")
@@ -287,25 +278,20 @@ class ModeratorPanel(QWidget):
         )
         boost_row.addWidget(self._boost_combo, 1)
         clue_lay.addLayout(boost_row)
-        boost_btn_row = QHBoxLayout()
         self._boost_assign_btn = _icon(QPushButton("Assign boost"), "boost")
         self._boost_assign_btn.clicked.connect(self._on_assign_boost)
-        boost_btn_row.addWidget(self._boost_assign_btn)
         self._boost_cancel_btn = _icon(QPushButton("Cancel boost"), "cross")
         self._boost_cancel_btn.clicked.connect(self._on_cancel_boost)
-        boost_btn_row.addWidget(self._boost_cancel_btn)
-        boost_btn_row.addStretch(1)
-        clue_lay.addLayout(boost_btn_row)
-        boost_reveal_row = QHBoxLayout()
+        add_balanced_button_row(
+            clue_lay, self._boost_assign_btn, self._boost_cancel_btn
+        )
         self._reveal_question_btn = _icon(QPushButton("Reveal question"), "eye")
         self._reveal_question_btn.setToolTip(
             "Show the hidden boost question on the player display after the "
             "captain's wager is locked in"
         )
         self._reveal_question_btn.clicked.connect(self._on_reveal_boost_question)
-        boost_reveal_row.addWidget(self._reveal_question_btn)
-        boost_reveal_row.addStretch(1)
-        clue_lay.addLayout(boost_reveal_row)
+        add_balanced_button_row(clue_lay, self._reveal_question_btn)
         self._boost_row_widgets = (
             self._boost_label,
             self._boost_combo,
@@ -316,67 +302,55 @@ class ModeratorPanel(QWidget):
 
         # Final Question review lives in the same Current question card box
         # as normal questions; there is no separate Final Question panel.
-        final_action_row = QHBoxLayout()
         self._start_review_btn = _icon(QPushButton("Start review"), "next")
         self._start_review_btn.clicked.connect(self._on_start_review)
-        final_action_row.addWidget(self._start_review_btn)
         self._fj_next_btn = _icon(QPushButton("Next team"), "next")
         self._fj_next_btn.clicked.connect(self._on_fj_next)
-        final_action_row.addWidget(self._fj_next_btn)
-        final_action_row.addStretch(1)
-        clue_lay.addLayout(final_action_row)
+        add_balanced_button_row(
+            clue_lay, self._start_review_btn, self._fj_next_btn
+        )
         self._fj_correct_btn = self._correct_btn
         self._fj_wrong_btn = self._wrong_btn
         self._fj_info = self._clue_status
 
+        self._clue_group = clue_group
         left.addWidget(clue_group)
 
-        game_row = QHBoxLayout()
         self._settings_btn = _icon(QPushButton("Settings…"), "edit")
         self._settings_btn.setToolTip(
             "Change board multipliers or skip upcoming boards during the game"
         )
         self._settings_btn.clicked.connect(self._on_game_settings)
-        game_row.addWidget(self._settings_btn)
-        self._skip_board_btn = _icon(QPushButton("Skip board…"), "skip")
-        self._skip_board_btn.clicked.connect(self._on_skip_board)
-        game_row.addWidget(self._skip_board_btn)
         self._reset_btn = _icon(QPushButton("Reset to lobby…"), "reset")
         self._reset_btn.clicked.connect(self._on_reset)
-        game_row.addWidget(self._reset_btn)
-        game_row.addStretch(1)
 
         # ================= buzzers, media, teams =========================
-        controls_row = QHBoxLayout()
+        self._controls_bar = QWidget()
+        controls_lay = QVBoxLayout(self._controls_bar)
+        controls_lay.setContentsMargins(0, 0, 0, 0)
+        controls_lay.setSpacing(6)
         self._buzzer_btn = _icon(QPushButton("Open buzzers"), "buzzer")
         self._buzzer_btn.clicked.connect(self._on_toggle_buzzers)
-        controls_row.addWidget(self._buzzer_btn)
-        self._pause_btn = _icon(QPushButton("Pause media"), "pause")
+        self._pause_btn = _icon(QPushButton("Pause"), "pause")
+        self._pause_btn.setToolTip("Pause media")
         self._pause_btn.clicked.connect(self._on_pause_resume)
-        controls_row.addWidget(self._pause_btn)
-        controls_row.addStretch(1)
-        right.addLayout(controls_row)
-
-        media_row = QHBoxLayout()
-        self._replay_btn = _icon(QPushButton("Replay media"), "replay")
-        self._replay_btn.setToolTip("Replay from the start")
+        self._replay_btn = _icon(QPushButton("Replay"), "replay")
+        self._replay_btn.setToolTip("Replay media from the start")
         self._replay_btn.clicked.connect(self.game.restart_media)
-        media_row.addWidget(self._replay_btn)
         self._stop_btn = _icon(QPushButton("Stop"), "stop")
+        self._stop_btn.setToolTip("Stop media playback")
         self._stop_btn.clicked.connect(self.game.stop_media)
-        media_row.addWidget(self._stop_btn)
-        media_row.addStretch(1)
-        right.addLayout(media_row)
-
-        spotify_row = QHBoxLayout()
-        self._spotify_btn = _icon(QPushButton("Open in Spotify app"), "spotify")
+        self._spotify_btn = _icon(QPushButton("Spotify"), "spotify")
         self._spotify_btn.setToolTip(
             "Open this question's link directly in the Spotify desktop app"
         )
         self._spotify_btn.clicked.connect(self.game.open_spotify)
-        spotify_row.addWidget(self._spotify_btn)
-        spotify_row.addStretch(1)
-        right.addLayout(spotify_row)
+        for row_buttons in (
+            (self._buzzer_btn, self._pause_btn, self._replay_btn),
+            (self._stop_btn, self._spotify_btn),
+        ):
+            add_balanced_button_row(controls_lay, *row_buttons)
+        right.addWidget(self._controls_bar)
 
         teams_header = QHBoxLayout()
         delta_lbl = QLabel("Adjust points:")
@@ -413,7 +387,7 @@ class ModeratorPanel(QWidget):
         self._add_team_btn.clicked.connect(self._on_add_team)
         add_row.addWidget(self._add_team_btn)
         right.addLayout(add_row)
-        right.addLayout(game_row)
+        add_balanced_button_row(right, self._settings_btn, self._reset_btn)
 
         # Unified flow navigation: kept outside the scroll body by HostWindow
         # so Previous/Next and the stage jump dropdown are always visible.
@@ -431,13 +405,21 @@ class ModeratorPanel(QWidget):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         self._stage_combo.setToolTip(
-            "Jump to an onboarding page, board or Final Question"
+            "Jump to an onboarding page, board or Final Question "
+            "(jumping ahead leaves unplayed questions behind)"
         )
         self._stage_combo.activated.connect(self._on_stage_combo)
         flow_row.addWidget(self._stage_combo, 1)
-        self._next_btn = _icon(QPushButton("Next stage"), "next")
+        self._next_btn = _icon(
+            QPushButton("Next stage"), "next", tint="#1a1427"
+        )
         self._next_btn.setObjectName("primaryButton")
-        self._next_btn.setToolTip("Go to the next onboarding page, board or Final Question")
+        # Mirror Previous: trailing icon on the right of the label.
+        self._next_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self._next_btn.setToolTip(
+            "Go to the next onboarding page, board or Final Question "
+            "(jumping ahead leaves unplayed questions behind)"
+        )
         self._next_btn.clicked.connect(lambda: self._on_stage_step(1))
         flow_row.addWidget(self._next_btn)
 
@@ -582,22 +564,6 @@ class ModeratorPanel(QWidget):
             g.configure_boards(dlg.multipliers(), dlg.skipped_ids())
         self._refresh()
 
-    def _on_skip_board(self):
-        if self.game.current_board is None:
-            return
-        if (
-            QMessageBox.question(
-                self,
-                "Skip board",
-                f"End “{self.game.current_board.name}” now? "
-                "Remaining questions stay unplayed.",
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        self.game.skip_board()
-        self._refresh()
-
     def _on_reset(self):
         if (
             QMessageBox.question(
@@ -609,21 +575,6 @@ class ModeratorPanel(QWidget):
         ):
             return
         self.game.reset()
-        self._refresh()
-
-    def _on_start_final(self):
-        if self.game.phase is not Phase.PLAYING:
-            return
-        if (
-            QMessageBox.question(
-                self,
-                "Final Question",
-                "Open the Final Question for every team?",
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        self.game.start_final()
         self._refresh()
 
     def _on_start_review(self):
@@ -652,6 +603,12 @@ class ModeratorPanel(QWidget):
 
     def _on_toggle_buzzers(self):
         g = self.game
+        if getattr(g, "buzzer_test_active", False):
+            g.moderator_note.emit(
+                "Stop the buzzer test before toggling buzzers."
+            )
+            self._refresh()
+            return
         if self.controller.buzz_open:
             self.controller.close_buzzers()
         else:
@@ -819,8 +776,16 @@ class ModeratorPanel(QWidget):
             )
         )
         self._stage_combo.setEnabled(usable)
-        self._prev_btn.setEnabled(usable and index > 0)
-        self._next_btn.setEnabled(usable and 0 <= index < len(stages) - 1)
+        prev_enabled = usable and index > 0
+        self._prev_btn.setEnabled(prev_enabled)
+        self._prev_btn.setIcon(
+            get_icon("back", "#f7e5c5" if prev_enabled else "#a99bd4")
+        )
+        next_enabled = usable and 0 <= index < len(stages) - 1
+        self._next_btn.setEnabled(next_enabled)
+        self._next_btn.setIcon(
+            get_icon("next", "#1a1427" if next_enabled else "#a99bd4")
+        )
 
     def _refresh_header(self):
         g = self.game
@@ -872,6 +837,13 @@ class ModeratorPanel(QWidget):
         q = g.current_question
         playing = g.phase is Phase.PLAYING
 
+        testing = playing and bool(getattr(g, "buzzer_test_active", False))
+        if testing:
+            # Keep only the note bar visible during a buzzer test; there is no
+            # current question, so hide its empty card and unused buttons.
+            self._clue_group.hide()
+            return
+        self._clue_group.show()
         if g.phase in (Phase.FINAL, Phase.FINISHED):
             self._refresh_final_question_box(g)
             return
@@ -1086,12 +1058,8 @@ class ModeratorPanel(QWidget):
 
     def _refresh_final(self):
         g = self.game
-        phase = g.phase
-        self._skip_board_btn.setEnabled(
-            phase is Phase.PLAYING and g.current_board is not None
-        )
         self._reset_btn.setEnabled(
-            phase is not Phase.LOBBY or bool(g.board_order)
+            g.phase is not Phase.LOBBY or bool(g.board_order)
         )
 
     def _refresh_controls(self):
@@ -1102,9 +1070,30 @@ class ModeratorPanel(QWidget):
         q = g.current_question
         testing = bool(getattr(g, "buzzer_test_active", False))
         self._test_buzzers_btn.setText(
-            "Stop test buzzers" if testing else "Test buzzers"
+            "Stop test" if testing else "Test buzzers"
         )
-        self._test_buzzers_btn.setIcon(get_icon("stop" if testing else "buzzer"))
+        self._test_buzzers_btn.setIcon(
+            get_icon("stop", "#1a1427") if testing else get_icon("buzzer")
+        )
+        if self._test_buzzers_btn.property("active") != testing:
+            self._test_buzzers_btn.setProperty("active", testing)
+            style = self._test_buzzers_btn.style()
+            if style is not None:
+                style.unpolish(self._test_buzzers_btn)
+                style.polish(self._test_buzzers_btn)
+            self._test_buzzers_btn.update()
+        if testing:
+            test_tip = "Stop the buzzer test and return to the current board"
+        elif g.phase is not Phase.PLAYING:
+            test_tip = "Test buzzers is available during board play between questions"
+        elif q is not None:
+            test_tip = "Close the current question before testing buzzers"
+        else:
+            test_tip = (
+                "Temporarily show the buzzer test page (all phones can buzz "
+                "repeatedly) and return to the current board"
+            )
+        self._test_buzzers_btn.setToolTip(test_tip)
         self._test_buzzers_btn.setEnabled(
             testing
             or (
@@ -1112,12 +1101,6 @@ class ModeratorPanel(QWidget):
                 and q is None
             )
         )
-        if testing:
-            self._clue_meta.setText("Buzzer test active.")
-            self._clue_status.setText(
-                "Every buzz lights up and plays the buzzer; press Stop test buzzers to return."
-            )
-            self._clue_status.show()
         self._qr_btn.setEnabled(
             g.phase is Phase.PLAYING and q is None and not testing
         )
@@ -1126,7 +1109,12 @@ class ModeratorPanel(QWidget):
         )
         self._buzzer_btn.setEnabled(g.phase is Phase.PLAYING and not testing)
         self._buzzer_btn.setText(
-            "Close buzzers" if self.controller.buzz_open else "Open buzzers"
+            "Open buzzers"
+            if testing or not self.controller.buzz_open
+            else "Close buzzers"
+        )
+        self._settings_btn.setEnabled(
+            g.phase is Phase.PLAYING and q is None and not testing
         )
         is_spotify = q is not None and getattr(q, "type", None) == "spotify"
         visible = g.question_visible if q is not None else False
@@ -1139,7 +1127,8 @@ class ModeratorPanel(QWidget):
         self._replay_btn.setEnabled(has_transport)
         self._spotify_btn.setEnabled(is_spotify and visible)
         paused = g.media.paused
-        self._pause_btn.setText("Resume media" if paused else "Pause media")
+        self._pause_btn.setText("Resume" if paused else "Pause")
+        self._pause_btn.setToolTip("Resume media" if paused else "Pause media")
         self._pause_btn.setIcon(get_icon("play" if paused else "pause"))
 
     # ---- team cards ------------------------------------------------------
@@ -1242,21 +1231,16 @@ class ModeratorPanel(QWidget):
         top_row.addWidget(score_lbl)
         lay.addLayout(top_row)
 
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(4)
         minus_btn = _icon(QPushButton(), "minus", 14)
         minus_btn.setToolTip("Deduct the adjustment amount")
         minus_btn.clicked.connect(
             lambda _=False, tid=team.id: self._adjust_score(tid, -1)
         )
-        btn_row.addWidget(minus_btn)
-
         plus_btn = _icon(QPushButton(), "plus", 14)
         plus_btn.setToolTip("Add the adjustment amount")
         plus_btn.clicked.connect(
             lambda _=False, tid=team.id: self._adjust_score(tid, 1)
         )
-        btn_row.addWidget(plus_btn)
         self._delta_buttons.extend([(minus_btn, -1), (plus_btn, 1)])
 
         minus_btn.setEnabled(can_adjust)
@@ -1267,15 +1251,14 @@ class ModeratorPanel(QWidget):
         rename_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_rename_team(tid)
         )
-        btn_row.addWidget(rename_btn)
         remove_btn = _icon(QPushButton("Remove"), "remove")
         remove_btn.setEnabled(can_edit_roster)
         remove_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_remove_team(tid)
         )
-        btn_row.addWidget(remove_btn)
-        btn_row.addStretch(1)
-        lay.addLayout(btn_row)
+        add_balanced_button_row(
+            lay, minus_btn, plus_btn, rename_btn, remove_btn, spacing=4
+        )
 
         if devices:
             for dev in devices:

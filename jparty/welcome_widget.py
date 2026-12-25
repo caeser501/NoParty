@@ -539,9 +539,12 @@ class SessionSetupWidget(QWidget):
         return ordered
 
     def _update_start_enabled(self):
-        self.start_btn.setEnabled(
-            bool(getattr(self.game.session, "boards", []))
-            and bool(self.selected_boards())
+        enabled = bool(getattr(self.game.session, "boards", [])) and bool(
+            self.selected_boards()
+        )
+        self.start_btn.setEnabled(enabled)
+        self.start_btn.setIcon(
+            get_icon("play", "#1a1427" if enabled else "#a99bd4")
         )
 
     def _on_start(self):

@@ -11,10 +11,25 @@ import logging
 from PyQt6.QtGui import QColor, QFontMetrics
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
+    QHBoxLayout,
     QLabel,
     QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QSize
+
+
+def add_balanced_button_row(layout, *buttons, spacing: int = 6):
+    """Add a full-width row of equal-width buttons to ``layout``."""
+    row = QHBoxLayout()
+    row.setSpacing(int(spacing))
+    for btn in buttons:
+        btn.setProperty("compact", True)
+        btn.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        row.addWidget(btn, 1)
+    layout.addLayout(row)
+    return row
 
 
 """add shadow to widget. Radius is proportion of widget height"""

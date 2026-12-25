@@ -116,6 +116,65 @@ class TestStageFlow:
         assert game.current_board is session.boards[0]
         assert game.current_stage_id() == f"board:{session.boards[0].id}"
 
+    def test_board_one_steps_back_to_onboarding_before_first_question(self, setup, qapp):
+        game, controller, media, sounds, session = setup
+        display = DisplayWindow(game)
+        panel = ModeratorPanel(game, controller)
+        display.show()
+        game.start_onboarding(list(session.boards))
+        assert game.goto_onboarding(3)
+        assert game.navigate_stage(1)
+        qapp.processEvents()
+        assert game.phase is Phase.PLAYING
+        assert game.current_board is session.boards[0]
+        assert display.current_page == "board"
+        # Until the first question opens, Board 1 can step back into onboarding.
+        panel._refresh()
+        assert panel._prev_btn.isEnabled()
+        assert panel._stage_combo.findData("onboarding:0") >= 0
+        assert game.navigate_stage(-1)
+        qapp.processEvents()
+        assert game.phase is Phase.ONBOARDING
+        assert game.onboarding_index == 3  # Previous lands on Ready
+        assert display.current_page == "onboarding"
+        assert display.stack.currentWidget() is display.onboarding_pages[3]
+        assert game.navigate_stage(1)
+        qapp.processEvents()
+        assert game.phase is Phase.PLAYING
+        assert game.current_board is session.boards[0]
+        assert display.current_page == "board"
+        # Jumping straight to Buzzer test reopens test buzzers; returning to
+        # the board closes them again without losing board progress.
+        assert game.goto_stage("onboarding:2")
+        assert controller.buzz_open is True and controller._buzz_test_mode is True
+        assert game.navigate_stage(1)
+        assert controller.buzz_open is False and controller._buzz_test_mode is False
+        assert game.navigate_stage(1)
+        assert game.phase is Phase.PLAYING and game.current_board is session.boards[0]
+
+        # Opening the first question closes the onboarding door for good.
+        q = next(
+            q
+            for c in session.boards[0].categories
+            for q in c.questions
+            if q.type == "text" and not q.boost
+        )
+        assert game.select_clue(q)
+        panel._refresh()
+        assert panel._stage_combo.findData("onboarding:0") < 0
+        assert not game.goto_stage("onboarding:2")
+        game.close_question()
+        assert [sid for sid, _ in game.flow_stages()] == [
+            *(f"board:{b.id}" for b in session.boards),
+            "final",
+        ]
+        panel._refresh()
+        assert not panel._prev_btn.isEnabled()
+        assert not game.navigate_stage(-1)
+        panel.deleteLater()
+        display.close()
+        display.deleteLater()
+
     def test_midgame_test_buzzers_toggle_and_restore_board(self, setup, qapp):
         game, controller, media, sounds, session = setup
         display = DisplayWindow(game)
@@ -142,15 +201,41 @@ class TestStageFlow:
         panel._refresh()
         assert panel._test_buzzers_btn.isEnabled()
 
+        # Starting a test while the join QR is shown clears the QR so the
+        # player display actually shows the buzzer test page.
+        game.toggle_join_screen(True)
+        qapp.processEvents()
+        assert game.join_screen_requested is True
         panel._on_toggle_test_buzzers()
         qapp.processEvents()
         assert game.phase is Phase.PLAYING
         assert game.buzzer_test_active is True
+        assert game.join_screen_requested is False
         assert controller.buzz_open is True and controller._buzz_test_mode is True
-        assert panel._test_buzzers_btn.text() == "Stop test buzzers"
+        assert panel._test_buzzers_btn.text() == "Stop test"
+        assert panel._test_buzzers_btn.property("active") is True
+        assert panel._buzzer_btn.text() == "Open buzzers"
         assert not panel._next_btn.isEnabled()
+        assert not panel._settings_btn.isEnabled()
+        assert panel._clue_group.isHidden()
         assert display.current_page == "onboarding"
         assert display.stack.currentWidget() is display.onboarding_pages[2]
+        assert display.onboarding_pages[2].progress.isHidden()
+        # While testing, host tile clicks / stage jumps cannot consume a clue
+        # or leave the test page.
+        assert not game.select_clue(text_q)
+        assert not game.goto_stage(f"board:{session.boards[2].id}")
+        assert not game.navigate_stage(1)
+        assert not game.continue_after_board()
+        before_multiplier = session.boards[1].multiplier
+        assert not game.configure_boards(
+            {session.boards[1].id: before_multiplier + 1.0}, set()
+        )
+        assert session.boards[1].multiplier == before_multiplier
+        panel._on_toggle_buzzers()
+        assert controller.buzz_open is True
+        assert controller._buzz_test_mode is True
+        assert game.buzzer_test_active is True
         bob = _device(session.teams[1].id, "Bob")
         controller.devices[bob.token] = bob
         game.devices_changed.emit()
@@ -166,11 +251,33 @@ class TestStageFlow:
         assert game.current_board is session.boards[1]
         assert controller.buzz_open is False
         assert controller._buzz_test_mode is False
+        assert panel._clue_group.isHidden() is False
+        assert panel._test_buzzers_btn.property("active") is False
         assert display.current_page == "board"
         assert display.board_widget._board is session.boards[1]
         panel.deleteLater()
         display.close()
         display.deleteLater()
+
+    def test_buzzer_test_hides_host_advance_banner(self, setup, qapp):
+        game, controller, media, _sounds, session = setup
+        win = HostWindow(game, controller)
+        win.show()
+        game.start_game(list(session.boards))
+        game.board_pending_advance = True
+        game.board_pending_changed.emit()
+        qapp.processEvents()
+        assert not win.advance_bar.isHidden()
+        assert game.start_buzzer_test()
+        qapp.processEvents()
+        assert win.advance_bar.isHidden()
+        assert not game.continue_after_board()
+        assert game.buzzer_test_active is True
+        assert game.stop_buzzer_test()
+        qapp.processEvents()
+        assert not win.advance_bar.isHidden()
+        win.close()
+        win.deleteLater()
 
     def test_moderator_flow_controls_unified_and_final_not_separate_box(self, setup):
         game, controller, media, _sounds, session = setup
@@ -192,6 +299,7 @@ class TestStageFlow:
         assert panel.flow_bar.parent() is panel  # standalone panel fallback
         assert not panel._prev_btn.isEnabled()
         assert panel._next_btn.isEnabled()
+        assert panel._next_btn.layoutDirection() == Qt.LayoutDirection.RightToLeft
 
         panel._on_stage_step(1)
         assert game.onboarding_index == 1
@@ -471,3 +579,152 @@ class TestLobbyAndTransitions:
         assert effect.get_scale() == 0.5
         assert effect.get_opacity() == 0.25
         label.deleteLater()
+
+    def test_first_board_after_onboarding_still_reveals(self, setup, qapp):
+        game, controller, media, _sounds, session = setup
+        win = DisplayWindow(game)
+        win.resize(1280, 800)
+        win.show()
+        qapp.processEvents()
+        game.start_onboarding(list(session.boards))
+        game.goto_onboarding(3)
+        qapp.processEvents()
+        assert game.navigate_stage(1)
+        qapp.processEvents()
+        QTest.qWait(30)
+        assert win.board_widget._reveal_groups
+        assert any(
+            child.__class__.__name__ == "_PopOverlay" and not child.isHidden()
+            for child in win.board_widget.children()
+        )
+        win.close()
+        win.deleteLater()
+
+    def test_first_board_after_onboarding_reveals_on_host(self, setup, qapp):
+        game, controller, media, _sounds, session = setup
+        win = HostWindow(game, controller)
+        win.show()
+        qapp.processEvents()
+        game.start_onboarding(list(session.boards))
+        qapp.processEvents()
+        QTest.qWait(950)  # let the host's onboarding-time reveal finish
+        game.goto_onboarding(3)
+        qapp.processEvents()
+        assert game.navigate_stage(1)
+        qapp.processEvents()
+        QTest.qWait(30)
+        assert win.board_widget._reveal_groups
+        assert any(
+            child.__class__.__name__ == "_PopOverlay" and not child.isHidden()
+            for child in win.board_widget.children()
+        )
+        win.close()
+        win.deleteLater()
+
+    def test_pop_in_overlay_allows_overshoot_without_clipping(self, setup, qapp):
+        game, controller, media, _sounds, session = setup
+        board = BoardWidget(game)
+        board.resize(900, 600)
+        board.load_board(session.boards[0])
+        board.show()
+        qapp.processEvents()
+        QTest.qWait(20)
+        card = board.question_cards[0][0]
+        base = card.geometry()
+        assert board._reveal_groups
+        overlay = next(
+            child
+            for child in board.children()
+            if child.__class__.__name__ == "_PopOverlay"
+            and child.geometry().center() == base.center()
+        )
+        # The overlay lives on the board (not inside the card), so its peak
+        # overshoot is not clipped to the card's original rectangle.
+        assert overlay.parent() is board
+        overlay.set_pop_rect(base.adjusted(-8, -8, 8, 8))
+        assert overlay.geometry().width() == base.width() + 16
+        board.refresh()
+        assert card.graphicsEffect() is None
+        assert not [
+            child
+            for child in board.children()
+            if child.__class__.__name__ == "_PopOverlay" and not child.isHidden()
+        ]
+        board.close()
+        board.deleteLater()
+
+    def test_balanced_button_row_fills_width(self, qapp):
+        from PyQt6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+        from jparty.utils import add_balanced_button_row
+
+        container = QWidget()
+        lay = QVBoxLayout(container)
+        lay.setContentsMargins(0, 0, 0, 0)
+        buttons = [QPushButton(text) for text in ("One", "Two", "Three")]
+        add_balanced_button_row(lay, *buttons)
+        container.resize(600, 120)
+        container.show()
+        qapp.processEvents()
+        assert len({b.geometry().y() for b in buttons}) == 1
+        assert buttons[0].geometry().left() == 0
+        assert buttons[-1].geometry().right() == container.width() - 1
+        assert max(b.width() for b in buttons) - min(b.width() for b in buttons) <= 1
+        assert all(b.property("compact") is True for b in buttons)
+        container.close()
+        container.deleteLater()
+
+    def test_moderator_controls_are_two_balanced_rows(self, setup, qapp):
+        game, controller, media, _sounds, session = setup
+        win = HostWindow(game, controller)
+        win.show()
+        buttons = [
+            win.moderator._buzzer_btn,
+            win.moderator._pause_btn,
+            win.moderator._replay_btn,
+            win.moderator._stop_btn,
+            win.moderator._spotify_btn,
+        ]
+        for size in ((1500, 950), (1080, 700)):
+            win.resize(*size)
+            qapp.processEvents()
+            bar = win.moderator._controls_bar
+            ys = [b.geometry().y() for b in buttons]
+            assert len(set(ys)) == 2
+            assert ys[0] == ys[1] == ys[2]
+            assert ys[3] == ys[4]
+            assert ys[0] < ys[3]
+            # Each row stretches across the full panel width with equal slots.
+            row1 = buttons[:3]
+            row2 = buttons[3:]
+            assert row1[0].geometry().left() == 0
+            assert row1[-1].geometry().right() == bar.width() - 1
+            assert row2[0].geometry().left() == 0
+            assert row2[-1].geometry().right() == bar.width() - 1
+            widths1 = {b.width() for b in row1}
+            widths2 = {b.width() for b in row2}
+            assert max(widths1) - min(widths1) <= 1
+            assert max(widths2) - min(widths2) <= 1
+            assert max(widths1) < min(widths2)
+            for b in buttons:
+                assert b.geometry().right() < bar.width()
+        # Other formerly left-aligned button groups fill their container too.
+        qr = [
+            win.moderator._qr_btn,
+            win.moderator._tunnel_btn,
+            win.moderator._test_buzzers_btn,
+        ]
+        assert len({b.geometry().y() for b in qr}) == 1
+        assert max(b.width() for b in qr) - min(b.width() for b in qr) <= 1
+        assert qr[-1].geometry().right() == win.moderator.width() - 9
+        clue = [win.moderator._close_btn, win.moderator._reveal_btn]
+        assert clue[0].geometry().y() == clue[1].geometry().y()
+        assert abs(clue[0].width() - clue[1].width()) <= 1
+        assert win.moderator._correct_btn.geometry().y() == (
+            win.moderator._wrong_btn.geometry().y()
+        )
+        assert abs(
+            win.moderator._correct_btn.width()
+            - win.moderator._wrong_btn.width()
+        ) <= 1
+        win.close()
+        win.deleteLater()
