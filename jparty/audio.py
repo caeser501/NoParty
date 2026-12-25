@@ -8,7 +8,7 @@ the media engine.
 
 Thread safety: ``play()``/``stop()`` are safe to call from *any* thread.
 They emit signals that are queued to the thread that created the engine
-(the GUI thread), where the actual QMediaPlayer calls run — so the player
+(the GUI thread), where the actual QMediaPlayer calls run - so the player
 objects are never touched cross-thread.
 
 Design rules:

@@ -1,4 +1,4 @@
-"""Tests for :mod:`jparty.game` — the pure game state machine.
+"""Tests for :mod:`jparty.game` - the pure game state machine.
 
 Uses a recording fake controller and fake media widget so the tests stay
 completely headless and fast; the real controller is exercised separately in

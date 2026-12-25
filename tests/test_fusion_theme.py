@@ -1,0 +1,229 @@
+"""Fusion-theme widget and buzzer-template smoke tests."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import tornado.template
+
+from jparty import theme
+from jparty.board_widget import BoardWidget
+from jparty.controller import BuzzerController
+from jparty.environ import get_template_path
+from jparty.final_display import FinalDisplay
+from jparty.game import Game
+from jparty.media import QuestionMediaWidget
+from jparty.question_widget import QuestionWidget
+from jparty.scoreboard import ScoreBoard
+from jparty.session import load_session
+from jparty.welcome_widget import WelcomeScreen
+
+SAMPLE_SESSION = Path(__file__).resolve().parents[1] / "sessions" / "sample"
+
+
+@pytest.fixture
+def fusion_env(qapp, monkeypatch):
+    original = theme.current_name()
+    theme.apply_theme(qapp, "fusion")
+    monkeypatch.setattr("jparty.game.play_wave", lambda *a, **k: None)
+    session = load_session(SAMPLE_SESSION)
+    controller = BuzzerController(port=0)
+    media = QuestionMediaWidget()
+    game = Game(session, controller, media)
+    controller.event.connect(game.handle_event)
+    try:
+        yield game, controller, session, qapp
+    finally:
+        game.reset()
+        media.deleteLater()
+        theme.apply_theme(qapp, original if original != "fusion" else "classic")
+
+
+def _open_first_text_question(game, session):
+    boards = list(session.boards)
+    assert game.start_onboarding(boards)
+    assert game.goto_stage(f"board:{boards[0].id}")
+    question = next(
+        q
+        for cat in boards[0].categories
+        for q in cat.questions
+        if q.type == "text"
+    )
+    assert game.select_clue(question)
+    return question
+
+
+def test_fusion_board_uses_pixel_tv_values_and_sans_host_preview(fusion_env):
+    game, _controller, session, _qapp = fusion_env
+    tv = BoardWidget(game, host=False)
+    host = BoardWidget(game, host=True)
+    assert tv.question_cards[0][0].label.font().family() == "Press Start 2P"
+    assert host.question_cards[0][0].label.font().family() == "Space Grotesk"
+    assert tv.category_cards[0].accent_color == theme.CAT_COLORS[0]
+    assert host.category_cards[0].accent_color == theme.CAT_COLORS[0]
+    tv.deleteLater()
+    host.deleteLater()
+
+
+def test_fusion_scoreboard_uses_pixel_tv_scores_and_negative_colour(fusion_env):
+    game, _controller, session, qapp = fusion_env
+    team = session.teams[0]
+    game.scores[team.id] = -400
+    board = ScoreBoard(game)
+    board.resize(1900, 200)
+    board.show()
+    qapp.processEvents()
+    label = board._score_labels[team.id]
+    style = label.styleSheet()
+    assert "Press Start 2P" in style
+    assert theme.BAD in style
+    assert "52px" in style
+    board.set_compact(True)
+    qapp.processEvents()
+    style = board._score_labels[team.id].styleSheet()
+    assert "Space Grotesk" in style
+    assert "Press Start 2P" not in style
+    board.close()
+    board.deleteLater()
+
+
+def test_fusion_question_stickers_follow_state(fusion_env):
+    game, _controller, session, _qapp = fusion_env
+    widget = QuestionWidget(game)
+    _open_first_text_question(game, session)
+    widget.refresh()
+    assert widget.card.sticker is not None
+    assert widget.card.sticker._text == "QUESTION!"
+
+    team = session.teams[1]
+    game.buzz_team_id = team.id
+    game.buzz_device_name = "Bob"
+    game.buzz_winner.emit(team.id, "Bob")
+    widget.refresh()
+    assert widget.card.sticker._text == "BUZZED IN!"
+
+    game.reveal_answer()
+    widget.refresh()
+    assert widget.card.sticker._text == "ANSWER!"
+    widget.deleteLater()
+
+
+def test_fusion_final_stickers_and_submitted_pill(fusion_env):
+    game, _controller, _session, _qapp = fusion_env
+    display = FinalDisplay(game)
+    display.set_scale(1.0)
+    assert display.submit_card.sticker._text == "FINAL!"
+    assert display.review_card.sticker._text == "ANSWER!"
+    assert display._submit_pill is not None
+    assert "font-size: 28px" in display.submissions_label.styleSheet()
+    assert "border-radius" not in display.submissions_label.styleSheet()
+    display.deleteLater()
+
+
+def test_fusion_welcome_layout_has_no_scan_text(fusion_env):
+    game, _controller, session, qapp = fusion_env
+    welcome = WelcomeScreen(game)
+    welcome.set_scale(1.0)
+    qapp.processEvents()
+    assert welcome.ticket_panel is not None
+    assert welcome.qr_panel is not None
+    assert welcome.qr_figure is not None
+    assert welcome.code_label.text() == getattr(game.controller, "room_code", "----")
+    from PyQt6.QtWidgets import QLabel
+
+    texts = " ".join(lbl.text() for lbl in welcome.findChildren(QLabel)).lower()
+    assert "scan to join" not in texts
+    welcome.deleteLater()
+
+
+def test_fusion_sticker_hidden_on_media_and_boost_face(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, _qapp = fusion_env
+    widget = QuestionWidget(game)
+    widget.resize(1200, 700)
+    widget.show()
+    _open_first_text_question(game, session)
+    widget.refresh()
+    QTest.qWait(260)
+    sticker = widget.card.sticker
+    assert sticker is not None
+    assert sticker.isVisible()
+    question = game.current_question
+    question.boost = True
+    game.boost_question_revealed = False
+    game._boost_cancelled = False
+    widget.refresh()
+    QTest.qWait(200)
+    assert not sticker.isVisible()
+    question.boost = False
+    widget.refresh()
+    QTest.qWait(260)
+    assert sticker.isVisible()
+    widget.close()
+    widget.deleteLater()
+
+
+def test_fusion_dialog_buttons_get_unclipped_shadow(fusion_env):
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import (
+        QDialog,
+        QDialogButtonBox,
+        QMessageBox,
+        QPushButton,
+        QVBoxLayout,
+    )
+
+    qapp = fusion_env[3]
+    box = QMessageBox()
+    box.setText("Reset to lobby?")
+    box.setStandardButtons(
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    )
+    box.show()
+    QTest.qWait(40)
+    buttons = box.findChildren(QPushButton)
+    assert len(buttons) >= 2
+    for btn in buttons:
+        effect = btn.graphicsEffect()
+        assert effect is not None
+        assert effect.blurRadius() == 0
+    for dbb in box.findChildren(QDialogButtonBox):
+        margins = dbb.layout().contentsMargins()
+        assert margins.right() >= 6 and margins.bottom() >= 6
+    box.close()
+    box.deleteLater()
+
+    dlg = QDialog()
+    lay = QVBoxLayout(dlg)
+    dbb = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+    )
+    lay.addWidget(dbb)
+    dlg.show()
+    QTest.qWait(40)
+    for btn in dbb.buttons():
+        assert btn.graphicsEffect() is not None
+    margins = dbb.layout().contentsMargins()
+    assert margins.right() >= 6 and margins.bottom() >= 6
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()
+
+
+def test_buzzer_template_selects_fusion_or_classic_stylesheet():
+    loader = tornado.template.Loader(get_template_path())
+    template = loader.load("index.html")
+    fusion_html = template.generate(
+        theme="fusion", static_url=lambda p: p
+    ).decode("utf-8")
+    classic_html = template.generate(
+        theme="classic", static_url=lambda p: p
+    ).decode("utf-8")
+    assert 'data-theme="fusion"' in fusion_html
+    assert 'href="fusion.css"' in fusion_html
+    assert 'class="theme-fusion"' in fusion_html
+    assert 'data-theme="classic"' in classic_html
+    assert 'href="style.css"' in classic_html
+    assert 'class="theme-classic"' in classic_html

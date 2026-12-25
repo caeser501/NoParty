@@ -41,12 +41,26 @@ class TransitionSpec:
     easing: QEasingCurve.Type = QEasingCurve.Type.OutCubic
 
 
+def default_transition() -> TransitionSpec:
+    """Snappier slide/fade for the fusion theme; classic keeps 300 ms."""
+    from jparty import theme
+
+    if theme.is_fusion():
+        return TransitionSpec(
+            duration_ms=230,
+            slide_fraction=0.06,
+            fade=True,
+            easing=QEasingCurve.Type.OutCubic,
+        )
+    return TransitionSpec()
+
+
 class AnimatedStackedWidget(QStackedWidget):
     """QStackedWidget with reusable snapshot slide/fade transitions."""
 
     def __init__(self, parent=None, transition: TransitionSpec | None = None):
         super().__init__(parent)
-        self.transition = transition or TransitionSpec()
+        self.transition = transition or default_transition()
         self._overlay: QLabel | None = None
         self._group: QParallelAnimationGroup | None = None
 

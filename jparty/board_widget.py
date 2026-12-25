@@ -2,7 +2,7 @@
 
 The board renders a :class:`jparty.session.Board`; clue values come from the
 loaded question objects (``question.value``). On the host display the cards
-are clickable — picking a clue is a plain moderator action that calls
+are clickable - picking a clue is a plain moderator action that calls
 :meth:`jparty.game.Game.select_clue` (there is no player-in-control logic).
 Boost clues are marked with a star on the host board only.
 """
@@ -59,9 +59,15 @@ class CardLabel(QWidget):
         return self.label.text()
 
     def resizeEvent(self, event):
-        self.label.setGeometry(self.rect())
-        if self._overlay is not None:
-            self._overlay.setGeometry(self.rect())
+        if theme.is_fusion():
+            off = 5
+            self.label.setGeometry(self.rect().adjusted(0, 0, -off, -off))
+            if self._overlay is not None:
+                self._overlay.setGeometry(self.rect().adjusted(0, 0, -off, -off))
+        else:
+            self.label.setGeometry(self.rect())
+            if self._overlay is not None:
+                self._overlay.setGeometry(self.rect())
 
     def set_overlay(self, widget):
         self._overlay = widget
@@ -84,8 +90,12 @@ class CardLabel(QWidget):
 class CategoryCard(CardLabel):
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
+        self.accent_color = None
         pal = self.label.palette()
-        pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.ACCENT))
+        pal.setColor(
+            QPalette.ColorRole.WindowText,
+            QColor(theme.INK if theme.is_fusion() else theme.ACCENT),
+        )
         self.label.setPalette(pal)
         self.label.setAutosizeMargins(0.04, 0.05)
         self.setSizePolicy(
@@ -94,6 +104,18 @@ class CategoryCard(CardLabel):
 
     def startFontSize(self):
         return max(14, int(self.height() * 0.52))
+
+    def paintEvent(self, event):
+        if not theme.is_fusion():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        fill = self.accent_color or theme.YELLOW
+        offset = 5 if self.height() < 84 else 6
+        border = 3 if self.height() < 84 else 4
+        theme.hard_shadow_draw(
+            painter, QRectF(self.rect()), fill, offset=offset, border=border
+        )
 
 
 class QuestionCard(CardLabel):
@@ -107,10 +129,23 @@ class QuestionCard(CardLabel):
         self.game = game
         self._hover = False
         super().__init__("", parent)
+        if theme.is_fusion():
+            self.label.setFont(
+                theme.display_font(18) if self.host else theme.pixel_font(18)
+            )
         pal = self.label.palette()
-        pal.setColor(QPalette.ColorRole.WindowText, QColor(theme.TILE_TEXT))
+        pal.setColor(
+            QPalette.ColorRole.WindowText,
+            QColor(theme.INK if theme.is_fusion() else theme.TILE_TEXT),
+        )
         self.label.setPalette(pal)
         self.setMouseTracking(True)
+
+    def startFontSize(self):
+        if theme.is_fusion():
+            cap = 52 if self.host else 56
+            return max(12, min(cap, int(self.height() * 0.58)))
+        return max(12, int(self.height() * 0.58))
 
     @property
     def question(self):
@@ -162,6 +197,15 @@ class QuestionCard(CardLabel):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if theme.is_fusion():
+            hovered = bool(self.host and (self._hover or self.is_selected()))
+            fill = theme.YELLOW if hovered else theme.CREAM
+            offset = 4 if self.host else 6
+            border = 3 if self.host else 4
+            theme.hard_shadow_draw(
+                painter, QRectF(self.rect()), fill, offset=offset, border=border
+            )
+            return
         rect = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
         if self.host:
             radius = min(22.0, rect.height() * 0.28)
@@ -287,20 +331,38 @@ class BoardWidget(QWidget):
 
         self.grid_layout = QGridLayout(self)
         if host:
-            self.grid_layout.setContentsMargins(4, 8, 4, 8)
-            self.grid_layout.setSpacing(12)
-            self.grid_layout.setVerticalSpacing(24)
+            if theme.is_fusion():
+                self.grid_layout.setContentsMargins(24, 24, 20, 10)
+                self.grid_layout.setSpacing(12)
+                self.grid_layout.setVerticalSpacing(14)
+            else:
+                self.grid_layout.setContentsMargins(4, 8, 4, 8)
+                self.grid_layout.setSpacing(12)
+                self.grid_layout.setVerticalSpacing(24)
         else:
-            self.grid_layout.setContentsMargins(28, 18, 28, 24)
-            self.grid_layout.setSpacing(14)
-            self.grid_layout.setVerticalSpacing(18)
+            if theme.is_fusion():
+                self.grid_layout.setContentsMargins(48, 32, 48, 14)
+                self.grid_layout.setSpacing(14)
+                self.grid_layout.setVerticalSpacing(14)
+            else:
+                self.grid_layout.setContentsMargins(28, 18, 28, 24)
+                self.grid_layout.setSpacing(14)
+                self.grid_layout.setVerticalSpacing(18)
 
         cat_row = 0
-        cat_height = 76 if self.host else 92
+        if theme.is_fusion():
+            cat_height = 72 if self.host else 96
+        else:
+            cat_height = 76 if self.host else 92
         self.category_cards: list[CategoryCard] = []
         for col in range(BOARD_CATEGORIES):
             card = CategoryCard("")
             card.setFixedHeight(cat_height)
+            if theme.is_fusion():
+                card.accent_color = theme.CAT_COLORS[col % len(theme.CAT_COLORS)]
+                if self.host:
+                    card.label.setWordWrap(False)
+                    card.label.setAutosizeMargins(0.025, 0.04)
             self.category_cards.append(card)
             self.grid_layout.addWidget(card, cat_row, col)
             self.grid_layout.setColumnStretch(col, 1)
@@ -350,6 +412,19 @@ class BoardWidget(QWidget):
         if self.host:
             return
         self._scale = scale
+        if theme.is_fusion():
+            self.grid_layout.setContentsMargins(
+                int(round(48 * scale)),
+                int(round(32 * scale)),
+                int(round(48 * scale)),
+                int(round(14 * scale)),
+            )
+            self.grid_layout.setSpacing(int(round(14 * scale)))
+            self.grid_layout.setVerticalSpacing(int(round(14 * scale)))
+            for card in self.category_cards:
+                card.setFixedHeight(int(round(96 * scale)))
+            self.update()
+            return
         m = int(round(28 * scale))
         top = int(round(18 * scale))
         bottom = int(round(24 * scale))
@@ -370,6 +445,27 @@ class BoardWidget(QWidget):
 
     def paintEvent(self, event):
         theme.paint_page_background(self)
+        if theme.is_fusion():
+            if (
+                not self.host
+                and self._board is not None
+                and getattr(self.game, "board_pending_advance", False)
+            ):
+                painter = QPainter(self)
+                painter.setFont(theme.display_font(int(round(54 * self._scale))))
+                painter.setPen(QColor(theme.INK))
+                area = self.rect().adjusted(
+                    int(40 * self._scale),
+                    int(220 * self._scale),
+                    -int(40 * self._scale),
+                    -int(30 * self._scale),
+                )
+                painter.drawText(
+                    area,
+                    int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                    "BOARD COMPLETE",
+                )
+            return
         if self._board is None or not self.category_cards:
             return
         geom = self.category_cards[0].geometry()
@@ -457,6 +553,9 @@ class BoardWidget(QWidget):
 
     def _tile_reveal_delay(self, col: int, row: int) -> int:
         """Diagonal-wave delay from the top-left tile to the bottom-right."""
+        if theme.is_fusion():
+            # Snappier arcade wave: still top-left -> bottom-right by diagonal.
+            return 120 + (col + row) * 36
         return 170 + (col + row) * 46
 
     def _start_reveal(self) -> None:
@@ -466,9 +565,12 @@ class BoardWidget(QWidget):
         self.grid_layout.activate()
         # Headers appear first; tiles then pop in along a diagonal wave from
         # the top-left tile to the bottom-right tile.
+        header_dur = 190 if theme.is_fusion() else 220
+        tile_dur = 250 if theme.is_fusion() else 300
+        tile_scale = 0.56 if theme.is_fusion() else 0.62
         for col, card in enumerate(self.category_cards):
             self._reveal_groups.append(
-                pop_in(card, delay_ms=col * 32, duration_ms=220, start_scale=0.78)
+                pop_in(card, delay_ms=col * 32, duration_ms=header_dur, start_scale=0.78)
             )
         for col in range(BOARD_CATEGORIES):
             for row in range(BOARD_QUESTIONS):
@@ -477,8 +579,8 @@ class BoardWidget(QWidget):
                     pop_in(
                         card,
                         delay_ms=self._tile_reveal_delay(col, row),
-                        duration_ms=300,
-                        start_scale=0.62,
+                        duration_ms=tile_dur,
+                        start_scale=tile_scale,
                     )
                 )
 

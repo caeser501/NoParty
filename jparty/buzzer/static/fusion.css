@@ -1,0 +1,596 @@
+/* NoParty! buzzer - Fusion theme (neobrutalist paper/ink + arcade accents).
+ * Loaded only when config.json selects theme "fusion" (the default).
+ * Classic keeps style.css unchanged. */
+
+@font-face {
+    font-family: "Space Grotesk";
+    src: url("fonts/SpaceGrotesk-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Space Grotesk";
+    src: url("fonts/SpaceGrotesk-Bold.ttf") format("truetype");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Press Start 2P";
+    src: url("fonts/PressStart2P-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+:root {
+    --paper: #FFF4D6;
+    --cream: #FFFBF0;
+    --white: #FFFFFF;
+    --ink: #101014;
+    --muted: #4A4450;
+    --yellow: #FFD23F;
+    --coral: #FF5252;
+    --blue: #2196F3;
+    --mint: #3DDC97;
+    --orange: #FF9800;
+    --good: #0B7A4B;
+    --bad: #B42332;
+    --tap: 52px;
+    --border: 3px solid var(--ink);
+    --shadow: 4px 4px 0 var(--ink);
+}
+
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
+body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Space Grotesk", "Segoe UI", Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.4;
+    touch-action: manipulation;
+    overscroll-behavior: none;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.noselect {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+}
+
+/* ------------------------------------------------------------- status bar */
+.statusbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 16px 16px 0;
+    padding: 12px 14px;
+    background: var(--cream);
+    border: 4px solid var(--ink);
+    box-shadow: 5px 5px 0 var(--ink);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+.conn-dot {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    border: 3px solid var(--ink);
+    border-radius: 50%;
+    background: var(--cream);
+    flex: 0 0 auto;
+}
+
+.conn-connected { background: var(--mint); }
+.conn-connecting { background: var(--orange); }
+.conn-lost { background: var(--orange); animation: pulse 1.2s ease-in-out infinite; }
+.conn-dead { background: var(--coral); }
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+.session-label {
+    margin-left: auto;
+    background: var(--yellow);
+    border: 2px solid var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
+    padding: 1px 7px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 55%;
+}
+.session-label:empty {
+    display: none;
+}
+
+/* ---------------------------------------------------------- error banner */
+.error-banner {
+    margin: 12px 16px 0;
+    padding: 10px 14px;
+    border: var(--border);
+    background: var(--coral);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- pages */
+.page {
+    padding: 16px 16px 24px;
+    max-width: 520px;
+    margin: 0 auto;
+}
+
+.app-title {
+    text-align: center;
+    font-family: "Press Start 2P", "Courier New", monospace;
+    font-size: clamp(22px, 7vw, 30px);
+    line-height: 1.35;
+    margin: 22px 0 22px;
+    letter-spacing: 1px;
+    color: var(--ink);
+}
+
+.app-title .accent {
+    color: var(--coral);
+}
+
+.card {
+    background: var(--cream);
+    border: 4px solid var(--ink);
+    border-radius: 0;
+    box-shadow: 7px 7px 0 var(--ink);
+    padding: 20px;
+}
+
+.hint {
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
+    text-align: center;
+    margin: 16px 0 0;
+    line-height: 1.35;
+}
+
+.field-label {
+    display: block;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    margin: 14px 0 6px;
+}
+
+.field-label:first-child {
+    margin-top: 0;
+}
+
+/* --------------------------------------------------------------- inputs */
+.text-input {
+    display: block;
+    width: 100%;
+    min-height: var(--tap);
+    padding: 12px 14px;
+    font-size: 18px;
+    font-weight: 700;
+    font-family: inherit;
+    color: var(--ink);
+    background: var(--white);
+    border: var(--border);
+    border-radius: 0;
+    box-shadow: var(--shadow);
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.text-input:focus {
+    outline: 3px solid var(--blue);
+    outline-offset: 2px;
+}
+
+.text-input::placeholder {
+    color: #7A7480;
+    font-weight: 400;
+}
+
+.code-input {
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    font-family: "Press Start 2P", "Courier New", monospace;
+    font-size: 22px;
+    font-weight: 400;
+}
+
+select.text-input {
+    background-image:
+        linear-gradient(var(--ink), var(--ink)),
+        linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+        linear-gradient(135deg, var(--ink) 50%, transparent 50%),
+        linear-gradient(var(--white), var(--white));
+    background-position:
+        right 38px center,
+        right 21px center,
+        right 15px center,
+        right center;
+    background-size:
+        3px 100%,
+        6px 6px,
+        6px 6px,
+        38px 100%;
+    background-repeat: no-repeat;
+    padding-right: 46px;
+}
+
+select.text-input:disabled {
+    background-color: var(--cream);
+    border-color: #7A7480;
+    color: #7A7480;
+    box-shadow: 4px 4px 0 #7A7480;
+}
+
+/* -------------------------------------------------------------- buttons */
+.btn {
+    display: inline-block;
+    min-height: var(--tap);
+    padding: 12px 22px;
+    font-size: 17px;
+    font-weight: 700;
+    font-family: inherit;
+    color: var(--ink);
+    background: var(--white);
+    border: var(--border);
+    border-radius: 0;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform 100ms ease, box-shadow 100ms ease, background-color 100ms ease;
+}
+
+.btn:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--ink);
+    background: var(--yellow);
+}
+
+.btn:active {
+    transform: translate(4px, 4px);
+    box-shadow: 0 0 0 var(--ink);
+}
+
+.btn:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 3px;
+}
+
+.btn-primary {
+    background: var(--yellow);
+    color: var(--ink);
+    border-color: var(--ink);
+}
+
+.btn-primary:active {
+    background: var(--orange);
+}
+
+.btn-block {
+    display: block;
+    width: 100%;
+    margin-top: 18px;
+}
+
+.btn:disabled,
+.btn-primary:disabled {
+    background: var(--cream);
+    color: #7A7480;
+    border-color: #7A7480;
+    box-shadow: 4px 4px 0 #7A7480;
+    cursor: default;
+    transform: none;
+}
+
+.form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.form-stack .btn-block {
+    margin-top: 8px;
+}
+
+/* ------------------------------------------------------------ join page */
+.inline-error {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border: 3px solid var(--bad);
+    background: #FFE7E7;
+    color: var(--bad);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+/* ---------------------------------------------------------- waiting page */
+.waiting-card {
+    text-align: center;
+    padding: 28px 18px;
+}
+
+.waiting-team-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.waiting-label {
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
+    width: 100%;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.waiting-team {
+    font-size: 28px;
+    font-weight: 700;
+}
+
+.badge {
+    display: inline-block;
+    padding: 3px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border: 3px solid var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
+    border-radius: 0;
+}
+
+.badge-captain {
+    background: var(--ink);
+    color: var(--white);
+}
+
+.waiting-note {
+    color: var(--muted);
+    font-weight: 700;
+    margin: 18px 0 4px;
+}
+
+.conn-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 18px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+/* ------------------------------------------------------------ buzz page */
+#page-buzz {
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px 16px 20px;
+    min-height: calc(100vh - 92px);
+    min-height: calc(100dvh - 92px);
+}
+
+#page-buzz.hidden {
+    display: none !important;
+}
+
+.buzz-button {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 55vh;
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    border: 4px solid var(--ink);
+    border-radius: 0;
+    font-family: "Press Start 2P", "Courier New", monospace;
+    font-size: clamp(42px, 15vw, 66px);
+    line-height: 1;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--ink);
+    background: var(--coral);
+    box-shadow: 8px 8px 0 var(--ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform 100ms ease, box-shadow 100ms ease, background-color 100ms ease;
+}
+
+.buzz-button::after {
+    content: "TAP TO BUZZ";
+    font-family: "Space Grotesk", "Segoe UI", Arial, sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--white);
+    background: var(--ink);
+    padding: 8px 16px;
+    box-shadow: 3px 3px 0 var(--cream);
+}
+
+.buzz-button:active,
+.buzz-button.pressed {
+    background: var(--orange);
+    transform: translate(5px, 5px);
+    box-shadow: 0 0 0 var(--ink);
+}
+
+.buzz-button:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 3px;
+}
+
+.buzz-button:disabled {
+    background: var(--cream);
+    color: #7A7480;
+    border-color: #7A7480;
+    box-shadow: 5px 5px 0 #7A7480;
+    cursor: default;
+    transform: none;
+}
+
+.buzz-button:disabled::after {
+    color: #7A7480;
+    background: transparent;
+    box-shadow: none;
+}
+
+.buzz-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    background: var(--cream);
+    border: 4px solid var(--ink);
+    box-shadow: 5px 5px 0 var(--ink);
+    color: var(--ink);
+    font-size: 20px;
+}
+
+.buzz-team {
+    color: var(--ink);
+    font-weight: 700;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* --------------------------------------------------------- wager & FJ */
+.prompt-title {
+    margin: 0 0 8px;
+    text-align: center;
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.wager-input {
+    text-align: center;
+    font-size: 26px;
+    font-weight: 700;
+}
+
+.chip-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.chip {
+    flex: 1 1 0;
+    min-height: 46px;
+    font-size: 16px;
+    font-weight: 700;
+    font-family: inherit;
+    color: var(--ink);
+    background: var(--white);
+    border: var(--border);
+    border-radius: 0;
+    box-shadow: 3px 3px 0 var(--ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform 100ms ease, box-shadow 100ms ease, background-color 100ms ease;
+}
+
+.chip:active {
+    background: var(--yellow);
+    transform: translate(3px, 3px);
+    box-shadow: 0 0 0 var(--ink);
+}
+
+.chip:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 2px;
+}
+
+/* ----------------------------------------------------------- kicked page */
+.kicked-card {
+    text-align: center;
+    padding: 34px 18px;
+}
+
+/* ---------------------------------------------------------------- toast */
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 32px);
+    padding: 12px 20px;
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--white);
+    background: var(--ink);
+    box-shadow: 5px 5px 0 var(--yellow);
+    z-index: 100;
+    animation: toast-in 0.18s ease-out;
+}
+
+.toast-success { background: var(--mint); color: var(--ink); }
+.toast-error { background: var(--coral); color: var(--ink); }
+.toast-info { background: var(--ink); color: var(--white); }
+
+@keyframes toast-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(10px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+    }
+    .btn:hover, .chip:hover, .buzz-button.pressed {
+        transform: none;
+    }
+}

@@ -161,6 +161,122 @@ def _draw_fitted_text(
         painter.drawText(int(round(x)), int(round(baseline)), line)
 
 
+class StagePill(QFrame):
+    """Flat stage header pill with a coloured hard offset shadow (fusion)."""
+
+    def __init__(self, shadow_color: str, parent=None):
+        super().__init__(parent)
+        self.shadow_color = shadow_color
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        theme.hard_shadow_draw(
+            painter, self.rect(), theme.INK, offset=7, border=4,
+            shadow_color=self.shadow_color,
+        )
+        painter.end()
+
+
+class StageSticker(QWidget):
+    """Small tilted stage label with in/out pop animation."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._text = ""
+        self._fill = theme.CORAL
+        self._t = 0.0
+        self._anim: QPropertyAnimation | None = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.hide()
+
+    def _get_t(self) -> float:
+        return self._t
+
+    def _set_t(self, value: float) -> None:
+        self._t = float(value)
+        self.update()
+
+    t = pyqtProperty(float, _get_t, _set_t)
+
+    def _animate_to(self, end: float, duration: int, easing: QEasingCurve.Type, hide_after: bool):
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim.deleteLater()
+        anim = QPropertyAnimation(self, b"t", self)
+        anim.setDuration(duration)
+        anim.setStartValue(self._t)
+        anim.setEndValue(end)
+        anim.setEasingCurve(easing)
+        if hide_after:
+            anim.finished.connect(self.hide)
+        self._anim = anim
+        anim.start()
+
+    def show_sticker(self, text: str, fill: str | None = None) -> None:
+        new_text = str(text or "")
+        new_fill = fill or theme.CORAL
+        if not new_text:
+            self.clear_sticker()
+            return
+        out_running = (
+            self._anim is not None
+            and self._anim.state() == QPropertyAnimation.State.Running
+            and self._anim.endValue() == 0.0
+        )
+        already = (
+            self.isVisible()
+            and self._text == new_text
+            and self._t > 0.9
+            and not out_running
+        )
+        self._text = new_text
+        self._fill = new_fill
+        font = theme.display_font(23)
+        metrics = QFontMetrics(font)
+        text_w = metrics.horizontalAdvance(self._text.upper())
+        self.setFixedSize(text_w + 34 + 5 + 18, metrics.height() + 16 + 5 + 18)
+        if already:
+            self.update()
+            return
+        self._t = 0.0
+        self.show()
+        self.raise_()
+        self._animate_to(1.0, 190, QEasingCurve.Type.OutBack, False)
+
+    def clear_sticker(self) -> None:
+        if not self.isVisible():
+            return
+        self._animate_to(0.0, 120, QEasingCurve.Type.InCubic, True)
+
+    def paintEvent(self, event):
+        if not self._text or self._t <= 0.001:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        t = self._t
+        opacity = max(0.0, min(1.0, t * 1.25))
+        scale = max(0.5, 0.78 + 0.22 * t)
+        painter.setOpacity(opacity)
+        painter.translate(self.width() / 2.0, self.height() / 2.0)
+        painter.scale(scale, scale)
+        painter.translate(-self.width() / 2.0, -self.height() / 2.0)
+        painter.translate(self.width() / 2.0, self.height() / 2.0)
+        painter.rotate(-4)
+        painter.translate(-self.width() / 2.0, -self.height() / 2.0)
+        body = QRectF(self.rect()).adjusted(8, 10, -10, -12)
+        # Flat fills (no stroked rect) keep border + shadow one solid ink unit
+        # with no hairline colour sliver between them.
+        painter.fillRect(body.translated(5, 5), QColor(theme.INK))
+        painter.fillRect(body, QColor(theme.INK))
+        painter.fillRect(body.adjusted(4, 4, -4, -4), QColor(self._fill))
+        painter.setFont(theme.display_font(23))
+        painter.setPen(QColor(theme.INK))
+        painter.drawText(body, int(Qt.AlignmentFlag.AlignCenter), self._text.upper())
+        painter.end()
+
+
 class FlipCard(QWidget):
     """Big cream card that can flip from the question face to the answer."""
 
@@ -170,12 +286,50 @@ class FlipCard(QWidget):
         self._back = ""
         self._show_back = False
         self._flip = 0.0
+        self._front_color: str | None = None
+        self._back_color: str | None = None
+        self._front_max = 164
+        self._back_max = 148
+        self.sticker: StageSticker | None = None
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumHeight(160)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._anim = QPropertyAnimation(self, b"flip", self)
-        self._anim.setDuration(360)
-        self._anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._anim.setDuration(300 if theme.is_fusion() else 360)
+        self._anim.setEasingCurve(
+            QEasingCurve.Type.OutCubic if theme.is_fusion() else QEasingCurve.Type.InOutCubic
+        )
+        if theme.is_fusion():
+            self.sticker = StageSticker(self)
+            self.sticker.move(30, 26)
+
+    def set_max_fonts(self, front: int, back: int) -> None:
+        self._front_max = int(front)
+        self._back_max = int(back)
+
+    def set_sticker(self, text: str | None, fill: str | None = None) -> None:
+        if self.sticker is None:
+            return
+        if not text:
+            self.sticker.clear_sticker()
+            return
+        self.sticker.move(30, 26)
+        self.sticker.show_sticker(text, fill)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.sticker is not None:
+            self.sticker.move(30, 26)
+
+    def set_front_color(self, color: str | None) -> None:
+        """Fusion-only override for the question-face fill."""
+        self._front_color = color
+        self.update()
+
+    def set_back_color(self, color: str | None) -> None:
+        """Fusion-only override for the answer-face fill."""
+        self._back_color = color
+        self.update()
 
     def get_flip(self) -> float:
         return self._flip
@@ -231,6 +385,28 @@ class FlipCard(QWidget):
         painter.translate(-width / 2, -height / 2)
 
         card = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+        showing_back = self._show_back and self._flip >= 0.5
+        text = self._back if showing_back else self._front
+        if theme.is_fusion():
+            fill = (
+                (self._back_color or theme.MINT)
+                if showing_back
+                else (self._front_color or theme.YELLOW)
+            )
+            offset = 10
+            theme.hard_shadow_draw(painter, card, fill, offset=offset, border=4)
+            body = card.adjusted(0, 0, -offset, -offset)
+            if text:
+                inner = body.adjusted(
+                    body.width() * 0.07,
+                    body.height() * 0.075,
+                    -body.width() * 0.07,
+                    -body.height() * 0.075,
+                ).toRect()
+                cap = self._back_max if showing_back else self._front_max
+                start = max(18, min(cap, int(body.height() * 0.34)))
+                _draw_fitted_text(painter, inner, text, start, theme.INK)
+            return
         radius = min(52.0, card.height() * 0.14)
         path = QPainterPath()
         path.addRoundedRect(card, radius, radius)
@@ -243,8 +419,6 @@ class FlipCard(QWidget):
         painter.setPen(pen)
         painter.drawPath(path)
 
-        showing_back = self._show_back and self._flip >= 0.5
-        text = self._back if showing_back else self._front
         if text:
             inner = card.adjusted(
                 card.width() * 0.07,
@@ -270,7 +444,7 @@ class ScaleOverlay(QWidget):
         self._r1 = QRectF()
         self._text = ""
         self._anim = QPropertyAnimation(self, b"progress", self)
-        self._anim.setDuration(340)
+        self._anim.setDuration(270 if theme.is_fusion() else 340)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._anim.finished.connect(self.finished.emit)
         self.hide()
@@ -314,6 +488,25 @@ class ScaleOverlay(QWidget):
         rect = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         if rect.width() <= 2 or rect.height() <= 2:
             return
+        if theme.is_fusion():
+            theme.hard_shadow_draw(painter, rect, theme.YELLOW, offset=4, border=4)
+            if self._text:
+                body = rect.adjusted(0, 0, -4, -4)
+                inner = body.adjusted(
+                    body.width() * 0.06,
+                    body.height() * 0.05,
+                    -body.width() * 0.06,
+                    -body.height() * 0.05,
+                ).toRect()
+                font = theme.pixel_font(max(10, int(body.height() * 0.42)))
+                painter.setFont(font)
+                painter.setPen(QColor(theme.INK))
+                painter.drawText(
+                    inner,
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    self._text.upper(),
+                )
+            return
         radius = min(rect.height() / 2.0, 48.0)
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
@@ -348,7 +541,10 @@ class QuestionWidget(QWidget):
         self._scale = 1.0
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(30, 18, 30, 20)
+        if theme.is_fusion():
+            root.setContentsMargins(48, 24, 48, 22)
+        else:
+            root.setContentsMargins(30, 18, 30, 20)
         root.setSpacing(0)
 
         # ---- category / value / boost header above the line -------------
@@ -360,27 +556,36 @@ class QuestionWidget(QWidget):
         header_lay = QVBoxLayout(header_widget)
         header_lay.setContentsMargins(0, 0, 0, 0)
         header_lay.setSpacing(0)
-        meta_row = QHBoxLayout()
-        meta_row.setSpacing(14)
-        meta_row.addStretch(1)
         self.category_label = QLabel("")
         self.category_label.setObjectName("questionCategory")
         self.category_label.setFont(theme.display_font(24))
         self.category_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        meta_row.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
         self.value_label = QLabel("")
         self.value_label.setObjectName("questionValue")
         self.value_label.setFont(theme.display_font(24))
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        meta_row.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
         self.boost_badge = QLabel("BOOST")
         self.boost_badge.setObjectName("boostBadge")
         self.boost_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.boost_badge.hide()
-        meta_row.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
-        meta_row.addStretch(1)
         header_lay.addStretch(1)
-        header_lay.addLayout(meta_row)
+        if theme.is_fusion():
+            self.stage_pill = StagePill(theme.CORAL)
+            pill_lay = QHBoxLayout(self.stage_pill)
+            pill_lay.setContentsMargins(22, 12, 22, 12)
+            pill_lay.setSpacing(16)
+            pill_lay.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            pill_lay.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            pill_lay.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            header_lay.addWidget(self.stage_pill, 0, Qt.AlignmentFlag.AlignHCenter)
+        else:
+            self.stage_pill = None
+            meta_row = QHBoxLayout()
+            meta_row.setSpacing(14)
+            meta_row.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            meta_row.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            meta_row.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            header_lay.addLayout(meta_row)
         header_lay.addStretch(1)
         root.addWidget(header_widget)
 
@@ -389,9 +594,12 @@ class QuestionWidget(QWidget):
         )
         root.addItem(self._gap_before_line)
         divider = QFrame()
-        divider.setFixedHeight(2)
+        self._divider = divider
+        divider.setFixedHeight(0 if theme.is_fusion() else 2)
         divider.setStyleSheet(
-            f"background: rgba(247, 199, 126, 150); border: none;"
+            "background: transparent; border: none;"
+            if theme.is_fusion()
+            else "background: rgba(247, 199, 126, 150); border: none;"
         )
         root.addWidget(divider)
         self._gap_after_line = QSpacerItem(
@@ -479,18 +687,53 @@ class QuestionWidget(QWidget):
             0, gap, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
         )
         meta_px = int(round(24 * scale))
-        meta_qss = f"color: {theme.ACCENT}; font-size: {meta_px}px; font-weight: 900;"
-        self.category_label.setStyleSheet(meta_qss)
-        self.value_label.setStyleSheet(meta_qss)
-        self.boost_badge.setStyleSheet(
-            f"background: {theme.ACCENT}; color: #1a1427; "
-            f"border-radius: {int(round(10 * scale))}px; "
-            f"padding: {int(round(4 * scale))}px {int(round(12 * scale))}px; "
-            f"font-size: {int(round(14 * scale))}px; font-weight: 800;"
-        )
-        self.status_label.setStyleSheet(
-            f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
-        )
+        if theme.is_fusion():
+            root.setContentsMargins(
+                int(round(48 * scale)), int(round(24 * scale)),
+                int(round(48 * scale)), int(round(22 * scale)),
+            )
+            if self.stage_pill is not None:
+                lay = self.stage_pill.layout()
+                lay.setContentsMargins(
+                    int(round(22 * scale)), int(round(12 * scale)),
+                    int(round(22 * scale)), int(round(12 * scale)),
+                )
+                lay.setSpacing(int(round(16 * scale)))
+            meta_px = int(round(33 * scale))
+            self.category_label.setStyleSheet(
+                f"background: transparent; color: #FFFFFF; border: none;"
+                f" padding: 0; font-size: {meta_px}px; font-weight: 700;"
+                f" letter-spacing: 2px;"
+            )
+            self.value_label.setStyleSheet(
+                f"background: {theme.YELLOW}; color: {theme.INK}; border: 3px solid #FFFFFF;"
+                f" padding: {int(round(3 * scale))}px {int(round(14 * scale))}px;"
+                f" font-size: {int(round(30 * scale))}px; font-weight: 700;"
+            )
+            self.boost_badge.setStyleSheet(
+                f"background: {theme.YELLOW}; color: {theme.INK}; border: 3px solid {theme.INK};"
+                f" padding: {int(round(4 * scale))}px {int(round(10 * scale))}px;"
+                f" font-size: {int(round(16 * scale))}px; font-weight: 700;"
+            )
+            self.status_label.setStyleSheet(
+                f"font-size: {int(round(28 * scale))}px; font-weight: 700;"
+            )
+        else:
+            self.status_label.setStyleSheet(
+                f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
+            )
+            meta_qss = f"color: {theme.ACCENT}; font-size: {meta_px}px; font-weight: 900;"
+            self.category_label.setStyleSheet(meta_qss)
+            self.value_label.setStyleSheet(meta_qss)
+            self.boost_badge.setStyleSheet(
+                f"background: {theme.ACCENT}; color: #1a1427; "
+                f"border-radius: {int(round(10 * scale))}px; "
+                f"padding: {int(round(4 * scale))}px {int(round(12 * scale))}px; "
+                f"font-size: {int(round(14 * scale))}px; font-weight: 800;"
+            )
+            self.status_label.setStyleSheet(
+                f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
+            )
         root.invalidate()
 
     def _on_question_selected(self, _question, _board):
@@ -618,6 +861,7 @@ class QuestionWidget(QWidget):
             self._shown_question = None
             self._answer_shown = False
             self._set_result_property(None)
+            self._sync_sticker()
             self._sync_media_visibility()
             return
 
@@ -682,6 +926,34 @@ class QuestionWidget(QWidget):
         self.status_label.setText(status)
         self.status_label.setVisible(bool(status))
         self._set_result_property(result)
+        self._sync_sticker()
+
+    def _sync_sticker(self):
+        if not theme.is_fusion():
+            return
+        g = self.game
+        q = g.current_question
+        if q is None or getattr(q, "type", "text") != "text":
+            # Stage stickers belong to text questions; never over media.
+            self.card.set_sticker(None)
+            return
+        if not bool(getattr(g, "question_visible", True)):
+            self.card.set_sticker(None)
+            return
+        if (
+            getattr(q, "boost", False)
+            and not getattr(g, "_boost_cancelled", False)
+            and not getattr(g, "boost_question_revealed", False)
+        ):
+            # BOOST face hides the question; do not stamp a stage sticker on it.
+            self.card.set_sticker(None)
+            return
+        if g.answer_revealed:
+            self.card.set_sticker("ANSWER!", theme.YELLOW)
+        elif getattr(g, "buzz_team_id", None) is not None:
+            self.card.set_sticker("BUZZED IN!", theme.CORAL)
+        else:
+            self.card.set_sticker("QUESTION!", theme.CORAL)
 
     def _set_result_property(self, value):
         current = self.status_label.property("result")

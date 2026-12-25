@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QRect, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QFrame,
@@ -35,6 +35,25 @@ def connected_devices(game) -> list:
         for dev in devices
         if not getattr(dev, "kicked", False) and getattr(dev, "ws", None) is not None
     ]
+
+
+class _FusionRosterCard(QFrame):
+    """Unified team box (cream card, coloured tab, hard shadow)."""
+
+    def __init__(self, tab_color: str, parent=None):
+        super().__init__(parent)
+        self.tab_color = tab_color
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def paintEvent(self, event):
+        highlight = bool(self.property("highlight"))
+        painter = QPainter(self)
+        theme.paint_fusion_team_box(
+            painter, self.rect(), self.tab_color,
+            offset=9 if highlight else 6,
+            fill=theme.YELLOW if highlight else theme.CREAM,
+        )
+        painter.end()
 
 
 class TeamRosterWidget(QWidget):
@@ -90,7 +109,13 @@ class TeamRosterWidget(QWidget):
         for card in self._cards.values():
             lay = card.layout()
             if lay is not None:
-                lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
+                if theme.is_fusion():
+                    lay.setContentsMargins(
+                        int(round(50 * s)), int(round(16 * s)),
+                        int(round(24 * s)), int(round(16 * s)),
+                    )
+                else:
+                    lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
         grid_gap_x = max(4, int(round(14 * s)))
         grid_gap_y = max(1, int(round(2 * s)))
         for users_grid in self._users_layouts.values():
@@ -105,7 +130,8 @@ class TeamRosterWidget(QWidget):
             self.setFixedHeight(0)
             return
         rows = max(1, (self._max_users + 1) // 2)
-        self.setFixedHeight(int(round((88 + (rows - 1) * 30) * s)))
+        base = 122 if theme.is_fusion() else 88
+        self.setFixedHeight(int(round((base + (rows - 1) * 30) * s)))
 
     def _apply_label_styles(self) -> None:
         s = self._scale
@@ -117,18 +143,29 @@ class TeamRosterWidget(QWidget):
             (len(label.text()) for label in self._user_labels.values()), default=1
         )
         fit_user = int(col_w / max(1.0, 0.62 * max(1, max_user_len)))
-        user_px = max(int(round(15 * s)), min(int(round(23 * s)), fit_user))
         empty_px = max(int(round(19 * s)), min(int(round(21 * s)), fit_user))
         max_team_len = max(
             (len(label.text()) for label in self._name_labels.values()), default=1
         )
         fit_team = int(card_w / max(1.0, 0.62 * max(1, max_team_len)))
-        name_px = max(int(round(13 * s)), min(int(round(17 * s)), fit_team))
-        self.setStyleSheet(
-            f"QLabel#teamName {{ font-size: {name_px}px; }}"
-            f"QLabel#rosterUser {{ font-size: {user_px}px; font-weight: 800; }}"
-            f"QLabel#rosterEmpty {{ font-size: {empty_px}px; font-weight: 600; }}"
-        )
+        if theme.is_fusion():
+            user_px = max(int(round(14 * s)), min(int(round(26 * s)), fit_user))
+            name_px = max(int(round(16 * s)), min(int(round(31 * s)), fit_team))
+        else:
+            user_px = max(int(round(15 * s)), min(int(round(23 * s)), fit_user))
+            name_px = max(int(round(13 * s)), min(int(round(17 * s)), fit_team))
+        if theme.is_fusion():
+            self.setStyleSheet(
+                f"QLabel#teamName {{ font-size: {name_px}px; }}"
+                f"QLabel#rosterUser {{ font-size: {user_px}px; font-weight: 700; }}"
+                f"QLabel#rosterEmpty {{ font-size: {empty_px}px; font-weight: 700; }}"
+            )
+        else:
+            self.setStyleSheet(
+                f"QLabel#teamName {{ font-size: {name_px}px; }}"
+                f"QLabel#rosterUser {{ font-size: {user_px}px; font-weight: 800; }}"
+                f"QLabel#rosterEmpty {{ font-size: {empty_px}px; font-weight: 600; }}"
+            )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -166,8 +203,16 @@ class TeamRosterWidget(QWidget):
                     label = QLabel(dev.name)
                     label.setObjectName("rosterUser")
                     label.setTextFormat(Qt.TextFormat.PlainText)
-                    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    label.setAlignment(
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                        if theme.is_fusion()
+                        else Qt.AlignmentFlag.AlignCenter
+                    )
                     label.setProperty("lit", False)
+                    if theme.is_fusion():
+                        label.setSizePolicy(
+                            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
+                        )
                     self._user_labels[(team_id, dev.id)] = label
                 elif label.text() != dev.name:
                     label.setText(dev.name)
@@ -205,21 +250,36 @@ class TeamRosterWidget(QWidget):
         s = self._scale
         pad_x = int(round(10 * s))
         pad_y = int(round(8 * s))
-        for team in teams:
-            card = QFrame()
-            card.setObjectName("teamCard")
-            card.setProperty("highlight", False)
+        team_colors = theme.TEAM_COLORS if theme.is_fusion() else []
+        for idx, team in enumerate(teams):
+            if theme.is_fusion():
+                card = _FusionRosterCard(team_colors[idx % len(team_colors)])
+            else:
+                card = QFrame()
+                card.setObjectName("teamCard")
+                card.setProperty("highlight", False)
             card.setSizePolicy(
                 QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
             )
             lay = QVBoxLayout(card)
-            lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
-            lay.setSpacing(max(1, int(round(2 * s))))
+            if theme.is_fusion():
+                lay.setContentsMargins(
+                    int(round(50 * s)), int(round(16 * s)),
+                    int(round(24 * s)), int(round(16 * s)),
+                )
+                lay.setSpacing(int(round(8 * s)))
+            else:
+                lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
+                lay.setSpacing(max(1, int(round(2 * s))))
 
             name = QLabel(team.name)
             name.setObjectName("teamName")
             name.setTextFormat(Qt.TextFormat.PlainText)
-            name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            name.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                if theme.is_fusion()
+                else Qt.AlignmentFlag.AlignCenter
+            )
             name.setWordWrap(False)
             lay.addWidget(name, 0)
             self._name_labels[team.id] = name
@@ -231,7 +291,13 @@ class TeamRosterWidget(QWidget):
             users_grid.setContentsMargins(0, 0, 0, 0)
             users_grid.setHorizontalSpacing(max(4, int(round(14 * s))))
             users_grid.setVerticalSpacing(max(1, int(round(2 * s))))
-            users_grid.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            if theme.is_fusion():
+                users_grid.setColumnStretch(2, 1)
+            users_grid.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                if theme.is_fusion()
+                else Qt.AlignmentFlag.AlignCenter
+            )
             self._users_layouts[team.id] = users_grid
             lay.addLayout(users_grid, 1)
 
@@ -374,8 +440,18 @@ class BuzzerTestGrid(QWidget):
         for card in self._cards.values():
             lay = card.layout()
             if lay is not None:
-                lay.setContentsMargins(pad, pad, pad, pad)
-        pill_h = max(34, int(round(68 * s)))
+                if theme.is_fusion():
+                    lay.setContentsMargins(
+                        int(round(50 * s)), int(round(16 * s)),
+                        int(round(24 * s)), int(round(16 * s)),
+                    )
+                    lay.setSpacing(int(round(8 * s)))
+                else:
+                    lay.setContentsMargins(pad, pad, pad, pad)
+        pill_h = max(
+            34,
+            int(round((40 if theme.is_fusion() else 68) * s)),
+        )
         for label in self._user_labels.values():
             label.setMinimumHeight(pill_h)
         self._apply_label_styles()
@@ -391,12 +467,19 @@ class BuzzerTestGrid(QWidget):
             (len(label.text()) for label in self._user_labels.values()), default=1
         )
         pill_fit = int(col_w / max(1.0, 0.62 * max(1, max_user_len)))
-        pill_px = max(int(round(14 * s)), min(int(round(22 * s)), pill_fit))
-        title_px = int(round(36 * s))
-        empty_px = max(int(round(19 * s)), min(int(round(22 * s)), pill_fit))
-        pad_y = int(round(14 * s))
-        pad_x = int(round(12 * s))
-        radius = int(round(12 * s))
+        if theme.is_fusion():
+            pill_px = max(int(round(14 * s)), min(int(round(26 * s)), pill_fit))
+            title_px = max(int(round(18 * s)), min(int(round(31 * s)), int(card_w / 11.0 / s * s)))
+            empty_px = max(int(round(16 * s)), min(int(round(26 * s)), pill_fit))
+            pad_y = int(round(2 * s))
+            pad_x = int(round(8 * s))
+        else:
+            pill_px = max(int(round(14 * s)), min(int(round(22 * s)), pill_fit))
+            title_px = int(round(36 * s))
+            empty_px = max(int(round(19 * s)), min(int(round(22 * s)), pill_fit))
+            pad_y = int(round(14 * s))
+            pad_x = int(round(12 * s))
+        radius = 0 if theme.is_fusion() else int(round(12 * s))
         self.setStyleSheet(
             f"QLabel#buzzerTeamTitle {{ font-size: {title_px}px; }}"
             f"QLabel#buzzerPlayerPill {{ font-size: {pill_px}px; "
@@ -443,10 +526,17 @@ class BuzzerTestGrid(QWidget):
                     label = QLabel(dev.name)
                     label.setObjectName("buzzerPlayerPill")
                     label.setTextFormat(Qt.TextFormat.PlainText)
-                    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    label.setAlignment(
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                        if theme.is_fusion()
+                        else Qt.AlignmentFlag.AlignCenter
+                    )
                     label.setMinimumHeight(pill_h)
                     label.setSizePolicy(
-                        QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+                        QSizePolicy.Policy.Maximum
+                        if theme.is_fusion()
+                        else QSizePolicy.Policy.Expanding,
+                        QSizePolicy.Policy.Preferred,
                     )
                     label.setProperty("lit", False)
                     self._user_labels[(team_id, dev.id)] = label
@@ -466,7 +556,11 @@ class BuzzerTestGrid(QWidget):
         else:
             empty = QLabel("No players yet")
             empty.setObjectName("buzzerEmpty")
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                if theme.is_fusion()
+                else Qt.AlignmentFlag.AlignCenter
+            )
             grid.addWidget(empty, 0, 0, 1, cols)
             self._empty_labels[team_id] = empty
         self._team_user_sig[team_id] = tuple((d.id, d.name) for d in users)
@@ -488,21 +582,36 @@ class BuzzerTestGrid(QWidget):
         s = self._scale
         pad = max(6, int(round(24 * s)))
         self._columns = 1 if len(teams) > 3 else 2
-        for team in teams:
-            card = QFrame()
-            card.setObjectName("teamCard")
-            card.setProperty("highlight", False)
+        team_colors = theme.TEAM_COLORS if theme.is_fusion() else []
+        for idx, team in enumerate(teams):
+            if theme.is_fusion():
+                card = _FusionRosterCard(team_colors[idx % len(team_colors)])
+            else:
+                card = QFrame()
+                card.setObjectName("teamCard")
+                card.setProperty("highlight", False)
             card.setSizePolicy(
                 QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
             )
             lay = QVBoxLayout(card)
-            lay.setContentsMargins(pad, pad, pad, pad)
-            lay.setSpacing(max(4, int(round(12 * s))))
+            if theme.is_fusion():
+                lay.setContentsMargins(
+                    int(round(50 * s)), int(round(16 * s)),
+                    int(round(24 * s)), int(round(16 * s)),
+                )
+                lay.setSpacing(int(round(8 * s)))
+            else:
+                lay.setContentsMargins(pad, pad, pad, pad)
+                lay.setSpacing(max(4, int(round(12 * s))))
 
             title = QLabel(team.name)
             title.setObjectName("buzzerTeamTitle")
             title.setTextFormat(Qt.TextFormat.PlainText)
-            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                if theme.is_fusion()
+                else Qt.AlignmentFlag.AlignCenter
+            )
             title.setWordWrap(True)
             lay.addWidget(title)
 
@@ -512,6 +621,9 @@ class BuzzerTestGrid(QWidget):
             grid = QGridLayout()
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setSpacing(max(4, int(round(12 * s))))
+            if theme.is_fusion():
+                grid.setColumnStretch(2, 1)
+                grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             self._grids[team.id] = grid
             lay.addLayout(grid)
 
@@ -618,6 +730,16 @@ class OnboardingProgress(QWidget):
         total_w = self.total * diameter + (self.total - 1) * gap
         x = (self.width() - total_w) / 2.0
         cy = self.height() / 2.0
+        if theme.is_fusion():
+            # Arcade step blocks: cream tiles with ink outlines, current yellow.
+            painter.setPen(QPen(QColor(theme.INK), max(2.0, 2.5 * s)))
+            for i in range(self.total):
+                x0 = x + i * (diameter + gap)
+                box = QRectF(x0, cy - diameter / 2.0, diameter, diameter)
+                painter.setBrush(QColor(theme.YELLOW if i == self.current else theme.CREAM))
+                painter.drawRect(box)
+            painter.end()
+            return
         painter.setPen(Qt.PenStyle.NoPen)
         for i in range(self.total):
             r = diameter / 2.0
@@ -689,7 +811,7 @@ class OnboardingStartPage(OnboardingPage):
             int(round(42 * scale)),
         )
         self.title_label.setStyleSheet(
-            f"font-size: {int(round(92 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+            f"font-size: {int(round(92 * scale))}px; color: {theme.ACCENT}; font-weight: {400 if theme.is_fusion() else 900};"
         )
         self.session_label.setStyleSheet(
             f"font-size: {int(round(22 * scale))}px; color: {theme.MUTED};"
@@ -721,31 +843,63 @@ class TemplateBoardGraphic(QWidget):
         cell_w = (grid_w - gap * (cols - 1)) / cols
         cell_h = (grid_h - gap * (rows - 1)) / rows
 
-        # Category header pills.
+        # Category header pills (fusion: flat arcade colour blocks).
         header_font = theme.display_font(max(10, int(header_h * 0.34)))
+        colors = theme.CAT_COLORS if theme.is_fusion() else []
         for col in range(cols):
             x = margin + col * (cell_w + gap)
             header = QRectF(x, margin, cell_w, header_h)
-            path = QPainterPath()
-            path.addRoundedRect(header, header_h * 0.3, header_h * 0.3)
-            painter.fillPath(path, QColor(theme.PANEL_2))
-            pen = QPen(QColor(theme.ACCENT))
-            pen.setWidthF(2.0)
-            painter.setPen(pen)
-            painter.drawPath(path)
-            painter.setFont(header_font)
-            painter.setPen(QColor(theme.ACCENT))
-            painter.drawText(
-                header, int(Qt.AlignmentFlag.AlignCenter), "CATEGORY"
-            )
+            if theme.is_fusion():
+                theme.hard_shadow_draw(
+                    painter,
+                    header.adjusted(0, 0, gap * 0.6, gap * 0.6),
+                    colors[col % len(colors)],
+                    offset=max(3, int(gap * 0.6)),
+                    border=max(3, int(gap * 0.45)),
+                )
+                painter.setFont(header_font)
+                painter.setPen(QColor(theme.INK))
+                painter.drawText(header, int(Qt.AlignmentFlag.AlignCenter), "CATEGORY")
+            else:
+                path = QPainterPath()
+                path.addRoundedRect(header, header_h * 0.3, header_h * 0.3)
+                painter.fillPath(path, QColor(theme.PANEL_2))
+                pen = QPen(QColor(theme.ACCENT))
+                pen.setWidthF(2.0)
+                painter.setPen(pen)
+                painter.drawPath(path)
+                painter.setFont(header_font)
+                painter.setPen(QColor(theme.ACCENT))
+                painter.drawText(
+                    header, int(Qt.AlignmentFlag.AlignCenter), "CATEGORY"
+                )
 
-        font = theme.display_font(max(12, int(cell_h * 0.42)))
+        font = (
+            theme.pixel_font(max(10, int(cell_h * 0.34)))
+            if theme.is_fusion()
+            else theme.display_font(max(12, int(cell_h * 0.42)))
+        )
         painter.setFont(font)
         for row in range(rows):
             y = margin + header_h + gap + row * (cell_h + gap)
             for col in range(cols):
                 x = margin + col * (cell_w + gap)
                 rect = QRectF(x, y, cell_w, cell_h)
+                if theme.is_fusion():
+                    theme.hard_shadow_draw(
+                        painter,
+                        rect.adjusted(0, 0, gap * 0.5, gap * 0.5),
+                        theme.CREAM,
+                        offset=max(3, int(gap * 0.5)),
+                        border=max(3, int(gap * 0.4)),
+                    )
+                    painter.setPen(QColor(theme.INK))
+                    painter.drawText(
+                        rect.adjusted(0, 0, -gap * 0.5, -gap * 0.5),
+                        int(Qt.AlignmentFlag.AlignCenter),
+                        str((row + 1) * 100),
+                    )
+                    continue
                 radius = cell_h * 0.24
                 path = QPainterPath()
                 path.addRoundedRect(rect, radius, radius)
@@ -790,7 +944,7 @@ class OnboardingBasicsPage(OnboardingPage):
             int(round(40 * scale)),
         )
         self.title_label.setStyleSheet(
-            f"font-size: {int(round(44 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+            f"font-size: {int(round(44 * scale))}px; color: {theme.ACCENT}; font-weight: {400 if theme.is_fusion() else 900};"
         )
         self.progress.set_scale(scale)
 
@@ -804,12 +958,17 @@ class OnboardingBuzzerPage(OnboardingPage):
         self.title_label = QLabel("Buzzer test")
         self.title_label.setObjectName("onboardingTitle")
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if theme.is_fusion():
+            root.addStretch(1)
         root.addWidget(self.title_label)
         self.subtitle_label = QLabel("Buzz on your phone!")
         self.subtitle_label.setObjectName("welcomeSubtitle")
         self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self.subtitle_label)
-        root.addStretch(1)
+        if theme.is_fusion():
+            root.addSpacing(22)
+        else:
+            root.addStretch(1)
         self.roster = BuzzerTestGrid(game)
         root.addWidget(self.roster, 0)
         self.last_buzz_label = QLabel("")
@@ -836,7 +995,7 @@ class OnboardingBuzzerPage(OnboardingPage):
         team = self.game.session.teams_by_id().get(team_id)
         if label is not None and team is not None:
             self.last_buzz_label.setText(
-                f"Last buzz: {label.text()} — {team.name}"
+                f"Last buzz: {label.text()} - {team.name}"
             )
 
     def set_scale(self, scale: float):
@@ -848,7 +1007,7 @@ class OnboardingBuzzerPage(OnboardingPage):
             int(round(36 * scale)),
         )
         self.title_label.setStyleSheet(
-            f"font-size: {int(round(52 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+            f"font-size: {int(round(52 * scale))}px; color: {theme.ACCENT}; font-weight: {400 if theme.is_fusion() else 900};"
         )
         sub_px = int(round(26 * scale))
         sub_qss = f"font-size: {sub_px}px; color: {theme.MUTED}; font-weight: 600;"
@@ -895,7 +1054,7 @@ class OnboardingReadyPage(OnboardingPage):
             int(round(36 * scale)),
         )
         self.title_label.setStyleSheet(
-            f"font-size: {int(round(96 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+            f"font-size: {int(round(96 * scale))}px; color: {theme.ACCENT}; font-weight: {400 if theme.is_fusion() else 900};"
         )
         self.session_label.setStyleSheet(
             f"font-size: {int(round(22 * scale))}px; color: {theme.MUTED};"

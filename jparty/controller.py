@@ -1,4 +1,4 @@
-"""Tornado buzzer server (protocol v2 — see docs/buzzer-protocol.md).
+"""Tornado buzzer server (protocol v2 - see docs/buzzer-protocol.md).
 
 Runs the WebSocket server in a background thread. Events arriving from
 phones are queued and drained by the Qt main thread (see :meth:`poll_events`
@@ -25,6 +25,7 @@ import tornado.websocket
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from jparty import theme
 from jparty.constants import EVENT_POLL_MS, PORT, ROOM_CODE_LENGTH
 
 logger = logging.getLogger(__name__)
@@ -227,7 +228,7 @@ class BuzzerController(QObject):
         return f"{base.rstrip('/')}/?room={self.room_code}"
 
     def join_urls(self) -> list[tuple[str, str]]:
-        """``[(label, url), ...]`` — public tunnel URL first (if configured),
+        """``[(label, url), ...]`` - public tunnel URL first (if configured),
         then the direct LAN fallback. Both include ``?room=CODE``."""
         urls: list[tuple[str, str]] = []
         if self.public_url:
@@ -283,7 +284,7 @@ class BuzzerController(QObject):
             asyncio.set_event_loop(self._loop)
             app = self._make_app()
             self._listen(app)
-        except BaseException as e:  # noqa: BLE001 — reported to start()
+        except BaseException as e:  # noqa: BLE001 - reported to start()
             self._startup_error = e
             self._ready.set()
             logger.exception("buzzer server failed to start on port %s", self.port)
@@ -497,7 +498,7 @@ class BuzzerController(QObject):
         """Open Final Jeopardy submission for all team captains.
 
         ``max_wager`` is either a single int applied to every team, or a
-        ``{team_id: max_wager}`` dict — the game uses the per-team form so
+        ``{team_id: max_wager}`` dict - the game uses the per-team form so
         each captain can wager 0 to their team's score (up to 1000 when a
         team's score is negative).
         """
@@ -994,7 +995,7 @@ class MainHandler(tornado.web.RequestHandler):
         )
 
     def get(self):
-        self.render("index.html")
+        self.render("index.html", theme=theme.current_name())
 
 
 class BuzzerSocketHandler(tornado.websocket.WebSocketHandler):

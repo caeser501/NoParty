@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoParty - Neobrutalism</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FFFBEB; --ink:#000000; --white:#FFFFFF;
+    --yellow:#FFEB3B; --red:#FF5252; --blue:#2196F3; --green:#4CAF50; --orange:#FF9800;
+    --bd:4px solid #000; --bd3:3px solid #000;
+  }
+  *{ box-sizing:border-box; border-radius:0 !important; margin:0; padding:0; }
+  html,body{ margin:0; padding:0; overflow:hidden; background:var(--paper); }
+  body{ font-family:"Space Grotesk", Arial, Helvetica, sans-serif; color:#000; -webkit-font-smoothing:antialiased; }
+  .screen{ display:none; }
+  .screen.is-active{ display:block; }
+  .screen-desktop{ width:1920px; height:1080px; overflow:hidden; position:relative; background:var(--paper); }
+  .screen-phone{ width:390px; height:844px; overflow:hidden; position:relative; background:var(--paper); }
+  .wrap{ height:100%; display:flex; flex-direction:column; position:relative; z-index:2; }
+  button,input,select{ font-family:inherit; }
+  button{ cursor:pointer; }
+  :focus-visible{ outline:4px solid #000 !important; outline-offset:4px; }
+  .btn-dark:focus-visible{ outline-color:#fff !important; box-shadow:0 0 0 8px var(--blue); }
+  .vh{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+  /* ---------- shared neobrutal primitives ---------- */
+  .btn{
+    border:var(--bd); background:var(--white); color:#000; font-weight:700;
+    box-shadow:5px 5px 0 #000; transition:transform 100ms ease, box-shadow 100ms ease;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px; text-align:center;
+  }
+  .btn:hover{ transform:translate(-2px,-2px); box-shadow:7px 7px 0 #000; }
+  .btn:active{ transform:translate(4px,4px); box-shadow:0 0 0 #000; }
+  .btn-black{ background:#000; color:#fff; box-shadow:5px 5px 0 #000; }
+  .btn-black:hover{ box-shadow:7px 7px 0 #000; }
+  .btn-black:active{ box-shadow:0 0 0 #000; }
+  .btn-yellow{ background:var(--yellow); }
+  .btn-blue{ background:var(--blue); }
+  .btn-red{ background:var(--red); }
+  .btn-green{ background:var(--green); }
+  .btn-orange{ background:var(--orange); }
+  .chip{
+    display:inline-flex; align-items:center; gap:8px; border:var(--bd3); background:#fff;
+    font-weight:700; padding:8px 14px; box-shadow:4px 4px 0 #000;
+  }
+  .tag{
+    display:inline-flex; align-items:center; gap:8px; border:var(--bd3); font-weight:700;
+    padding:7px 14px; box-shadow:4px 4px 0 #000; letter-spacing:.06em; text-transform:uppercase;
+  }
+  .sq{ width:14px; height:14px; border:3px solid #000; flex:0 0 auto; display:inline-block; }
+
+  /* team score strip (TV) */
+  .scores{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:18px; height:126px; flex:0 0 auto; }
+  .score-card{
+    border:var(--bd); box-shadow:6px 6px 0 #000; padding:16px 22px;
+    display:flex; align-items:center; justify-content:space-between; gap:16px; overflow:hidden;
+  }
+  .score-card .tname{ font-size:31px; font-weight:700; line-height:1.1; letter-spacing:-.02em; }
+  .score-card .tscore{
+    font-size:58px; font-weight:700; line-height:1; background:#fff; border:var(--bd3);
+    min-width:92px; height:84px; display:flex; align-items:center; justify-content:center;
+    box-shadow:4px 4px 0 #000; flex:0 0 auto;
+  }
+  .sc-yellow{ background:var(--yellow); } .sc-orange{ background:var(--orange); } .sc-blue{ background:var(--blue); }
+
+  /* wordmark */
+  .wordmark{
+    display:inline-flex; align-items:stretch; border:var(--bd); background:var(--yellow);
+    box-shadow:9px 9px 0 #000; line-height:1; user-select:none;
+  }
+  .wordmark .wm-no{ background:#000; color:#fff; padding:16px 18px 18px; font-weight:700; }
+  .wordmark .wm-party{ padding:16px 22px 18px 14px; font-weight:700; color:#000; }
+
+  .star{ position:absolute; z-index:1; pointer-events:none; }
+  .deco-sq{ position:absolute; z-index:1; pointer-events:none; border:4px solid #000; }
+
+  /* ============ WELCOME ============ */
+  .welcome-wrap{ padding:44px 56px 40px; gap:34px; }
+  .welcome-main{ flex:1 1 auto; display:flex; gap:40px; align-items:stretch; min-height:0; justify-content:space-between; }
+  .welcome-left{ flex:0 1 auto; display:flex; flex-direction:column; justify-content:center; gap:34px; min-width:0; }
+  .welcome-tag{ align-self:flex-start; background:var(--red); transform:rotate(-3deg); font-size:21px; }
+  .welcome-left .wordmark{ align-self:flex-start; font-size:150px; letter-spacing:-.03em; }
+  .session-name{ font-size:80px; font-weight:700; line-height:1.05; letter-spacing:-.02em; }
+  .session-name .hl{ background:var(--blue); border:3px solid #000; padding:0 12px; box-shadow:5px 5px 0 #000; display:inline-block; }
+  .room-block{ display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+  .room-label{ font-size:22px; font-weight:700; letter-spacing:.28em; }
+  .room-code{
+    font-size:112px; font-weight:700; letter-spacing:.16em; line-height:1; background:#fff;
+    border:var(--bd); padding:16px 26px 18px 36px; box-shadow:8px 8px 0 var(--blue);
+  }
+  .join-cue{ font-size:32px; font-weight:700; display:flex; align-items:center; gap:12px; }
+  .welcome-right{ flex:0 0 520px; display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:20px; }
+  .qr-card{
+    background:#fff; border:var(--bd); box-shadow:9px 9px 0 #000; padding:24px 24px 20px;
+    display:flex; flex-direction:column; align-items:center; gap:16px; position:relative;
+  }
+  .qr-card .tag{ background:var(--yellow); font-size:19px; }
+  .qr-frame{ border:var(--bd3); background:#fff; padding:14px; line-height:0; }
+  .qr-frame svg{ display:block; }
+  .qr-urls{ display:flex; flex-direction:column; gap:10px; width:100%; }
+  .url-main{
+    background:#000; color:#fff; border:var(--bd3); box-shadow:5px 5px 0 var(--orange);
+    font-size:19px; font-weight:700; padding:12px 12px; text-align:center; word-break:break-all; line-height:1.25; letter-spacing:-.01em;
+  }
+  .url-local{
+    background:var(--paper); border:var(--bd3); font-size:15px; font-weight:700; padding:10px 12px;
+    text-align:center; line-height:1.3; word-break:break-all;
+  }
+  .roster{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:18px; flex:0 0 auto; }
+  .roster-card{ border:var(--bd); background:#fff; box-shadow:6px 6px 0 #000; overflow:hidden; }
+  .roster-head{ padding:12px 20px; font-size:26px; font-weight:700; letter-spacing:-.02em; border-bottom:var(--bd); display:flex; align-items:center; gap:12px; }
+  .roster-players{ padding:14px 20px 16px; font-size:30px; font-weight:700; display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; }
+  .player-dot{ width:14px; height:14px; border:3px solid #000; display:inline-block; flex:0 0 auto; }
+
+  /* ============ BOARD ============ */
+  .board-wrap{ padding:36px 48px 34px; gap:18px; }
+  .cat-row{ display:grid; grid-template-columns:repeat(5,1fr); gap:16px; flex:0 0 auto; }
+  .cat-head{
+    border:var(--bd); box-shadow:6px 6px 0 #000; height:96px; min-height:96px; padding:10px 12px;
+    display:flex; align-items:center; justify-content:center; text-align:center;
+    font-size:33px; font-weight:700; line-height:1.05; letter-spacing:-.02em;
+  }
+  .c1{ background:var(--yellow); } .c2{ background:var(--blue); } .c3{ background:var(--red); }
+  .c4{ background:var(--green); } .c5{ background:var(--orange); }
+  .tile-grid{ flex:1 1 auto; display:grid; grid-template-columns:repeat(5,1fr); grid-template-rows:repeat(5,1fr); gap:14px; min-height:0; }
+  .tile{
+    border:var(--bd); background:#fff; color:#000; font-size:74px; font-weight:700; line-height:1;
+    box-shadow:5px 5px 0 #000; transition:transform 100ms ease, box-shadow 100ms ease, background 100ms ease;
+    display:flex; align-items:center; justify-content:center; position:relative; min-height:0;
+  }
+  .tile:hover{ transform:translate(-2px,-2px); box-shadow:7px 7px 0 #000; background:var(--paper); }
+  .tile:active{ transform:translate(4px,4px); box-shadow:0 0 0 #000; }
+  .tile.is-selected{
+    background:var(--yellow); transform:translate(-3px,-3px); box-shadow:9px 9px 0 #000;
+  }
+  .tile.is-selected .sel-mark{
+    position:absolute; top:12px; right:12px; min-width:46px; height:38px; padding:0 11px;
+    background:#000; color:#fff; border:3px solid #000; font-size:23px; font-weight:700; line-height:1;
+    display:flex; align-items:center; justify-content:center;
+  }
+
+  /* ============ QUESTION / FINAL ============ */
+  .stage-wrap{ padding:34px 48px 32px; gap:22px; }
+  .stage-topline{ display:flex; justify-content:center; flex:0 0 auto; }
+  .stage-pill{
+    background:#000; color:#fff; border:var(--bd); box-shadow:7px 7px 0 var(--red);
+    font-size:34px; font-weight:700; letter-spacing:.10em; padding:14px 34px; line-height:1.1; text-align:center;
+  }
+  .stage-pill.finpill{ box-shadow:7px 7px 0 var(--blue); }
+  .stage-card{
+    flex:1 1 auto; border:var(--bd); box-shadow:10px 10px 0 #000; position:relative;
+    display:flex; align-items:center; justify-content:center; padding:48px 72px; min-height:0; overflow:hidden;
+  }
+  .stage-card.qcard{ background:var(--yellow); }
+  .stage-card.fcard{ background:var(--blue); }
+  .stage-qtext{ font-size:164px; font-weight:700; line-height:1.04; letter-spacing:-.02em; text-align:center; max-width:1640px; }
+  .stage-ftext{ font-size:108px; font-weight:700; line-height:1.08; letter-spacing:-.02em; text-align:center; max-width:1660px; }
+  .stage-sticker{
+    position:absolute; top:26px; left:30px; transform:rotate(-4deg); background:var(--red); border:var(--bd3);
+    box-shadow:5px 5px 0 #000; font-size:24px; font-weight:700; padding:8px 16px; letter-spacing:.06em;
+  }
+  .stage-sticker.f{ background:var(--yellow); }
+  .stage-sticker.r{ background:var(--yellow); }
+  .stage-card.rcard{ background:var(--green); }
+  .stage-atext{ font-size:148px; font-weight:700; line-height:1.08; letter-spacing:-.02em; text-align:center; max-width:1600px; }
+  .score-card.is-buzzed{
+    transform:translate(-3px,-3px);
+    box-shadow:0 0 0 4px #000, 12px 12px 0 #000;
+  }
+  .buzz-tag{
+    display:inline-flex; align-items:center; gap:6px; margin-top:9px; background:#000; color:#fff;
+    border:3px solid #000; box-shadow:3px 3px 0 #fff; padding:5px 12px;
+    font-size:18px; font-weight:700; letter-spacing:.09em; line-height:1.2;
+  }
+  .submitted-row{ display:flex; justify-content:center; flex:0 0 auto; }
+  .submitted-pill{
+    display:inline-flex; align-items:center; gap:14px; background:#fff; border:var(--bd);
+    box-shadow:6px 6px 0 #000; padding:12px 24px; font-size:28px; font-weight:700;
+  }
+  .submitted-pill .dots{ display:inline-flex; gap:10px; align-items:center; }
+  .submitted-pill .dot{
+    width:24px; height:24px; border:3px solid #000; background:#fff; border-radius:50% !important; display:inline-block;
+  }
+
+  /* ============ HOST ============ */
+  .host-wrap{ display:flex; height:100%; }
+  .host-left{ flex:0 0 1152px; width:1152px; padding:26px 24px 24px; display:flex; flex-direction:column; gap:14px; background:var(--paper); }
+  .host-left .cat-head{
+    height:72px; min-height:72px; font-size:19px; border-width:3px; box-shadow:5px 5px 0 #000;
+    padding:8px 6px; white-space:nowrap; line-height:1.1;
+  }
+  .host-left .tile.is-selected .sel-mark{ top:8px; right:8px; min-width:38px; height:32px; padding:0 7px; font-size:19px; }
+  .host-left .cat-row{ gap:12px; }
+  .host-left .tile-grid{ gap:10px; }
+  .host-left .tile{ font-size:54px; border:var(--bd3); box-shadow:4px 4px 0 #000; }
+  .host-left .tile.is-selected{ box-shadow:7px 7px 0 #000; }
+  .host-left .scores{ height:100px; gap:12px; }
+  .host-left .score-card{ padding:12px 16px; box-shadow:5px 5px 0 #000; border:var(--bd3); }
+  .host-left .score-card .tname{ font-size:21px; }
+  .host-left .score-card .tscore{ font-size:42px; min-width:70px; height:62px; border:var(--bd3); box-shadow:3px 3px 0 #000; }
+
+  .host-panel{
+    flex:1 1 auto; background:#fff; border-left:4px solid #000; padding:11px 16px 10px;
+    display:flex; flex-direction:column; gap:6px; overflow:hidden; min-width:0;
+  }
+  .host-panel .btn{ font-size:14px; padding:0 10px; height:34px; box-shadow:4px 4px 0 #000; border:var(--bd3); }
+  .host-panel .btn:hover{ box-shadow:6px 6px 0 #000; }
+  .host-panel .btn-black{ box-shadow:4px 4px 0 #000; }
+  .host-panel .btn-black:hover{ box-shadow:6px 6px 0 #000; }
+  .host-panel .btn-next{ height:44px; font-size:16px; box-shadow:5px 5px 0 #000; align-self:stretch; }
+  .host-panel .btn-next:hover{ box-shadow:7px 7px 0 #000; }
+  .host-panel .btn-next:active{ box-shadow:0 0 0 #000; }
+  .host-panel .btn-wrong-o{ background:#fff; border:4px solid var(--red); color:#000; }
+  .stage-nav{ display:grid; grid-template-columns:118px 1fr 152px; gap:8px; align-items:center; }
+  .stage-select{
+    height:34px; border:var(--bd3); background:var(--yellow); font-weight:700; font-size:14px;
+    padding:0 10px; box-shadow:4px 4px 0 #000; width:100%; color:#000; appearance:auto;
+  }
+  .host-head{ display:flex; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:12px; height:34px; flex:0 0 auto; }
+  .host-head .htitle{ font-size:20px; font-weight:700; letter-spacing:-.02em; line-height:1.1; align-self:center; white-space:nowrap; display:flex; align-items:center; }
+  .mini-wm{ display:inline-flex; align-items:stretch; border:var(--bd3); box-shadow:3px 3px 0 #000; line-height:1; margin-right:11px; flex:0 0 auto; }
+  .mini-wm .mw-no{ background:#000; color:#fff; padding:5px 7px; font-size:16px; font-weight:700; display:flex; align-items:center; }
+  .mini-wm .mw-party{ background:var(--yellow); color:#000; padding:5px 9px 5px 6px; font-size:16px; font-weight:700; display:flex; align-items:center; }
+  .room-chip{ background:#000; color:#fff; border:var(--bd3); font-weight:700; font-size:15px; padding:4px 12px; box-shadow:4px 4px 0 var(--yellow); white-space:nowrap; align-self:center; }
+  .host-banner{
+    background:var(--yellow); border:var(--bd3); box-shadow:4px 4px 0 #000; font-weight:700;
+    font-size:15px; padding:7px 12px; line-height:1.25;
+  }
+  .util-row{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .qpanel{ border:var(--bd3); background:var(--paper); box-shadow:5px 5px 0 #000; padding:9px 12px 10px; }
+  .qpanel .qtag{ display:inline-flex; background:#000; color:#fff; font-size:12px; font-weight:700; letter-spacing:.12em; padding:4px 10px; margin-bottom:6px; }
+  .q-eyebrow{ font-size:13px; font-weight:700; letter-spacing:.08em; margin-bottom:3px; }
+  .q-text{ font-size:19px; font-weight:700; line-height:1.15; letter-spacing:-.01em; margin-bottom:5px; }
+  .q-answer{ font-size:16px; line-height:1.25; margin-bottom:6px; }
+  .q-answer .ans{ background:var(--yellow); border:2px solid #000; padding:1px 7px; font-weight:700; box-shadow:3px 3px 0 #000; display:inline-block; }
+  .q-status{ display:flex; align-items:center; gap:9px; font-size:16px; font-weight:700; margin-bottom:8px; }
+  .q-status .sq{ background:var(--green); width:16px; height:16px; }
+  .q-actions{ display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+  .q-actions .btn{ height:34px; font-size:15px; }
+  .btn-row3{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .btn-row2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .adjust-row{ display:flex; align-items:center; gap:10px; }
+  .adjust-row label{ font-size:15px; font-weight:700; }
+  .adjust-row input{
+    width:110px; height:34px; border:var(--bd3); background:#fff; font-size:16px; font-weight:700;
+    padding:0 10px; box-shadow:4px 4px 0 #000; color:#000;
+  }
+  .step-btn{ width:42px; height:34px; flex:0 0 auto; font-size:20px; }
+  .team-block{ border:var(--bd3); background:#fff; box-shadow:4px 4px 0 #000; padding:7px 10px 8px; }
+  .team-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .team-name{ font-size:17px; font-weight:700; letter-spacing:-.01em; display:flex; align-items:center; gap:9px; }
+  .team-score{ border:var(--bd3); background:var(--paper); min-width:52px; height:30px; display:flex; align-items:center; justify-content:center; font-size:19px; font-weight:700; box-shadow:3px 3px 0 #000; }
+  .team-btns{ display:grid; grid-template-columns:118px 118px 148px 1fr; gap:7px; margin-bottom:6px; }
+  .host-panel .team-btns .btn, .host-panel .player-row .btn{ height:32px; font-size:13px; box-shadow:3px 3px 0 #000; padding:0 8px; }
+  .host-panel .team-btns .btn:hover, .host-panel .player-row .btn:hover{ box-shadow:5px 5px 0 #000; }
+  .player-row{ display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; }
+  .player-row + .player-row{ margin-top:5px; }
+  .player-name{ font-size:15px; font-weight:700; display:flex; align-items:center; gap:8px; }
+  .player-name .sq{ width:11px; height:11px; border:2px solid #000; }
+  .player-actions{ display:flex; gap:7px; flex:0 0 auto; }
+  .captain-badge{ background:var(--yellow); }
+  .addteam-row{ display:flex; gap:8px; }
+  .addteam-row input{
+    flex:1 1 auto; height:34px; border:var(--bd3); background:#fff; font-size:15px; padding:0 12px;
+    box-shadow:4px 4px 0 #000; color:#000; min-width:0;
+  }
+  .host-panel .addteam-row .btn{ width:150px; flex:0 0 auto; }
+  .host-footer{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .mini-ico{ width:15px; height:15px; display:inline-block; flex:0 0 auto; }
+
+  /* ============ EDITOR ============ */
+  .editor-wrap{ position:relative; height:100%; background:var(--paper); overflow:hidden; }
+  .editor-backdrop{ position:absolute; inset:0; padding:44px 56px; display:flex; flex-direction:column; gap:18px; opacity:.55; }
+  .editor-dim{ position:absolute; inset:0; background:#000; opacity:.62; z-index:2; }
+  .dialog{
+    position:absolute; z-index:3; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:1560px; height:940px; background:#fff; border:var(--bd); box-shadow:10px 10px 0 #000;
+    display:flex; flex-direction:column; padding:26px 32px 24px;
+  }
+  .dialog-titlebar{ display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+  .dialog-title{ font-size:30px; font-weight:700; letter-spacing:-.02em; display:flex; align-items:center; gap:14px; }
+  .dialog-title .ttag{ background:#000; color:#fff; font-size:13px; letter-spacing:.14em; padding:6px 12px; box-shadow:4px 4px 0 var(--yellow); }
+  .icon-btn{
+    width:48px; height:48px; border:var(--bd3); background:var(--red); font-size:24px; font-weight:700; line-height:1;
+    box-shadow:4px 4px 0 #000; display:flex; align-items:center; justify-content:center; flex:0 0 auto;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .icon-btn:hover{ transform:translate(-2px,-2px); box-shadow:6px 6px 0 #000; }
+  .icon-btn:active{ transform:translate(4px,4px); box-shadow:0 0 0 #000; }
+  .field-row{ display:flex; align-items:center; gap:16px; margin-bottom:18px; }
+  .field-row label{ font-size:19px; font-weight:700; flex:0 0 auto; }
+  .text-input{
+    flex:1 1 auto; height:52px; border:var(--bd3); background:var(--paper); font-size:19px; font-weight:700;
+    padding:0 16px; box-shadow:4px 4px 0 #000; color:#000; min-width:0;
+  }
+  .tabs{ display:flex; gap:12px; margin-bottom:20px; }
+  .tab{
+    border:var(--bd3); background:#fff; font-size:19px; font-weight:700; padding:12px 26px;
+    box-shadow:4px 4px 0 #000; transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .tab:hover{ transform:translate(-2px,-2px); box-shadow:6px 6px 0 #000; }
+  .tab:active{ transform:translate(3px,3px); box-shadow:0 0 0 #000; }
+  .tab.is-active{ background:var(--yellow); box-shadow:6px 6px 0 #000; transform:translate(-2px,-2px); }
+  .editor-body{ flex:1 1 auto; display:flex; gap:24px; min-height:0; margin-bottom:20px; }
+  .board-list{ flex:0 0 348px; width:348px; display:flex; flex-direction:column; gap:16px; }
+  .board-item{
+    border:var(--bd3); background:#fff; text-align:left; padding:24px 18px; font-size:19px; font-weight:700;
+    box-shadow:4px 4px 0 #000; display:flex; align-items:center; gap:10px;
+    transition:transform 100ms ease, box-shadow 100ms ease; line-height:1.2; width:100%;
+  }
+  .board-item:hover{ transform:translate(-2px,-2px); box-shadow:6px 6px 0 #000; }
+  .board-item:active{ transform:translate(3px,3px); box-shadow:0 0 0 #000; }
+  .board-item.is-selected{ background:var(--yellow); box-shadow:inset 10px 0 0 #000, 6px 6px 0 #000; }
+  .board-list-btns{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:4px; }
+  .boost-legend{ margin-top:auto; border:var(--bd3); background:var(--paper); box-shadow:4px 4px 0 #000; padding:14px; }
+  .legend-cell{
+    border:var(--bd3); background:#fff; box-shadow:3px 3px 0 #000; padding:10px 12px; position:relative; overflow:hidden;
+    display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start;
+  }
+  .legend-ev{ font-size:25px; font-weight:700; line-height:1; display:block; margin-bottom:5px; }
+  .legend-eq{ font-size:15px; line-height:1.2; display:block; }
+  .legend-boost{
+    position:absolute; top:0; right:0; width:34px; height:34px; background:var(--yellow);
+    border-left:var(--bd3); border-bottom:var(--bd3); display:flex; align-items:center; justify-content:center;
+    font-size:19px; font-weight:700;
+  }
+  .boost-legend p{ font-size:16px; font-weight:700; margin-top:10px; line-height:1.3; }
+  .board-list-btns .btn{ height:50px; font-size:17px; box-shadow:5px 5px 0 #000; border:var(--bd3); }
+  .editor-right{ flex:1 1 auto; display:flex; flex-direction:column; gap:14px; min-width:0; }
+  .form-row2{ display:grid; grid-template-columns:1fr 240px; gap:16px; }
+  .form-field label{ display:block; font-size:16px; font-weight:700; letter-spacing:.04em; margin-bottom:8px; }
+  .form-field .text-input{ width:100%; height:50px; font-size:18px; }
+  .hint-bar{
+    border:var(--bd3); background:var(--paper); box-shadow:4px 4px 0 #000; font-size:17px; font-weight:700;
+    padding:11px 16px; display:flex; align-items:center; gap:12px; line-height:1.3;
+  }
+  .edit-grid{ flex:1 1 auto; display:flex; flex-direction:column; gap:10px; min-height:0; }
+  .edit-cat-row{ display:grid; grid-template-columns:repeat(5,1fr); gap:10px; flex:0 0 auto; }
+  .edit-cat{
+    border:var(--bd3); height:58px; font-size:20px; font-weight:700; box-shadow:4px 4px 0 #000;
+    display:flex; align-items:center; justify-content:center; padding:6px 8px; text-align:center; line-height:1.1;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .edit-cat:hover{ transform:translate(-2px,-2px); box-shadow:6px 6px 0 #000; }
+  .edit-cat:active{ transform:translate(3px,3px); box-shadow:0 0 0 #000; }
+  .edit-cells{ flex:1 1 auto; display:grid; grid-template-columns:repeat(5,1fr); grid-template-rows:repeat(5,1fr); gap:10px; min-height:0; }
+  .edit-cell{
+    border:var(--bd3); background:#fff; text-align:left; padding:10px 12px; position:relative; overflow:hidden;
+    box-shadow:3px 3px 0 #000; transition:transform 100ms ease, box-shadow 100ms ease, background 100ms ease; min-height:0;
+    display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start;
+  }
+  .edit-cell:hover{ transform:translate(-2px,-2px); box-shadow:5px 5px 0 #000; background:var(--paper); }
+  .edit-cell:active{ transform:translate(3px,3px); box-shadow:0 0 0 #000; }
+  .edit-cell .ev{ font-size:25px; font-weight:700; line-height:1; display:block; margin-bottom:5px; }
+  .edit-cell .eq{ font-size:15px; line-height:1.2; display:block; }
+  .edit-cell .boost{
+    position:absolute; top:0; right:0; width:34px; height:34px; background:var(--yellow); border-left:var(--bd3); border-bottom:var(--bd3);
+    display:flex; align-items:center; justify-content:center; font-size:19px; font-weight:700;
+  }
+  .dialog-footer{ display:flex; justify-content:flex-end; gap:14px; flex:0 0 auto; }
+  .dialog-footer .btn{ height:56px; padding:0 38px; font-size:20px; border:var(--bd3); }
+  .btn-save{ background:#000; color:#fff; box-shadow:6px 6px 0 #000; min-width:190px; }
+  .btn-save:hover{ box-shadow:8px 8px 0 #000; }
+  .btn-save:active{ box-shadow:0 0 0 #000; }
+
+  /* ============ BUZZER ============ */
+  .buzzer-wrap{ height:100%; display:flex; flex-direction:column; gap:16px; padding:20px; position:relative; z-index:2; }
+  .phone-status{ border:var(--bd); background:#fff; box-shadow:6px 6px 0 #000; padding:14px 18px; }
+  .phone-conn{ display:flex; align-items:center; gap:11px; font-size:20px; font-weight:700; margin-bottom:6px; }
+  .phone-conn .sq{ background:var(--green); width:18px; height:18px; }
+  .phone-session{ font-size:17px; font-weight:700; line-height:1.25; }
+  .phone-session span{ background:var(--yellow); border:2px solid #000; padding:0 6px; box-shadow:3px 3px 0 #000; display:inline-block; }
+  .buzz-zone{ flex:1 1 auto; position:relative; display:flex; min-height:0; }
+  .buzz-btn{
+    flex:1 1 auto; width:100%; border:var(--bd); background:var(--red); color:#000; box-shadow:9px 9px 0 #000;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+    transition:transform 100ms ease, box-shadow 100ms ease; min-height:0; padding:20px;
+  }
+  .buzz-btn:hover{ transform:translate(-2px,-2px); box-shadow:11px 11px 0 #000; }
+  .buzz-btn:active{ transform:translate(6px,6px); box-shadow:0 0 0 #000; background:var(--orange); }
+  .buzz-word{ font-size:92px; font-weight:700; letter-spacing:.04em; line-height:1; }
+  .buzz-sub{ font-size:20px; font-weight:700; letter-spacing:.22em; background:#000; color:#fff; padding:7px 16px; border:3px solid #000; }
+  .buzz-sticker{
+    position:absolute; top:-14px; right:14px; z-index:3; transform:rotate(5deg); background:var(--yellow);
+    border:var(--bd3); box-shadow:4px 4px 0 #000; font-size:16px; font-weight:700; letter-spacing:.08em; padding:7px 14px;
+  }
+  .phone-footer{
+    border:var(--bd); background:var(--orange); box-shadow:6px 6px 0 #000; padding:16px 18px;
+    display:flex; align-items:center; justify-content:space-between; gap:14px; flex:0 0 auto;
+  }
+  .phone-team{ font-size:22px; font-weight:700; line-height:1.1; letter-spacing:-.02em; white-space:nowrap; }
+  .captain-badge2{ background:#000; color:#fff; border:3px solid #000; box-shadow:4px 4px 0 #fff; font-size:16px; font-weight:700; letter-spacing:.08em; padding:8px 14px; white-space:nowrap; }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{ transition:none !important; animation:none !important; }
+    .btn:hover,.tile:hover,.tab:hover,.board-item:hover,.edit-cell:hover,.edit-cat:hover,.icon-btn:hover,.buzz-btn:hover{ transform:none !important; }
+    .btn:active,.tile:active,.tab:active,.board-item:active,.edit-cell:active,.edit-cat:active,.icon-btn:active,.buzz-btn:active{ transform:none !important; }
+    .welcome-tag,.stage-sticker,.buzz-sticker{ transform:none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= WELCOME ================= -->
+<section class="screen screen-desktop" data-screen="welcome" aria-label="Lobby">
+  <div class="deco-sq" style="width:180px;height:180px;background:var(--blue);top:104px;right:24px;"></div>
+  <svg class="star" style="bottom:210px;right:46px;width:52px;height:52px;" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2 L62 38 L100 38 L69 60 L81 98 L50 74 L19 98 L31 60 L0 38 L38 38 Z" fill="#4CAF50" stroke="#000" stroke-width="5"/></svg>
+  <div class="wrap welcome-wrap">
+    <div class="welcome-main">
+      <div class="welcome-left">
+        <div class="wordmark" aria-label="NoParty"><span class="wm-no">No</span><span class="wm-party">Party</span></div>
+        <div class="session-name"><span class="hl">Sample Game Night</span></div>
+        <div class="room-block">
+          <div class="room-label">ROOM CODE</div>
+          <div class="room-code">PARTY</div>
+        </div>
+        <div class="join-cue"><span class="sq" style="background:var(--green);"></span> Scan to join</div>
+      </div>
+      <div class="welcome-right">
+        <div class="qr-card">
+          <span class="tag">Scan to join</span>
+          <div class="qr-frame" role="img" aria-label="QR code to join the game">
+            <svg width="300" height="300" viewBox="0 0 25 25" shape-rendering="crispEdges" aria-hidden="true">
+              <rect x="0" y="0" width="25" height="25" fill="#FFFFFF"/>
+              <g fill="#000000">
+                <rect x="0" y="0" width="7" height="7"/><rect x="18" y="0" width="7" height="7"/><rect x="0" y="18" width="7" height="7"/>
+                <rect x="2" y="2" width="3" height="3"/><rect x="20" y="2" width="3" height="3"/><rect x="2" y="20" width="3" height="3"/>
+                <path d="M8 0h1v1H8z M10 0h1v1H10z M13 0h1v1H13z M15 0h1v1H15z
+                  M7 1h1v1H7z M9 1h1v1H9z M11 1h1v1H11z M12 1h1v1H12z M14 1h1v1H14z M16 1h1v1H16z
+                  M8 2h1v1H8z M9 2h1v1H9z M13 2h1v1H13z M15 2h1v1H15z M17 2h1v1H17z
+                  M7 3h1v1H7z M10 3h1v1H10z M12 3h1v1H12z M16 3h1v1H16z
+                  M8 4h1v1H8z M11 4h1v1H11z M14 4h1v1H14z M17 4h1v1H17z
+                  M9 5h1v1H9z M10 5h1v1H10z M15 5h1v1H15z M16 5h1v1H16z
+                  M7 6h1v1H7z M12 6h1v1H12z M13 6h1v1H13z M17 6h1v1H17z
+                  M1 7h1v1H1z M3 7h1v1H3z M5 7h1v1H5z M8 7h1v1H8z M10 7h1v1H10z M12 7h1v1H12z M14 7h1v1H14z M17 7h1v1H17z M19 7h1v1H19z M22 7h1v1H22z M24 7h1v1H24z
+                  M0 8h1v1H0z M2 8h1v1H2z M6 8h1v1H6z M9 8h1v1H9z M11 8h1v1H11z M15 8h1v1H15z M18 8h1v1H18z M21 8h1v1H21z M23 8h1v1H23z
+                  M2 9h1v1H2z M4 9h1v1H4z M7 9h1v1H7z M9 9h1v1H9z M13 9h1v1H13z M16 9h1v1H16z M20 9h1v1H20z M24 9h1v1H24z
+                  M1 10h1v1H1z M5 10h1v1H5z M8 10h1v1H8z M12 10h1v1H12z M14 10h1v1H14z M17 10h1v1H17z M19 10h1v1H19z M22 10h1v1H22z
+                  M3 11h1v1H3z M4 11h1v1H4z M9 11h1v1H9z M10 11h1v1H10z M15 11h1v1H15z M18 11h1v1H18z M23 11h1v1H23z M24 11h1v1H24z
+                  M0 12h1v1H0z M5 12h1v1H5z M7 12h1v1H7z M13 12h1v1H13z M16 12h1v1H16z M20 12h1v1H20z M21 12h1v1H21z
+                  M2 13h1v1H2z M6 13h1v1H6z M8 13h1v1H8z M11 13h1v1H11z M14 13h1v1H14z M18 13h1v1H18z M22 13h1v1H22z M24 13h1v1H24z
+                  M1 14h1v1H1z M4 14h1v1H4z M9 14h1v1H9z M12 14h1v1H12z M17 14h1v1H17z M19 14h1v1H19z M23 14h1v1H23z
+                  M0 15h1v1H0z M3 15h1v1H3z M7 15h1v1H7z M10 15h1v1H10z M15 15h1v1H15z M16 15h1v1H16z M21 15h1v1H21z M24 15h1v1H24z
+                  M2 16h1v1H2z M5 16h1v1H5z M11 16h1v1H11z M13 16h1v1H13z M18 16h1v1H18z M20 16h1v1H20z
+                  M1 17h1v1H1z M6 17h1v1H6z M9 17h1v1H9z M14 17h1v1H14z M17 17h1v1H17z M22 17h1v1H22z
+                  M8 18h1v1H8z M11 18h1v1H11z M14 18h1v1H14z M19 18h1v1H19z M22 18h1v1H22z
+                  M8 19h1v1H8z M10 19h1v1H10z M16 19h1v1H16z M20 19h1v1H20z M23 19h1v1H23z
+                  M9 20h1v1H9z M12 20h1v1H12z M15 20h1v1H15z M18 20h1v1H18z M21 20h1v1H21z
+                  M7 21h1v1H7z M13 21h1v1H13z M17 21h1v1H17z M22 21h1v1H22z M24 21h1v1H24z
+                  M8 22h1v1H8z M10 22h1v1H10z M14 22h1v1H14z M19 22h1v1H19z M23 22h1v1H23z
+                  M11 23h1v1H11z M16 23h1v1H16z M18 23h1v1H18z M20 23h1v1H20z
+                  M7 24h1v1H7z M9 24h1v1H9z M15 24h1v1H15z M22 24h1v1H22z"/>
+              </g>
+              <g fill="#FFFFFF">
+                <rect x="1" y="1" width="5" height="5"/><rect x="19" y="1" width="5" height="5"/><rect x="1" y="19" width="5" height="5"/>
+              </g>
+              <g fill="#000000">
+                <rect x="2" y="2" width="3" height="3"/><rect x="20" y="2" width="3" height="3"/><rect x="2" y="20" width="3" height="3"/>
+              </g>
+            </svg>
+          </div>
+          <div class="qr-urls">
+            <div class="url-main">https://noparty.example.com/?room=PARTY</div>
+            <div class="url-local">Local fallback: http://192.168.1.20:8080/?room=PARTY</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="roster">
+      <div class="roster-card">
+        <div class="roster-head" style="background:var(--yellow);"><span class="sq" style="background:#fff;"></span> Quizzy Quokkas</div>
+        <div class="roster-players"><span class="player-dot" style="background:var(--yellow);"></span><span>Alice</span><span>·</span><span>Ava</span></div>
+      </div>
+      <div class="roster-card">
+        <div class="roster-head" style="background:var(--orange);"><span class="sq" style="background:#fff;"></span> The Snack Pack</div>
+        <div class="roster-players"><span class="player-dot" style="background:var(--orange);"></span><span>Bob</span></div>
+      </div>
+      <div class="roster-card">
+        <div class="roster-head" style="background:var(--blue);"><span class="sq" style="background:#fff;"></span> Neon Narwhals</div>
+        <div class="roster-players"><span class="player-dot" style="background:var(--blue);"></span><span>Cara</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BOARD ================= -->
+<section class="screen screen-desktop" data-screen="board" aria-label="Game board">
+  <div class="wrap board-wrap">
+    <div class="cat-row">
+      <div class="cat-head c1">Snack Attack</div>
+      <div class="cat-head c2">Animal Antics</div>
+      <div class="cat-head c3">Cartoon Chaos</div>
+      <div class="cat-head c4">Everyday Objects</div>
+      <div class="cat-head c5">Silly Science</div>
+    </div>
+    <div class="tile-grid" role="group" aria-label="Questions">
+      <button type="button" class="tile" aria-label="Snack Attack, 100">100</button>
+      <button type="button" class="tile is-selected" aria-label="Animal Antics · 100" aria-pressed="true">100<span class="sel-mark" aria-hidden="true">★</span></button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 100">100</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 100">100</button>
+      <button type="button" class="tile" aria-label="Silly Science, 100">100</button>
+      <button type="button" class="tile" aria-label="Snack Attack, 200">200</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 200">200</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 200">200</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 200">200</button>
+      <button type="button" class="tile" aria-label="Silly Science, 200">200</button>
+      <button type="button" class="tile" aria-label="Snack Attack, 300">300</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 300">300</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 300">300</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 300">300</button>
+      <button type="button" class="tile" aria-label="Silly Science, 300">300</button>
+      <button type="button" class="tile" aria-label="Snack Attack, 400">400</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 400">400</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 400">400</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 400">400</button>
+      <button type="button" class="tile" aria-label="Silly Science, 400">400</button>
+      <button type="button" class="tile" aria-label="Snack Attack, 500">500</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 500">500</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 500">500</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 500">500</button>
+      <button type="button" class="tile" aria-label="Silly Science, 500">500</button>
+    </div>
+    <div class="scores">
+      <div class="score-card sc-yellow"><div class="tname">Quizzy Quokkas</div><div class="tscore">0</div></div>
+      <div class="score-card sc-orange"><div class="tname">The Snack Pack</div><div class="tscore">0</div></div>
+      <div class="score-card sc-blue"><div class="tname">Neon Narwhals</div><div class="tscore">0</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= QUESTION ================= -->
+<section class="screen screen-desktop" data-screen="question" aria-label="Question">
+  <svg class="star" style="top:26px;right:40px;width:58px;height:58px;" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2 L62 38 L100 38 L69 60 L81 98 L50 74 L19 98 L31 60 L0 38 L38 38 Z" fill="#FF9800" stroke="#000" stroke-width="5"/></svg>
+  <div class="wrap stage-wrap">
+    <div class="stage-topline"><div class="stage-pill">ANIMAL ANTICS · 100</div></div>
+    <div class="stage-card qcard">
+      <div class="stage-sticker">QUESTION!</div>
+      <p class="stage-qtext">How many hearts does an octopus have?</p>
+    </div>
+    <div class="scores">
+      <div class="score-card sc-yellow"><div class="tname">Quizzy Quokkas</div><div class="tscore">0</div></div>
+      <div class="score-card sc-orange"><div class="tname">The Snack Pack</div><div class="tscore">0</div></div>
+      <div class="score-card sc-blue"><div class="tname">Neon Narwhals</div><div class="tscore">0</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BUZZED ================= -->
+<section class="screen screen-desktop" data-screen="buzzed" aria-label="Question, team buzzed in">
+  <svg class="star" style="top:26px;right:40px;width:58px;height:58px;" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2 L62 38 L100 38 L69 60 L81 98 L50 74 L19 98 L31 60 L0 38 L38 38 Z" fill="#FF9800" stroke="#000" stroke-width="5"/></svg>
+  <div class="wrap stage-wrap">
+    <div class="stage-topline"><div class="stage-pill">ANIMAL ANTICS · 100</div></div>
+    <div class="stage-card qcard">
+      <div class="stage-sticker">BUZZED IN!</div>
+      <p class="stage-qtext">How many hearts does an octopus have?</p>
+    </div>
+    <div class="scores">
+      <div class="score-card sc-yellow"><div class="tname">Quizzy Quokkas</div><div class="tscore">0</div></div>
+      <div class="score-card sc-orange is-buzzed" aria-label="The Snack Pack, buzzed in">
+        <div><div class="tname">The Snack Pack</div><span class="buzz-tag">★ BUZZED IN - BOB</span></div>
+        <div class="tscore">0</div>
+      </div>
+      <div class="score-card sc-blue"><div class="tname">Neon Narwhals</div><div class="tscore">0</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= REVEAL ================= -->
+<section class="screen screen-desktop" data-screen="reveal" aria-label="Answer revealed">
+  <svg class="star" style="top:26px;right:40px;width:58px;height:58px;" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2 L62 38 L100 38 L69 60 L81 98 L50 74 L19 98 L31 60 L0 38 L38 38 Z" fill="#FF5252" stroke="#000" stroke-width="5"/></svg>
+  <div class="wrap stage-wrap">
+    <div class="stage-topline"><div class="stage-pill">ANIMAL ANTICS · 100</div></div>
+    <div class="stage-card rcard">
+      <div class="stage-sticker r">ANSWER!</div>
+      <p class="stage-atext">Three - two for the gills, one for the body.</p>
+    </div>
+    <div class="scores">
+      <div class="score-card sc-yellow"><div class="tname">Quizzy Quokkas</div><div class="tscore">0</div></div>
+      <div class="score-card sc-orange"><div class="tname">The Snack Pack</div><div class="tscore">0</div></div>
+      <div class="score-card sc-blue"><div class="tname">Neon Narwhals</div><div class="tscore">0</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FINAL ================= -->
+<section class="screen screen-desktop" data-screen="final" aria-label="Final Question">
+  <svg class="star" style="top:26px;left:40px;width:58px;height:58px;" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2 L62 38 L100 38 L69 60 L81 98 L50 74 L19 98 L31 60 L0 38 L38 38 Z" fill="#FFEB3B" stroke="#000" stroke-width="5"/></svg>
+  <div class="wrap stage-wrap">
+    <div class="stage-topline"><div class="stage-pill finpill">PARTY LEGEND · FINAL QUESTION</div></div>
+    <div class="stage-card fcard">
+      <div class="stage-sticker f">FINAL!</div>
+      <p class="stage-ftext">According to party legend, what do you call a session that loads without a single error?</p>
+    </div>
+    <div class="submitted-row">
+      <div class="submitted-pill"><span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span> 0 / 3 submitted</div>
+    </div>
+    <div class="scores">
+      <div class="score-card sc-yellow"><div class="tname">Quizzy Quokkas</div><div class="tscore">0</div></div>
+      <div class="score-card sc-orange"><div class="tname">The Snack Pack</div><div class="tscore">0</div></div>
+      <div class="score-card sc-blue"><div class="tname">Neon Narwhals</div><div class="tscore">0</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= HOST ================= -->
+<section class="screen screen-desktop" data-screen="host" aria-label="Host view">
+  <div class="host-wrap">
+    <div class="host-left">
+      <div class="cat-row">
+        <div class="cat-head c1">Snack Attack</div>
+        <div class="cat-head c2">Animal Antics</div>
+        <div class="cat-head c3">Cartoon Chaos</div>
+        <div class="cat-head c4">Everyday Objects</div>
+        <div class="cat-head c5">Silly Science</div>
+      </div>
+      <div class="tile-grid" role="group" aria-label="Board preview">
+        <button type="button" class="tile" aria-label="Snack Attack, 100">100</button>
+        <button type="button" class="tile is-selected" aria-label="Animal Antics, 100" aria-pressed="true">100<span class="sel-mark" aria-hidden="true">★</span></button>
+        <button type="button" class="tile" aria-label="Cartoon Chaos, 100">100</button>
+        <button type="button" class="tile" aria-label="Everyday Objects, 100">100</button>
+        <button type="button" class="tile" aria-label="Silly Science, 100">100</button>
+        <button type="button" class="tile" aria-label="Snack Attack, 200">200</button>
+        <button type="button" class="tile" aria-label="Animal Antics, 200">200</button>
+        <button type="button" class="tile" aria-label="Cartoon Chaos, 200">200</button>
+        <button type="button" class="tile" aria-label="Everyday Objects, 200">200</button>
+        <button type="button" class="tile" aria-label="Silly Science, 200">200</button>
+        <button type="button" class="tile" aria-label="Snack Attack, 300">300</button>
+        <button type="button" class="tile" aria-label="Animal Antics, 300">300</button>
+        <button type="button" class="tile" aria-label="Cartoon Chaos, 300">300</button>
+        <button type="button" class="tile" aria-label="Everyday Objects, 300">300</button>
+        <button type="button" class="tile" aria-label="Silly Science, 300">300</button>
+        <button type="button" class="tile" aria-label="Snack Attack, 400">400</button>
+        <button type="button" class="tile" aria-label="Animal Antics, 400">400</button>
+        <button type="button" class="tile" aria-label="Cartoon Chaos, 400">400</button>
+        <button type="button" class="tile" aria-label="Everyday Objects, 400">400</button>
+        <button type="button" class="tile" aria-label="Silly Science, 400">400</button>
+        <button type="button" class="tile" aria-label="Snack Attack, 500">500</button>
+        <button type="button" class="tile" aria-label="Animal Antics, 500">500</button>
+        <button type="button" class="tile" aria-label="Cartoon Chaos, 500">500</button>
+        <button type="button" class="tile" aria-label="Everyday Objects, 500">500</button>
+        <button type="button" class="tile" aria-label="Silly Science, 500">500</button>
+      </div>
+      <div class="scores">
+        <div class="score-card sc-yellow"><div class="tname">Quizzy Quokkas</div><div class="tscore">0</div></div>
+        <div class="score-card sc-orange"><div class="tname">The Snack Pack</div><div class="tscore">0</div></div>
+        <div class="score-card sc-blue"><div class="tname">Neon Narwhals</div><div class="tscore">0</div></div>
+      </div>
+    </div>
+
+    <div class="host-panel">
+      <div class="stage-nav">
+        <button type="button" class="btn">← Previous</button>
+        <select class="stage-select" aria-label="Stage">
+          <option>Board 1 of 3 · Warm-Up Round</option>
+          <option>Board 2 of 3 · Main Event</option>
+          <option>Board 3 of 3 · Last Call</option>
+          <option>Final Question</option>
+        </select>
+        <button type="button" class="btn btn-yellow btn-next">Next stage →</button>
+      </div>
+
+      <div class="host-head">
+        <div class="htitle"><span class="mini-wm" aria-hidden="true"><span class="mw-no">No</span><span class="mw-party">Party</span></span><span>Host - Sample Game Night</span></div>
+        <div class="room-chip">Room: PARTY</div>
+      </div>
+
+      <div class="host-banner">Board 1/3: Warm-Up Round - pick a question.</div>
+
+      <div class="util-row">
+        <button type="button" class="btn"><svg class="mini-ico" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="8" height="8" fill="#000"/><rect x="3" y="3" width="4" height="4" fill="#fff"/><rect x="11" y="1" width="8" height="8" fill="#000"/><rect x="13" y="3" width="4" height="4" fill="#fff"/><rect x="1" y="11" width="8" height="8" fill="#000"/><rect x="3" y="13" width="4" height="4" fill="#fff"/><rect x="11" y="11" width="3" height="3" fill="#000"/><rect x="16" y="16" width="3" height="3" fill="#000"/><rect x="16" y="11" width="3" height="3" fill="#000"/></svg> Show join QR</button>
+        <button type="button" class="btn btn-blue">▶ Start tunnel</button>
+        <button type="button" class="btn">◎ Test buzzers</button>
+      </div>
+
+      <div class="qpanel">
+        <span class="qtag">CURRENT QUESTION</span>
+        <div class="q-eyebrow">Animal Antics · 100 · text</div>
+        <p class="q-text">How many hearts does an octopus have?</p>
+        <p class="q-answer"><span class="ans">Three - two for the gills, one for the body.</span></p>
+        <div class="q-status"><span class="sq" aria-hidden="true"></span> Buzzers open. <span style="font-size:12px;letter-spacing:.1em;background:#000;color:#fff;padding:3px 8px;">OPEN</span></div>
+        <div class="q-actions">
+          <button type="button" class="btn">← Close question</button>
+          <button type="button" class="btn">◉ Show answer</button>
+          <button type="button" class="btn btn-green">✓ Correct</button>
+          <button type="button" class="btn btn-wrong-o">✕ Wrong</button>
+        </div>
+      </div>
+
+      <div class="btn-row3">
+        <button type="button" class="btn btn-black btn-dark">⬢ Close buzzers</button>
+        <button type="button" class="btn">❚❚ Pause</button>
+        <button type="button" class="btn">↺ Replay</button>
+      </div>
+      <div class="btn-row2">
+        <button type="button" class="btn">■ Stop</button>
+        <button type="button" class="btn">♫ Spotify</button>
+      </div>
+
+      <div class="adjust-row">
+        <label for="adjust-points">Adjust points:</label>
+        <input id="adjust-points" type="number" value="100" aria-label="Adjust points">
+        <button type="button" class="btn step-btn" aria-label="Decrease points">−</button>
+        <button type="button" class="btn step-btn" aria-label="Increase points">+</button>
+      </div>
+
+      <div class="team-block">
+        <div class="team-head">
+          <div class="team-name"><span class="sq" style="background:var(--yellow);"></span> Quizzy Quokkas</div>
+          <div class="team-score" aria-label="Score 0">0</div>
+        </div>
+        <div class="team-btns">
+          <button type="button" class="btn" aria-label="Decrease Quizzy Quokkas score">−</button>
+          <button type="button" class="btn" aria-label="Increase Quizzy Quokkas score">+</button>
+          <button type="button" class="btn">✎ Rename</button>
+          <button type="button" class="btn btn-red">✕ Remove</button>
+        </div>
+        <div class="player-row">
+          <span class="player-name"><span class="sq" style="background:var(--green);"></span> Alice</span>
+          <span class="player-actions"><button type="button" class="btn captain-badge">★ Make captain</button><button type="button" class="btn">⇥ Kick</button></span>
+        </div>
+        <div class="player-row">
+          <span class="player-name"><span class="sq" style="background:var(--green);"></span> Ava</span>
+          <span class="player-actions"><button type="button" class="btn captain-badge">★ Make captain</button><button type="button" class="btn">⇥ Kick</button></span>
+        </div>
+      </div>
+
+      <div class="team-block">
+        <div class="team-head">
+          <div class="team-name"><span class="sq" style="background:var(--orange);"></span> The Snack Pack</div>
+          <div class="team-score" aria-label="Score 0">0</div>
+        </div>
+        <div class="team-btns">
+          <button type="button" class="btn" aria-label="Decrease The Snack Pack score">−</button>
+          <button type="button" class="btn" aria-label="Increase The Snack Pack score">+</button>
+          <button type="button" class="btn">✎ Rename</button>
+          <button type="button" class="btn btn-red">✕ Remove</button>
+        </div>
+        <div class="player-row">
+          <span class="player-name"><span class="sq" style="background:var(--green);"></span> Bob</span>
+          <span class="player-actions"><button type="button" class="btn captain-badge">★ Make captain</button><button type="button" class="btn">⇥ Kick</button></span>
+        </div>
+      </div>
+
+      <div class="team-block">
+        <div class="team-head">
+          <div class="team-name"><span class="sq" style="background:var(--blue);"></span> Neon Narwhals</div>
+          <div class="team-score" aria-label="Score 0">0</div>
+        </div>
+        <div class="team-btns">
+          <button type="button" class="btn" aria-label="Decrease Neon Narwhals score">−</button>
+          <button type="button" class="btn" aria-label="Increase Neon Narwhals score">+</button>
+          <button type="button" class="btn">✎ Rename</button>
+          <button type="button" class="btn btn-red">✕ Remove</button>
+        </div>
+        <div class="player-row">
+          <span class="player-name"><span class="sq" style="background:var(--green);"></span> Cara</span>
+          <span class="player-actions"><button type="button" class="btn captain-badge">★ Make captain</button><button type="button" class="btn">⇥ Kick</button></span>
+        </div>
+      </div>
+
+      <div class="addteam-row">
+        <input type="text" placeholder="New team name" aria-label="New team name">
+        <button type="button" class="btn btn-blue">+ Add team</button>
+      </div>
+
+      <div class="host-footer">
+        <button type="button" class="btn">⚙ Settings…</button>
+        <button type="button" class="btn btn-red">↺ Reset to lobby…</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= EDITOR ================= -->
+<section class="screen screen-desktop" data-screen="editor" aria-label="Session editor">
+  <div class="editor-wrap">
+    <div class="editor-backdrop" aria-hidden="true">
+      <div class="cat-row">
+        <div class="cat-head c1">Snack Attack</div><div class="cat-head c2">Animal Antics</div><div class="cat-head c3">Cartoon Chaos</div><div class="cat-head c4">Everyday Objects</div><div class="cat-head c5">Silly Science</div>
+      </div>
+      <div class="tile-grid">
+        <div class="tile">100</div><div class="tile">100</div><div class="tile">100</div><div class="tile">100</div><div class="tile">100</div>
+        <div class="tile">200</div><div class="tile">200</div><div class="tile">200</div><div class="tile">200</div><div class="tile">200</div>
+        <div class="tile">300</div><div class="tile">300</div><div class="tile">300</div><div class="tile">300</div><div class="tile">300</div>
+        <div class="tile">400</div><div class="tile">400</div><div class="tile">400</div><div class="tile">400</div><div class="tile">400</div>
+        <div class="tile">500</div><div class="tile">500</div><div class="tile">500</div><div class="tile">500</div><div class="tile">500</div>
+      </div>
+    </div>
+    <div class="editor-dim"></div>
+
+    <div class="dialog" role="dialog" aria-label="Edit session - Sample Game Night">
+      <div class="dialog-titlebar">
+        <div class="dialog-title"><span class="ttag">EDIT</span> Edit session - Sample Game Night</div>
+        <button type="button" class="icon-btn" aria-label="Close editor">✕</button>
+      </div>
+
+      <div class="field-row">
+        <label for="session-name-input">Session name</label>
+        <input id="session-name-input" class="text-input" type="text" value="Sample Game Night">
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Editor sections">
+        <button type="button" class="tab" role="tab" aria-selected="false">Teams</button>
+        <button type="button" class="tab is-active" role="tab" aria-selected="true">Boards</button>
+        <button type="button" class="tab" role="tab" aria-selected="false">Final Question</button>
+      </div>
+
+      <div class="editor-body">
+        <div class="board-list" role="radiogroup" aria-label="Boards">
+          <button type="button" class="board-item is-selected" role="radio" aria-checked="true"><span>Warm-Up Round (×1)</span></button>
+          <button type="button" class="board-item" role="radio" aria-checked="false"><span>Main Event (×2)</span></button>
+          <button type="button" class="board-item" role="radio" aria-checked="false"><span>Last Call (×3)</span></button>
+          <div class="board-list-btns">
+            <button type="button" class="btn btn-blue">+ Add board</button>
+            <button type="button" class="btn btn-red">✕ Remove</button>
+          </div>
+          <div class="boost-legend">
+            <div class="legend-cell"><span class="legend-ev">100</span><span class="legend-eq">How many hearts does…</span><span class="legend-boost" aria-hidden="true">★</span></div>
+            <p>★ Boosted question</p>
+          </div>
+        </div>
+
+        <div class="editor-right">
+          <div class="form-row2">
+            <div class="form-field">
+              <label for="board-name-input">Board name</label>
+              <input id="board-name-input" class="text-input" type="text" value="Warm-Up Round">
+            </div>
+            <div class="form-field">
+              <label for="multiplier-input">Multiplier</label>
+              <input id="multiplier-input" class="text-input" type="text" value="1.00" inputmode="decimal">
+            </div>
+          </div>
+
+          <div class="hint-bar"><span class="sq" style="background:var(--yellow);"></span> Click a category name to rename it, or a question to edit it.</div>
+
+          <div class="edit-grid">
+            <div class="edit-cat-row">
+              <button type="button" class="edit-cat c1">Snack Attack</button>
+              <button type="button" class="edit-cat c2">Animal Antics</button>
+              <button type="button" class="edit-cat c3">Cartoon Chaos</button>
+              <button type="button" class="edit-cat c4">Everyday Objects</button>
+              <button type="button" class="edit-cat c5">Silly Science</button>
+            </div>
+            <div class="edit-cells">
+              <button type="button" class="edit-cell"><span class="ev">100</span><span class="eq">What colour is a…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">100</span><span class="eq">How many hearts does…</span><span class="boost" aria-label="Boost">★</span></button>
+              <button type="button" class="edit-cell"><span class="ev">100</span><span class="eq">New question</span></button>
+              <button type="button" class="edit-cell"><span class="ev">100</span><span class="eq">Which object spins…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">100</span><span class="eq">What makes bubbles…</span></button>
+
+              <button type="button" class="edit-cell"><span class="ev">200</span><span class="eq">Name this snack…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">200</span><span class="eq">How many legs does…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">200</span><span class="eq">New question</span><span class="boost" aria-label="Boost">★</span></button>
+              <button type="button" class="edit-cell"><span class="ev">200</span><span class="eq">What is this everyday…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">200</span><span class="eq">Why is the sky…</span></button>
+
+              <button type="button" class="edit-cell"><span class="ev">300</span><span class="eq">Which snack packs…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">300</span><span class="eq">New question</span></button>
+              <button type="button" class="edit-cell"><span class="ev">300</span><span class="eq">Who chases whom…</span><span class="boost" aria-label="Boost">★</span></button>
+              <button type="button" class="edit-cell"><span class="ev">300</span><span class="eq">Find the odd object…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">300</span><span class="eq">New question</span></button>
+
+              <button type="button" class="edit-cell"><span class="ev">400</span><span class="eq">New question</span></button>
+              <button type="button" class="edit-cell"><span class="ev">400</span><span class="eq">What sound does…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">400</span><span class="eq">Name that cartoon…</span></button>
+              <button type="button" class="edit-cell"><span class="ev">400</span><span class="eq">How many holes in…</span><span class="boost" aria-label="Boost">★</span></button>
+              <button type="button" class="edit-cell"><span class="ev">400</span><span class="eq">New question</span></button>
+
+              <button type="button" class="edit-cell"><span class="ev">500</span><span class="eq">The ultimate snack…</span><span class="boost" aria-label="Boost">★</span></button>
+              <button type="button" class="edit-cell"><span class="ev">500</span><span class="eq">New question</span></button>
+              <button type="button" class="edit-cell"><span class="ev">500</span><span class="eq">New question</span></button>
+              <button type="button" class="edit-cell"><span class="ev">500</span><span class="eq">New question</span></button>
+              <button type="button" class="edit-cell"><span class="ev">500</span><span class="eq">New question</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn">Cancel</button>
+        <button type="button" class="btn btn-save btn-dark">Save</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BUZZER ================= -->
+<section class="screen screen-phone" data-screen="buzzer" aria-label="Buzzer">
+  <div class="buzzer-wrap">
+    <div class="phone-status">
+      <div class="phone-conn"><span class="sq" aria-hidden="true"></span> Connected</div>
+      <div class="phone-session">Session: <span>Sample Game Night</span></div>
+    </div>
+
+    <div class="buzz-zone">
+      <div class="buzz-sticker">READY!</div>
+      <div class="deco-sq" style="width:42px;height:42px;background:var(--yellow);top:18px;left:18px;transform:rotate(-8deg);z-index:2;"></div>
+      <div class="deco-sq" style="width:42px;height:42px;background:var(--blue);bottom:18px;right:18px;transform:rotate(9deg);z-index:2;"></div>
+      <button type="button" class="buzz-btn" aria-label="Buzz in">
+        <span class="buzz-word">BUZZ</span>
+        <span class="buzz-sub">TAP TO BUZZ</span>
+      </button>
+    </div>
+
+    <div class="phone-footer">
+      <div class="phone-team">The Snack Pack</div>
+      <div class="captain-badge2">★ Captain</div>
+    </div>
+  </div>
+</section>
+
+<script>
+  (function () {
+    const want = new URLSearchParams(location.search).get('screen') || 'welcome';
+    document.querySelectorAll('.screen').forEach(function (el) {
+      const on = el.getAttribute('data-screen') === want;
+      el.classList.toggle('is-active', on);
+      el.hidden = !on;
+    });
+    document.body.dataset.view = want;
+    document.documentElement.dataset.view = want;
+  })();
+</script>
+</body>
+</html>

@@ -15,6 +15,8 @@ a = Analysis(
     binaries=[],
     datas=[
         ("jparty/data/*", "data"),
+        ("jparty/data/fonts/*", "data/fonts"),
+        ("jparty/data/icons/*", "data/icons"),
         ("jparty/buzzer", "buzzer"),
     ],
     hiddenimports=[

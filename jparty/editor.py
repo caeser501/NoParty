@@ -2,9 +2,9 @@
 
 Lets the host author and edit a ``session.json`` without leaving the app:
 
-* :class:`SessionEditorDialog` — session name, teams, boards (5×5 preview,
+* :class:`SessionEditorDialog` - session name, teams, boards (5×5 preview,
   multiplier, category rename), Final Question;
-* :class:`QuestionEditorDialog` — per-question type, text, answer, boost flag,
+* :class:`QuestionEditorDialog` - per-question type, text, answer, boost flag,
   media file picking (copied into the session's ``media/`` folder) and the
   pixelation / zoom effect settings.
 
@@ -20,8 +20,10 @@ import re
 import shutil
 from pathlib import Path
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QRectF, QSize, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -45,6 +47,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from jparty import theme
 from jparty.icons import get_icon
 from jparty.utils import add_balanced_button_row
 from jparty.session import (
@@ -65,6 +68,102 @@ def _icon(btn, name: str, size: int = 14):
     return btn
 
 
+class _FusionCatButton(QPushButton):
+    """Coloured category header cell with a hard shadow (fusion editor grid)."""
+
+    def __init__(self, text: str, fill: str, parent=None):
+        super().__init__(text, parent)
+        self.fill_color = fill
+        self.setObjectName("boardHeaderButton")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setMinimumHeight(46)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        theme.hard_shadow_draw(
+            painter, QRectF(self.rect()), self.fill_color, offset=4, border=3
+        )
+        body = QRectF(self.rect()).toAlignedRect()
+        body = body.adjusted(3, 3, -4 - 3, -4 - 3)
+        painter.setFont(theme.display_font(20))
+        painter.setPen(QColor(theme.INK))
+        painter.drawText(
+            body,
+            int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+            self.text(),
+        )
+        painter.end()
+
+
+class _FusionEditCell(QPushButton):
+    """Question cell: value (underlined only when boosted) + wrapped snippet."""
+
+    def __init__(self, text: str, boosted: bool, parent=None):
+        super().__init__(text, parent)
+        self.boosted = bool(boosted)
+        self._hover = False
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(64)
+
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        fill = theme.YELLOW if self._hover else theme.CREAM
+        theme.hard_shadow_draw(
+            painter, QRectF(self.rect()), fill, offset=4, border=3
+        )
+        outer = QRectF(self.rect()).toAlignedRect()
+        body = outer.adjusted(3 + 10, 3 + 5, -4 - 3 - 10, -4 - 3 - 4)
+        lines = self.text().split("\n")
+        value = lines[0] if lines else ""
+        rest = [ln for ln in lines[1:] if ln]
+        value_font = theme.display_font(22)
+        painter.setFont(value_font)
+        painter.setPen(QColor(theme.INK))
+        metrics = QFontMetrics(value_font)
+        painter.drawText(
+            body,
+            int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+            value,
+        )
+        if self.boosted and value:
+            tw = metrics.horizontalAdvance(value)
+            cx = body.center().x()
+            uy = body.top() + metrics.ascent() + 3
+            painter.fillRect(
+                int(round(cx - tw / 2)), int(round(uy)), int(tw), 3,
+                QColor(theme.INK),
+            )
+        rest_font = theme.display_font(14)
+        rest_font.setWeight(QFont.Weight.Normal)
+        painter.setFont(rest_font)
+        rmetrics = QFontMetrics(rest_font)
+        y = body.top() + metrics.height() + 1
+        for line in rest:
+            if y + rmetrics.height() > body.bottom() + 3:
+                break
+            elided = rmetrics.elidedText(
+                line, Qt.TextElideMode.ElideRight, body.width()
+            )
+            painter.drawText(
+                body.left(), y + rmetrics.ascent(), elided
+            )
+            y += rmetrics.height()
+        painter.end()
+
+
 def _style_dialog_buttons(buttons: QDialogButtonBox):
     save = buttons.button(QDialogButtonBox.StandardButton.Save)
     cancel = buttons.button(QDialogButtonBox.StandardButton.Cancel)
@@ -72,6 +171,44 @@ def _style_dialog_buttons(buttons: QDialogButtonBox):
         _icon(save, "check")
     if cancel is not None:
         _icon(cancel, "cross")
+    if theme.is_fusion():
+        if save is not None:
+            save.setStyleSheet(
+                f"QPushButton {{ background: {theme.INK}; color: #FFFFFF;"
+                f" border: 3px solid {theme.INK}; padding: 8px 24px;"
+                f" font-size: 16px; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: {theme.YELLOW}; color: {theme.INK}; }}"
+            )
+            save.setMinimumHeight(42)
+            save.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            save.setIcon(get_icon("check", "#FFFFFF"))
+        if cancel is not None:
+            cancel.setStyleSheet(
+                f"QPushButton {{ background: #FFFFFF; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; padding: 8px 24px;"
+                f" font-size: 16px; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: {theme.YELLOW}; }}"
+            )
+            cancel.setMinimumHeight(42)
+            cancel.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        # Cancel on the left, Save on the right (mockup order), right-aligned.
+
+
+def _reorder_dialog_buttons(buttons: QDialogButtonBox) -> None:
+    """Place Cancel left of Save (fusion); call after the box is in a layout."""
+    if not theme.is_fusion():
+        return
+    save = buttons.button(QDialogButtonBox.StandardButton.Save)
+    cancel = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+    if save is None or cancel is None:
+        return
+    box_layout = buttons.layout()
+    if box_layout is None:
+        return
+    box_layout.removeWidget(save)
+    box_layout.removeWidget(cancel)
+    box_layout.addWidget(cancel)
+    box_layout.addWidget(save)
 
 #: media fields required by each question type
 _REQUIRED_MEDIA = {
@@ -207,7 +344,7 @@ class QuestionEditorDialog(QDialog):
         super().__init__(parent)
         self.session_dir = Path(session_dir)
         self.data = copy.deepcopy(data)
-        self.setWindowTitle(f"Edit question — {self.data.get('id', '')}")
+        self.setWindowTitle(f"Edit question - {self.data.get('id', '')}")
         self.setMinimumWidth(620)
 
         root = QVBoxLayout(self)
@@ -299,6 +436,7 @@ class QuestionEditorDialog(QDialog):
         buttons.accepted.connect(self._on_save)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+        _reorder_dialog_buttons(buttons)
 
         self._sync_type(self.type_combo.currentText())
 
@@ -475,10 +613,26 @@ class SessionEditorDialog(QDialog):
         self.cell_buttons: dict[tuple[int, int], QPushButton] = {}
         self.category_buttons: list[QPushButton] = []
 
-        self.setWindowTitle(f"Edit session — {self.data.get('name', '')}")
-        self.resize(1040, 760)
+        self.setWindowTitle(f"Edit session - {self.data.get('name', '')}")
+        if theme.is_fusion():
+            self.resize(1480, 940)
+        else:
+            self.resize(1040, 760)
 
         root = QVBoxLayout(self)
+        if theme.is_fusion():
+            root.setContentsMargins(22, 16, 22, 16)
+            root.setSpacing(12)
+            title_row = QHBoxLayout()
+            title_row.setSpacing(14)
+            edit_tag = QLabel("EDIT")
+            edit_tag.setObjectName("editorEditTag")
+            edit_tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title_row.addWidget(edit_tag, 0, Qt.AlignmentFlag.AlignVCenter)
+            title_lbl = QLabel(f"Edit session - {self.data.get('name', '')}")
+            title_lbl.setObjectName("editorTitle")
+            title_row.addWidget(title_lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+            root.addLayout(title_row)
 
         name_row = QHBoxLayout()
         name_row.addWidget(QLabel("Session name"))
@@ -497,6 +651,8 @@ class SessionEditorDialog(QDialog):
         self.tabs.addTab(self.teams_tab, "Teams")
         self.tabs.addTab(self.boards_tab, "Boards")
         self.tabs.addTab(self.final_tab, "Final Question")
+        if theme.is_fusion():
+            self.tabs.setCurrentIndex(1)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -506,6 +662,7 @@ class SessionEditorDialog(QDialog):
         self.buttons.accepted.connect(self._on_save)
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
+        _reorder_dialog_buttons(self.buttons)
 
         self._refresh_teams()
         self._refresh_boards_combo()
@@ -603,8 +760,14 @@ class SessionEditorDialog(QDialog):
 
         left = QVBoxLayout()
         self.board_list = QListWidget()
+        if theme.is_fusion():
+            self.board_list.setObjectName("editorBoardList")
+            self.board_list.setFixedHeight(236)
         self.board_list.currentRowChanged.connect(self._on_board_selected)
-        left.addWidget(self.board_list, 1)
+        if theme.is_fusion():
+            left.addWidget(self.board_list, 0)
+        else:
+            left.addWidget(self.board_list, 1)
         self.add_board_btn = _icon(QPushButton("Add board"), "add")
         self.add_board_btn.clicked.connect(self._on_add_board)
         self.remove_board_btn = _icon(QPushButton("Remove"), "remove")
@@ -613,32 +776,77 @@ class SessionEditorDialog(QDialog):
             self.add_board_btn.minimumSizeHint().width()
         )
         add_balanced_button_row(left, self.add_board_btn, self.remove_board_btn)
+        if theme.is_fusion():
+            self.remove_board_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.CORAL}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #FF7B7B; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
+            legend = QLabel("Underlined value = boosted question")
+            legend.setWordWrap(True)
+            legend.setStyleSheet(
+                f"background: {theme.CREAM}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; padding: 14px 12px;"
+                f" font-size: 16px; font-weight: 700;"
+            )
+            left.addSpacing(8)
+            left.addWidget(legend)
+            left.addStretch(1)
         left_w = QWidget()
         left_w.setLayout(left)
-        left_w.setFixedWidth(258)
+        left_w.setFixedWidth(340 if theme.is_fusion() else 258)
         lay.addWidget(left_w)
 
         right = QVBoxLayout()
-        meta = QFormLayout()
         self.board_name_edit = QLineEdit()
         self.board_name_edit.textEdited.connect(self._on_board_name_changed)
-        meta.addRow("Board name", self.board_name_edit)
         self.multiplier_spin = QDoubleSpinBox()
         self.multiplier_spin.setRange(0.01, 1_000_000.0)
         self.multiplier_spin.setSingleStep(0.25)
         self.multiplier_spin.setDecimals(2)
         self.multiplier_spin.setValue(1.0)
+        if theme.is_fusion():
+            self.multiplier_spin.setButtonSymbols(
+                QAbstractSpinBox.ButtonSymbols.NoButtons
+            )
         self.multiplier_spin.valueChanged.connect(self._on_multiplier_changed)
-        meta.addRow("Multiplier", self.multiplier_spin)
-        right.addLayout(meta)
+        if theme.is_fusion():
+            meta_row = QHBoxLayout()
+            meta_row.setSpacing(14)
+            name_col = QVBoxLayout()
+            name_col.setSpacing(6)
+            name_col.addWidget(QLabel("Board name"))
+            name_col.addWidget(self.board_name_edit)
+            mult_col = QVBoxLayout()
+            mult_col.setSpacing(6)
+            mult_col.addWidget(QLabel("Multiplier"))
+            self.multiplier_spin.setFixedWidth(160)
+            mult_col.addWidget(self.multiplier_spin)
+            meta_row.addLayout(name_col, 1)
+            meta_row.addLayout(mult_col, 0)
+            right.addLayout(meta_row)
+        else:
+            meta = QFormLayout()
+            meta.addRow("Board name", self.board_name_edit)
+            meta.addRow("Multiplier", self.multiplier_spin)
+            right.addLayout(meta)
         hint = QLabel("Click a category name to rename it, or a question to edit it.")
         hint.setWordWrap(True)
+        if theme.is_fusion():
+            hint.setStyleSheet(
+                f"background: {theme.CREAM}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; padding: 12px 14px;"
+                f" font-size: 16px; font-weight: 700;"
+            )
         right.addWidget(hint)
+        right.addSpacing(4)
 
         self.grid_widget = QWidget()
         self.grid = QGridLayout(self.grid_widget)
-        self.grid.setSpacing(6)
+        self.grid.setSpacing(10 if theme.is_fusion() else 6)
         right.addWidget(self.grid_widget, 1)
+        lay.setSpacing(24 if theme.is_fusion() else 6)
         lay.addLayout(right, 1)
         return page
 
@@ -720,7 +928,14 @@ class SessionEditorDialog(QDialog):
         for ci in range(BOARD_CATEGORIES):
             category = board["categories"][ci]
             header = QPushButton(category["name"])
-            header.setObjectName("boardHeaderButton")
+            if theme.is_fusion():
+                colors = theme.CAT_COLORS or [theme.YELLOW]
+                header = _FusionCatButton(
+                    category["name"], colors[ci % len(colors)]
+                )
+            else:
+                header = QPushButton(category["name"])
+                header.setObjectName("boardHeaderButton")
             header.clicked.connect(
                 lambda _=False, c=ci: self._rename_category(c)
             )
@@ -732,11 +947,21 @@ class SessionEditorDialog(QDialog):
                 snippet = (q.get("question") or "").strip().replace("\n", " ")
                 if len(snippet) > 22:
                     snippet = snippet[:21] + "…"
+                boost = bool(q.get("boost"))
                 tag = ""
-                if q.get("boost"):
+                if boost and not theme.is_fusion():
                     tag = "★ "
                 type_tag = "" if q.get("type", "text") == "text" else f"\n[{q.get('type')}]"
-                btn = QPushButton(f"{tag}{value}\n{snippet}{type_tag}")
+                cell_text = f"{tag}{value}\n{snippet}{type_tag}"
+                if theme.is_fusion():
+                    btn = _FusionEditCell(cell_text, boost)
+                else:
+                    btn = QPushButton(cell_text)
+                    if boost:
+                        font = btn.font()
+                        font.setUnderline(True)
+                        btn.setFont(font)
+                btn.setObjectName("editCellButton") if theme.is_fusion() else None
                 btn.setMinimumHeight(64)
                 btn.setProperty("played", False)
                 btn.clicked.connect(

@@ -1,9 +1,9 @@
 """Top-level windows.
 
-* :class:`DisplayWindow` — the player-facing display (second monitor when
+* :class:`DisplayWindow` - the player-facing display (second monitor when
   available): welcome/lobby QR screen, board, question stage and Final
   Jeopardy. It owns no controls, only the shared ``game.media`` widget.
-* :class:`HostWindow` — the host laptop window: lobby session setup, the
+* :class:`HostWindow` - the host laptop window: lobby session setup, the
   clickable host board and the :class:`ModeratorPanel` side panel.
 """
 
@@ -49,7 +49,7 @@ class DisplayWindow(QMainWindow):
     def __init__(self, game, parent=None):
         super().__init__(parent)
         self.game = game
-        self.setWindowTitle("NoParty — Display")
+        self.setWindowTitle("NoParty - Display")
         self._board_ref = None
         self._ui_scale = 0.0
 
@@ -275,7 +275,7 @@ class HostWindow(QMainWindow):
         super().__init__(parent)
         self.game = game
         self.controller = controller if controller is not None else game.controller
-        self.setWindowTitle("NoParty — Host")
+        self.setWindowTitle("NoParty - Host")
         self.setMinimumSize(1080, 640)
         self.resize(1500, 950)
         self._board_ref = None
@@ -285,8 +285,12 @@ class HostWindow(QMainWindow):
         root.setObjectName("appRoot")
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(14, 10, 14, 12)
-        outer.setSpacing(8)
+        if theme.is_fusion():
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
+        else:
+            outer.setContentsMargins(14, 10, 14, 12)
+            outer.setSpacing(8)
 
         self.host_header = QLabel("")
         self.host_header.setTextFormat(Qt.TextFormat.PlainText)
@@ -308,7 +312,7 @@ class HostWindow(QMainWindow):
         self.board_page = QWidget()
         board_lay = QVBoxLayout(self.board_page)
         board_lay.setContentsMargins(0, 0, 0, 0)
-        board_lay.setSpacing(4)
+        board_lay.setSpacing(0 if theme.is_fusion() else 4)
         self.header_label = QLabel("")
         self.header_label.setTextFormat(Qt.TextFormat.PlainText)
         self.header_label.setObjectName("boardTitle")
@@ -336,6 +340,8 @@ class HostWindow(QMainWindow):
         self.board_widget = BoardWidget(game, host=True)
         board_lay.addWidget(self.board_widget, 1)
         self.scoreboard = ScoreBoard(game)
+        if theme.is_fusion():
+            self.scoreboard.set_compact(True)
         board_lay.addWidget(self.scoreboard)
         self.stack.addWidget(self.setup)
         self.stack.addWidget(self.board_page)
@@ -360,7 +366,10 @@ class HostWindow(QMainWindow):
         self.splitter.addWidget(right_panel)
         self.splitter.setStretchFactor(0, 3)
         self.splitter.setStretchFactor(1, 2)
-        self.splitter.setSizes([820, 560])
+        if theme.is_fusion():
+            self.splitter.setSizes([1152, 768])
+        else:
+            self.splitter.setSizes([820, 560])
 
         game.phase_changed.connect(lambda *_: self.sync())
         game.session_changed.connect(lambda *_: self.sync())

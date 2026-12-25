@@ -27,7 +27,7 @@
             {
               "id": "b1c1q1",
               "type": "text",
-              "question": "True or false: botanically speaking, a banana is a berry — and a strawberry is not.",
+              "question": "True or false: botanically speaking, a banana is a berry - and a strawberry is not.",
               "answer": "True! Bananas are berries; strawberries are 'aggregate accessory fruits'.",
               "boost": false
             },
@@ -68,7 +68,7 @@
               "id": "b1c2q1",
               "type": "text",
               "question": "How many hearts does an octopus have?",
-              "answer": "Three — two for the gills, one for the body.",
+              "answer": "Three - two for the gills, one for the body.",
               "boost": false
             },
             {
@@ -95,7 +95,7 @@
             {
               "id": "b1c2q5",
               "type": "pixel_image",
-              "question": "This animal's stripes are as unique as a fingerprint — no two are alike. Which big cat is being revealed?",
+              "question": "This animal's stripes are as unique as a fingerprint - no two are alike. Which big cat is being revealed?",
               "answer": "The tiger.",
               "boost": false,
               "image": "media/pixel.png",
@@ -266,7 +266,7 @@
             {
               "id": "b2c1q5",
               "type": "audio",
-              "question": "You just heard a two-second tone. The famous 'Jaws' theme is built on just two adjacent notes — what is that interval called?",
+              "question": "You just heard a two-second tone. The famous 'Jaws' theme is built on just two adjacent notes - what is that interval called?",
               "answer": "A minor second (two neighbouring notes, like E and F).",
               "boost": false,
               "audio": "media/tone.wav"
@@ -457,7 +457,7 @@
             {
               "id": "b3c1q2",
               "type": "text",
-              "question": "Which country has the most islands — roughly 260,000 of them?",
+              "question": "Which country has the most islands - roughly 260,000 of them?",
               "answer": "Sweden.",
               "boost": false
             },
@@ -619,28 +619,28 @@
               "id": "b3c5q2",
               "type": "text",
               "question": "Would you rather be able to fly, or breathe underwater? Defend your choice!",
-              "answer": "Any answer is fine — bonus points for the most creative excuse.",
+              "answer": "Any answer is fine - bonus points for the most creative excuse.",
               "boost": false
             },
             {
               "id": "b3c5q3",
               "type": "text",
               "question": "Would you rather always be ten minutes late, or always be twenty minutes early?",
-              "answer": "Any answer — but 'twenty minutes early' wins if the party starts on time.",
+              "answer": "Any answer - but 'twenty minutes early' wins if the party starts on time.",
               "boost": false
             },
             {
               "id": "b3c5q4",
               "type": "text",
               "question": "Would you rather fight one horse-sized duck, or a hundred duck-sized horses?",
-              "answer": "The classic internet dilemma — any well-argued answer counts.",
+              "answer": "The classic internet dilemma - any well-argued answer counts.",
               "boost": false
             },
             {
               "id": "b3c5q5",
               "type": "text",
               "question": "Would you rather speak every human language, or never need to sleep again?",
-              "answer": "Any answer — the host decides, and the host is never wrong.",
+              "answer": "Any answer - the host decides, and the host is never wrong.",
               "boost": true
             }
           ]
@@ -651,6 +651,6 @@
   "final_jeopardy": {
     "category": "Party Legend",
     "question": "According to party legend, what do you call a session that loads without a single error?",
-    "answer": "A sample-perfect one! (Anything cheerful counts — it is just a sample.)"
+    "answer": "A sample-perfect one! (Anything cheerful counts - it is just a sample.)"
   }
 }

@@ -1,4 +1,4 @@
-r"""Generate placeholder media for ``sessions/sample`` — pure Python, no PIL.
+r"""Generate placeholder media for ``sessions/sample`` - pure Python, no PIL.
 
 PNGs are written with ``zlib`` + ``struct`` (8-bit RGB), the WAV with the
 built-in ``wave`` module. Run from the repo root::
@@ -82,7 +82,7 @@ def make_pixel() -> None:
 
 
 def make_zoom() -> None:
-    """Concentric rings — something interesting to zoom into."""
+    """Concentric rings - something interesting to zoom into."""
     dark, light = (18, 60, 96), (120, 200, 230)
     cx, cy = WIDTH / 2, HEIGHT / 2
 

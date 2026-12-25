@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoParty UI Redesign - Proposal Gallery</title>
+<style>
+  :root { --ink:#17131f; --muted:#5d5670; --paper:#f6f3ea; --card:#ffffff; --line:#1b1626; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Segoe UI", system-ui, sans-serif; line-height:1.45; }
+  header.top { padding:36px clamp(18px,4vw,56px) 22px; border-bottom:4px solid var(--line); background:#fff; }
+  h1 { margin:0 0 6px; font-size:clamp(28px,4vw,46px); letter-spacing:-.02em; }
+  .lede { margin:0; color:var(--muted); max-width:80ch; }
+  .topnav { margin-top:14px; display:flex; flex-wrap:wrap; gap:10px; }
+  .topnav a { color:var(--ink); font-weight:700; }
+  main { padding:clamp(18px,3vw,40px); display:grid; gap:34px; }
+  .proposal { background:var(--card); border:3px solid var(--line); border-radius:14px; padding:clamp(14px,2vw,24px); box-shadow:0 8px 0 rgba(23,19,31,.12); }
+  .proposal h2 { margin:0 0 4px; font-size:clamp(22px,2.4vw,32px); }
+  .tagline { margin:0 0 8px; color:var(--muted); max-width:95ch; }
+  .pick { margin:0 0 10px; max-width:95ch; }
+  .role { font-size:14px; font-weight:700; color:#5d3fd3; background:#efe9ff; border:1px solid #cbbcf4; border-radius:999px; padding:3px 10px; vertical-align:middle; white-space:nowrap; }
+  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:14px; font-size:14px; }
+  .font { font-weight:700; background:#f0ecdf; border:1px solid #cfc7b5; border-radius:8px; padding:4px 10px; }
+  .swatches { display:inline-flex; gap:6px; }
+  .sw { width:24px; height:24px; border-radius:6px; border:1px solid rgba(0,0,0,.35); display:inline-block; }
+  .proposal img { width:100%; height:auto; display:block; border:1px solid #d8d2c4; border-radius:8px; }
+  .pending { padding:40px; text-align:center; color:var(--muted); border:2px dashed #cfc7b5; border-radius:10px; }
+  .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; align-items:center; }
+  .btn { background:var(--ink); color:#fff; text-decoration:none; font-weight:700; padding:8px 14px; border-radius:8px; }
+  .pill { color:var(--ink); text-decoration:none; font-weight:600; padding:6px 11px; border:1px solid #cfc7b5; border-radius:999px; font-size:14px; background:#faf7ee; }
+  .pill:hover, .btn:hover { filter:brightness(1.15); }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>NoParty UI Redesign - Proposals</h1>
+  <p class="lede">Five original directions plus the user-selected <strong>06 · Fusion (Neobrutalism × Neo-Brutal Arcade)</strong> - the selected direction is listed first. Each proposal covers the player display (lobby, board, question, buzzed, reveal, Final Question), the host panel, the session editor and the phone buzzer. Mockups keep the existing content and flows; only the visual design changes.</p>
+  <div class="topnav">
+    <a href="references/references.md">Style references</a>
+    <a href="BRIEF.md">Shared mockup brief</a>
+    <a href="reviews/cd-round1.md">Creative-director round 1</a>
+    <a href="reviews/cd-round2.md">Round 2 sign-off</a>
+    <a href="reviews/cd-fusion-06.md">Fusion review (06)</a>
+    <a href="BRIEF-fusion-06.md">Fusion brief</a>
+    <a href="README.md">How to render</a>
+  </div>
+</header>
+<main>
+
+    <section class="proposal" id="06-fusion">
+      <div class="head">
+        <div>
+          <h2>06 · Fusion - Neobrutalism × Neo-Brutal Arcade <span class="role">Chosen fusion · 01 × 05</span></h2>
+          <p class="tagline">Your chosen direction: 01&#x27;s clean neobrutalist base fused with 05&#x27;s arcade palette, pixel display type and score-card style - no stars, no double borders, no extra ornaments; boost kept as an underline; pixel numerals restored for the big TV scores and board values.</p>
+          <p class="pick"><strong>Pick this if</strong> you want 01&#x27;s clarity with 05&#x27;s arcade flavour, built to your green/red annotation notes.</p>
+          <div class="meta">
+            <span class="font">Creative-director score 42 / 50 · signed off - fusion review + cleanup</span>
+            <span class="font">Qt port cost: low–medium</span>
+            <span class="font">Space Grotesk + Press Start 2P</span>
+            <span class="swatches"><span class="sw" style="background:#FFF4D6" title="#FFF4D6"></span><span class="sw" style="background:#FFFBF0" title="#FFFBF0"></span><span class="sw" style="background:#FFD23F" title="#FFD23F"></span><span class="sw" style="background:#FF5252" title="#FF5252"></span><span class="sw" style="background:#2196F3" title="#2196F3"></span><span class="sw" style="background:#3DDC97" title="#3DDC97"></span><span class="sw" style="background:#FF9800" title="#FF9800"></span><span class="sw" style="background:#101014" title="#101014"></span></span>
+          </div>
+        </div>
+      </div>
+      <a href="proposals/06-fusion/mockup.html?screen=welcome" target="_blank"><img src="screenshots/06-fusion/sheet.png" alt="06 · Fusion - Neobrutalism × Neo-Brutal Arcade contact sheet" loading="lazy"></a>
+      <div class="links"><a class="btn" href="proposals/06-fusion/mockup.html?screen=welcome" target="_blank">Open mockup ↗</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=welcome" target="_blank">welcome</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=board" target="_blank">board</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=question" target="_blank">question</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=buzzed" target="_blank">buzzed</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=reveal" target="_blank">reveal</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=final" target="_blank">final</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=host" target="_blank">host</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=editor" target="_blank">editor</a><a class="pill" href="proposals/06-fusion/mockup.html?screen=buzzer" target="_blank">buzzer</a></div>
+    </section>
+    <section class="proposal" id="01-neobrutalism">
+      <div class="head">
+        <div>
+          <h2>01 · Neobrutalism <span class="role">Flagship · pure neobrutalism</span></h2>
+          <p class="tagline">Paper, thick black outlines, hard offset shadows and pop-art candy blocks. The supplied Neobrutalism reference, taken literally.</p>
+          <p class="pick"><strong>Pick this if</strong> you want the specified neobrutalist system executed cleanly - readable from the couch and the host panel alike.</p>
+          <div class="meta">
+            <span class="font">Creative-director score 43 / 50 · signed off</span>
+            <span class="font">Qt port cost: low</span>
+            <span class="font">Space Grotesk</span>
+            <span class="swatches"><span class="sw" style="background:#FFFBEB" title="#FFFBEB"></span><span class="sw" style="background:#FFEB3B" title="#FFEB3B"></span><span class="sw" style="background:#FF5252" title="#FF5252"></span><span class="sw" style="background:#2196F3" title="#2196F3"></span><span class="sw" style="background:#4CAF50" title="#4CAF50"></span><span class="sw" style="background:#FF9800" title="#FF9800"></span><span class="sw" style="background:#000000" title="#000000"></span></span>
+          </div>
+        </div>
+      </div>
+      <a href="proposals/01-neobrutalism/mockup.html?screen=welcome" target="_blank"><img src="screenshots/01-neobrutalism/sheet.png" alt="01 · Neobrutalism contact sheet" loading="lazy"></a>
+      <div class="links"><a class="btn" href="proposals/01-neobrutalism/mockup.html?screen=welcome" target="_blank">Open mockup ↗</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=welcome" target="_blank">welcome</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=board" target="_blank">board</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=question" target="_blank">question</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=buzzed" target="_blank">buzzed</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=reveal" target="_blank">reveal</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=final" target="_blank">final</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=host" target="_blank">host</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=editor" target="_blank">editor</a><a class="pill" href="proposals/01-neobrutalism/mockup.html?screen=buzzer" target="_blank">buzzer</a></div>
+    </section>
+    <section class="proposal" id="02-colorful-retro">
+      <div class="head">
+        <div>
+          <h2>02 · Colorful Retro / Y2K PC <span class="role">Evolution · closest to today&#x27;s look</span></h2>
+          <p class="tagline">Bubblegum-bright early-2000s desktop: glossy gel buttons, chunky window chrome, chrome letters and pixel stickers.</p>
+          <p class="pick"><strong>Pick this if</strong> you want the current violet/cream identity grown up with Y2K party energy - least surprise for existing hosts.</p>
+          <div class="meta">
+            <span class="font">Creative-director score 42 / 50 · signed off</span>
+            <span class="font">Qt port cost: medium (gel gradients)</span>
+            <span class="font">Archivo Black + Space Grotesk</span>
+            <span class="swatches"><span class="sw" style="background:#FF4FA3" title="#FF4FA3"></span><span class="sw" style="background:#29E0FF" title="#29E0FF"></span><span class="sw" style="background:#7C4DFF" title="#7C4DFF"></span><span class="sw" style="background:#FFE14D" title="#FFE14D"></span><span class="sw" style="background:#4A90D9" title="#4A90D9"></span><span class="sw" style="background:#C0C0C0" title="#C0C0C0"></span><span class="sw" style="background:#1B1140" title="#1B1140"></span></span>
+          </div>
+        </div>
+      </div>
+      <a href="proposals/02-colorful-retro/mockup.html?screen=welcome" target="_blank"><img src="screenshots/02-colorful-retro/sheet.png" alt="02 · Colorful Retro / Y2K PC contact sheet" loading="lazy"></a>
+      <div class="links"><a class="btn" href="proposals/02-colorful-retro/mockup.html?screen=welcome" target="_blank">Open mockup ↗</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=welcome" target="_blank">welcome</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=board" target="_blank">board</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=question" target="_blank">question</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=buzzed" target="_blank">buzzed</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=reveal" target="_blank">reveal</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=final" target="_blank">final</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=host" target="_blank">host</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=editor" target="_blank">editor</a><a class="pill" href="proposals/02-colorful-retro/mockup.html?screen=buzzer" target="_blank">buzzer</a></div>
+    </section>
+    <section class="proposal" id="03-retro-futurism">
+      <div class="head">
+        <div>
+          <h2>03 · Retro-Futurism <span class="role">Night broadcast · most atmospheric</span></h2>
+          <p class="tagline">80s synthwave CRT: deep night, scanlines, neon cyan/pink glow, horizon grid and glow-in-the-dark terminal readouts.</p>
+          <p class="pick"><strong>Pick this if</strong> the TV should feel like tuning into a synthwave transmission - mood first, accept the hardest Qt port.</p>
+          <div class="meta">
+            <span class="font">Creative-director score 40 / 50 · signed off</span>
+            <span class="font">Qt port cost: high (glow / RGB-split / CRT effects)</span>
+            <span class="font">Orbitron + Share Tech Mono</span>
+            <span class="swatches"><span class="sw" style="background:#1A1A2E" title="#1A1A2E"></span><span class="sw" style="background:#00FFFF" title="#00FFFF"></span><span class="sw" style="background:#FF006E" title="#FF006E"></span><span class="sw" style="background:#FF3D8B" title="#FF3D8B"></span><span class="sw" style="background:#0080FF" title="#0080FF"></span><span class="sw" style="background:#FFD700" title="#FFD700"></span><span class="sw" style="background:#FF10F0" title="#FF10F0"></span></span>
+          </div>
+        </div>
+      </div>
+      <a href="proposals/03-retro-futurism/mockup.html?screen=welcome" target="_blank"><img src="screenshots/03-retro-futurism/sheet.png" alt="03 · Retro-Futurism contact sheet" loading="lazy"></a>
+      <div class="links"><a class="btn" href="proposals/03-retro-futurism/mockup.html?screen=welcome" target="_blank">Open mockup ↗</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=welcome" target="_blank">welcome</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=board" target="_blank">board</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=question" target="_blank">question</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=buzzed" target="_blank">buzzed</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=reveal" target="_blank">reveal</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=final" target="_blank">final</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=host" target="_blank">host</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=editor" target="_blank">editor</a><a class="pill" href="proposals/03-retro-futurism/mockup.html?screen=buzzer" target="_blank">buzzer</a></div>
+    </section>
+    <section class="proposal" id="04-pixel-art">
+      <div class="head">
+        <div>
+          <h2>04 · Pixel Art <span class="role">16-bit arcade · most nostalgic</span></h2>
+          <p class="tagline">16-bit arcade cartridge: beveled pixel frames, hard black drop shadows and Press Start 2P on a midnight field.</p>
+          <p class="pick"><strong>Pick this if</strong> charm and nostalgia is the pitch - accept pixel-font bundling and a darker room.</p>
+          <div class="meta">
+            <span class="font">Creative-director score 39 / 50 · signed off</span>
+            <span class="font">Qt port cost: medium–high (font bundles, bevels, pixel crispness)</span>
+            <span class="font">Press Start 2P + Space Grotesk</span>
+            <span class="swatches"><span class="sw" style="background:#0F0F23" title="#0F0F23"></span><span class="sw" style="background:#FF5555" title="#FF5555"></span><span class="sw" style="background:#55FF55" title="#55FF55"></span><span class="sw" style="background:#3D7BFF" title="#3D7BFF"></span><span class="sw" style="background:#FFFF55" title="#FFFF55"></span><span class="sw" style="background:#FFFFFF" title="#FFFFFF"></span><span class="sw" style="background:#000000" title="#000000"></span></span>
+          </div>
+        </div>
+      </div>
+      <a href="proposals/04-pixel-art/mockup.html?screen=welcome" target="_blank"><img src="screenshots/04-pixel-art/sheet.png" alt="04 · Pixel Art contact sheet" loading="lazy"></a>
+      <div class="links"><a class="btn" href="proposals/04-pixel-art/mockup.html?screen=welcome" target="_blank">Open mockup ↗</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=welcome" target="_blank">welcome</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=board" target="_blank">board</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=question" target="_blank">question</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=buzzed" target="_blank">buzzed</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=reveal" target="_blank">reveal</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=final" target="_blank">final</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=host" target="_blank">host</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=editor" target="_blank">editor</a><a class="pill" href="proposals/04-pixel-art/mockup.html?screen=buzzer" target="_blank">buzzer</a></div>
+    </section>
+    <section class="proposal" id="05-neo-brutal-arcade">
+      <div class="head">
+        <div>
+          <h2>05 · Neo-Brutal Arcade <span class="role">Arcade cabinet · hybrid</span></h2>
+          <p class="tagline">Hybrid: neobrutalist outlines and press-down blocks on warm paper, pumped up with arcade marquee colour and pixel stickers.</p>
+          <p class="pick"><strong>Pick this if</strong> you want 01&#x27;s clarity framed as a coin-op cabinet, with a stage colour readable across the room.</p>
+          <div class="meta">
+            <span class="font">Creative-director score 40 / 50 · signed off</span>
+            <span class="font">Qt port cost: low–medium</span>
+            <span class="font">Space Grotesk + Press Start 2P accents</span>
+            <span class="swatches"><span class="sw" style="background:#FFF4D6" title="#FFF4D6"></span><span class="sw" style="background:#FFD23F" title="#FFD23F"></span><span class="sw" style="background:#FF5252" title="#FF5252"></span><span class="sw" style="background:#2196F3" title="#2196F3"></span><span class="sw" style="background:#3DDC97" title="#3DDC97"></span><span class="sw" style="background:#FF9800" title="#FF9800"></span><span class="sw" style="background:#101014" title="#101014"></span></span>
+          </div>
+        </div>
+      </div>
+      <a href="proposals/05-neo-brutal-arcade/mockup.html?screen=welcome" target="_blank"><img src="screenshots/05-neo-brutal-arcade/sheet.png" alt="05 · Neo-Brutal Arcade contact sheet" loading="lazy"></a>
+      <div class="links"><a class="btn" href="proposals/05-neo-brutal-arcade/mockup.html?screen=welcome" target="_blank">Open mockup ↗</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=welcome" target="_blank">welcome</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=board" target="_blank">board</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=question" target="_blank">question</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=buzzed" target="_blank">buzzed</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=reveal" target="_blank">reveal</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=final" target="_blank">final</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=host" target="_blank">host</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=editor" target="_blank">editor</a><a class="pill" href="proposals/05-neo-brutal-arcade/mockup.html?screen=buzzer" target="_blank">buzzer</a></div>
+    </section>
+</main>
+</body>
+</html>

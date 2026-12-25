@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NoParty - Retro-Futurism</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --night:#1A1A2E; --night2:#12102A; --night3:#0D0B20; --panel:#241B4D; --panel2:#1D1742;
+    --cyan:#00FFFF; --cyan-dim:rgba(0,255,255,.55); --pink:#FF006E; --pink-safe:#FF3D8B;
+    --blue:#0080FF; --chrome:#C0C0C0; --chrome-lt:#F2F2F8; --gold:#FFD700; --magenta:#FF10F0;
+    --green:#3DFF9A; --ink:#16001F;
+    --mono:'Share Tech Mono','Courier New',Courier,monospace;
+    --disp:'Orbitron','Courier New',monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;overflow:hidden;background:#0B091D}
+  body{font-family:var(--mono);color:var(--chrome)}
+  button{font-family:inherit;cursor:pointer}
+  button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+  .screen{display:none;width:1920px;height:1080px;overflow:hidden;position:relative;
+    background:radial-gradient(1250px 720px at 50% -12%, #34206E 0%, var(--night) 52%, var(--night2) 100%);
+    color:var(--chrome)}
+  .screen.is-active{display:block}
+  .screen[data-screen="buzzer"]{width:390px;height:844px}
+  /* CRT scanlines + vignette on TV screens only - never over host/editor/phone text */
+  .screen[data-screen="welcome"]::after,.screen[data-screen="board"]::after,
+  .screen[data-screen="question"]::after,.screen[data-screen="buzzed"]::after,
+  .screen[data-screen="reveal"]::after,.screen[data-screen="final"]::after{
+    content:"";position:absolute;inset:0;z-index:90;pointer-events:none;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 4px),
+      radial-gradient(ellipse at center, transparent 62%, rgba(2,0,12,.38) 100%);
+    animation:crtdrift 7s linear infinite}
+  @keyframes crtdrift{from{background-position:0 0,0 0}to{background-position:0 3px,0 0}}
+  .content{position:relative;z-index:2;height:100%}
+  /* synthwave floor + sun motifs */
+  .floor{position:absolute;left:-10%;right:-10%;bottom:-40px;height:270px;z-index:0;pointer-events:none;opacity:.5;
+    background:
+      repeating-linear-gradient(90deg, rgba(0,255,255,.28) 0 2px, transparent 2px 92px),
+      repeating-linear-gradient(0deg, rgba(255,0,110,.30) 0 2px, transparent 2px 46px);
+    transform:perspective(520px) rotateX(62deg);transform-origin:bottom;
+    -webkit-mask-image:linear-gradient(180deg,transparent,#000 30%,#000 82%,transparent);
+            mask-image:linear-gradient(180deg,transparent,#000 30%,#000 82%,transparent)}
+  .sun{position:absolute;z-index:0;pointer-events:none;border-radius:50%;
+    background:linear-gradient(180deg,#FFE95A 0%,#FF9E3D 34%,#FF006E 72%,#FF10F0 100%);
+    box-shadow:0 0 70px rgba(255,0,110,.45)}
+  .sun::after{content:"";position:absolute;inset:0;border-radius:50%;
+    background:repeating-linear-gradient(180deg,transparent 0 26px, rgba(18,16,42,.85) 26px 30px)}
+  .horizon{position:absolute;left:0;right:0;height:2px;z-index:0;pointer-events:none;
+    background:linear-gradient(90deg,transparent,var(--cyan),var(--magenta),transparent);
+    box-shadow:0 0 14px rgba(0,255,255,.8)}
+  .micro{font-family:var(--mono);font-size:14px;letter-spacing:.24em;text-transform:uppercase;color:var(--cyan)}
+  .chrome-text{background:linear-gradient(180deg,#FFFFFF 0%,#D8D8E6 38%,#8E93A8 50%,#EFEFF7 56%,#9AA0B4 78%,#C0C0C0 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  /* ---------- buttons ---------- */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 18px;
+    background:rgba(36,27,77,.85);border:1.5px solid rgba(0,255,255,.55);border-radius:6px;
+    color:#EAFBFF;font-family:var(--mono);font-size:15px;letter-spacing:.04em;text-decoration:none;
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.35), 0 0 10px rgba(0,128,255,.25);
+    transition:transform .12s ease, box-shadow .12s ease, background .12s ease}
+  .btn:hover{transform:translateY(-1px);border-color:var(--cyan);box-shadow:0 0 18px rgba(0,255,255,.55),0 0 8px rgba(0,255,255,.4)}
+  .btn:active{transform:translateY(2px)}
+  .btn-primary{background:var(--pink);border-color:#FF7AB0;color:var(--ink);font-weight:700;
+    box-shadow:0 0 20px rgba(255,0,110,.55), inset 0 2px 0 rgba(255,255,255,.35)}
+  .btn-primary:hover{border-color:#FFC2D9;box-shadow:0 0 30px rgba(255,0,110,.85), inset 0 2px 0 rgba(255,255,255,.4)}
+  .btn-danger{background:rgba(255,0,110,.08);border-color:var(--pink-safe);color:var(--pink-safe)}
+  .btn-danger:hover{background:rgba(255,0,110,.2);border-color:#FF7AB0;box-shadow:0 0 18px rgba(255,61,139,.5)}
+  .btn-correct{background:#27D97C;border-color:#8CFFBE;color:#04170B;font-weight:700;
+    box-shadow:0 0 20px rgba(61,255,154,.45), inset 0 2px 0 rgba(255,255,255,.35)}
+  .btn-correct:hover{border-color:#D8FFE9;box-shadow:0 0 30px rgba(61,255,154,.75)}
+  .btn-next{background:var(--cyan);border-color:#BFFFFF;color:#04222B;font-weight:700;
+    box-shadow:0 0 20px rgba(0,255,255,.45), inset 0 2px 0 rgba(255,255,255,.5)}
+  .btn-next:hover{border-color:#FFFFFF;box-shadow:0 0 30px rgba(0,255,255,.8)}
+  .btn-danger-solid{background:var(--pink);border-color:#FF7AB0;color:var(--ink);font-weight:700;
+    box-shadow:0 0 20px rgba(255,0,110,.55), inset 0 2px 0 rgba(255,255,255,.35)}
+  .btn-danger-solid:hover{border-color:#FFC2D9;box-shadow:0 0 30px rgba(255,0,110,.85)}
+  .btn-sm{min-height:36px;padding:6px 12px;font-size:13px}
+  /* ---------- score strip (HUD readout) ---------- */
+  .score-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .score-card{position:relative;background:linear-gradient(180deg,#221846,#150F33);border:1.5px solid rgba(0,128,255,.75);
+    border-radius:8px;padding:10px 28px;display:flex;align-items:center;justify-content:space-between;gap:20px;
+    box-shadow:0 0 16px rgba(0,128,255,.28), inset 0 0 22px rgba(0,255,255,.05)}
+  .score-card::before,.score-card::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--cyan)}
+  .score-card::before{top:-2px;left:-2px;border-right:none;border-bottom:none}
+  .score-card::after{bottom:-2px;right:-2px;border-left:none;border-top:none}
+  .score-name{font-family:var(--disp);font-weight:700;font-size:23px;letter-spacing:.05em;color:var(--chrome-lt);text-transform:uppercase}
+  .score-val{font-family:var(--mono);font-size:54px;line-height:1;color:var(--gold);flex:none;
+    text-shadow:0 0 14px rgba(255,215,0,.45)}
+  /* buzzed state: pink fill tint + glowing border + text pill (not colour-only) */
+  .score-card.is-buzzed{background:linear-gradient(180deg,#4A0E38,#2E0A2E);border:2.5px solid var(--pink-safe);
+    box-shadow:0 0 30px rgba(255,0,110,.65), inset 0 0 26px rgba(255,0,110,.18)}
+  .buzz-pill{display:inline-block;margin-top:7px;background:var(--pink);color:var(--ink);font-size:13.5px;font-weight:700;
+    letter-spacing:.14em;padding:4px 13px;border-radius:999px;box-shadow:0 0 16px rgba(255,0,110,.65);text-transform:uppercase}
+  .score-card.is-buzzed .score-val{color:#FFD7E8;text-shadow:0 0 14px rgba(255,61,139,.6)}
+
+  /* ================= WELCOME ================= */
+  .w-pad{padding:40px 56px 26px;display:flex;flex-direction:column}
+  .w-titlezone{position:relative;text-align:center;padding-top:22px;z-index:2}
+  .w-titlezone .sun{width:660px;height:660px;left:50%;top:-360px;transform:translateX(-50%);opacity:.55}
+  .wordmark{font-family:var(--disp);font-weight:900;font-size:122px;letter-spacing:.015em;line-height:1;position:relative;
+    filter:drop-shadow(5px 0 0 rgba(255,0,110,.65)) drop-shadow(-5px 0 0 rgba(0,255,255,.55)) drop-shadow(0 0 26px rgba(0,128,255,.45))}
+  .w-session{margin-top:10px;font-family:var(--disp);font-weight:700;font-size:27px;letter-spacing:.42em;text-transform:uppercase;
+    color:var(--cyan);text-shadow:0 0 16px rgba(0,255,255,.65);text-indent:.42em}
+  .w-main{display:flex;gap:26px;margin-top:26px;position:relative;z-index:2;flex:1;min-height:0}
+  .w-codepanel{flex:1;background:linear-gradient(180deg,rgba(36,27,77,.88),rgba(18,16,42,.92));
+    border:1.5px solid rgba(0,255,255,.6);border-radius:10px;padding:38px 42px;position:relative;
+    display:flex;flex-direction:column;justify-content:space-between;
+    box-shadow:0 0 26px rgba(0,128,255,.3), inset 0 0 40px rgba(0,255,255,.05)}
+  .w-codepanel::before,.w-codepanel::after{content:"";position:absolute;width:22px;height:22px;border:3px solid var(--magenta)}
+  .w-codepanel::before{top:-3px;left:-3px;border-right:none;border-bottom:none}
+  .w-codepanel::after{bottom:-3px;right:-3px;border-left:none;border-top:none}
+  .room-label{font-size:19px;letter-spacing:.5em;color:var(--cyan);text-shadow:0 0 12px rgba(0,255,255,.6)}
+  .room-code{font-family:var(--disp);font-weight:900;font-size:172px;letter-spacing:.16em;line-height:1.08;color:var(--gold);
+    text-shadow:0 0 18px rgba(255,215,0,.55),0 0 46px rgba(255,215,0,.28),4px 4px 0 rgba(255,0,110,.35)}
+  .w-scan{font-size:24px;letter-spacing:.3em;color:var(--pink-safe);margin-top:6px}
+  .w-urls{font-size:23px;line-height:1.7;color:var(--chrome-lt)}
+  .w-urls .fallback{color:var(--chrome);font-size:19px}
+  .w-urls b{color:var(--cyan);font-weight:400}
+  .w-qrpanel{width:560px;flex:none;background:linear-gradient(180deg,rgba(36,27,77,.88),rgba(18,16,42,.92));
+    border:1.5px solid rgba(255,0,110,.65);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:24px;position:relative;box-shadow:0 0 26px rgba(255,0,110,.3)}
+  .scanner{position:relative;width:404px;height:404px;padding:16px;background:#F4F3EC;border-radius:6px;
+    box-shadow:0 0 0 2px #0D0B20,0 0 30px rgba(255,255,255,.18)}
+  .scanner .corner{position:absolute;width:34px;height:34px;border:4px solid var(--cyan);z-index:3;filter:drop-shadow(0 0 8px rgba(0,255,255,.9))}
+  .scanner .c1{top:-10px;left:-10px;border-right:none;border-bottom:none}
+  .scanner .c2{top:-10px;right:-10px;border-left:none;border-bottom:none}
+  .scanner .c3{bottom:-10px;left:-10px;border-right:none;border-top:none}
+  .scanner .c4{bottom:-10px;right:-10px;border-left:none;border-top:none}
+  #qrGrid{display:grid;grid-template-columns:repeat(25,1fr);grid-template-rows:repeat(25,1fr);width:372px;height:372px}
+  #qrGrid i{background:transparent}
+  #qrGrid i.on{background:#14122E}
+  .w-qrlabel{margin-top:18px;font-size:16px;letter-spacing:.34em;color:var(--chrome-lt)}
+  .w-teams{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px;position:relative;z-index:2}
+  .team-card{background:linear-gradient(180deg,rgba(36,27,77,.92),rgba(15,12,38,.95));border:1.5px solid rgba(0,128,255,.7);
+    border-radius:8px;padding:24px 26px 22px;position:relative;box-shadow:0 0 18px rgba(0,128,255,.22)}
+  .team-card .tnum{font-size:13px;letter-spacing:.34em;color:var(--cyan)}
+  .team-card .tname{font-family:var(--disp);font-weight:800;font-size:31px;color:var(--chrome-lt);margin-top:6px;letter-spacing:.03em}
+  .team-card .tplayers{font-size:23px;color:var(--gold);margin-top:6px;text-shadow:0 0 10px rgba(255,215,0,.35)}
+
+  /* ================= BOARD ================= */
+  .b-pad{padding:26px 44px 22px;display:flex;flex-direction:column}
+  .cat-row{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;align-items:end;text-align:center}
+  .cat-head{font-family:var(--disp);font-weight:800;font-size:32px;line-height:1.16;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--chrome-lt);padding:0 8px 14px;border-bottom:3px solid rgba(0,255,255,.55);
+    text-shadow:0 0 12px rgba(0,255,255,.35);
+    min-height:92px;display:flex;align-items:flex-end;justify-content:center}
+  .cat-head:nth-child(2){border-bottom-color:var(--pink-safe);text-shadow:0 0 12px rgba(255,0,110,.45)}
+  .board-grid{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:13px;margin-top:16px;flex:1;min-height:0}
+  .tile{position:relative;border:2px solid rgba(0,128,255,.65);border-radius:10px;
+    background:linear-gradient(180deg,#2B1B66 0%,#1D1742 55%,#171134 100%);
+    font-family:var(--disp);font-weight:900;font-size:68px;color:var(--gold);
+    text-shadow:0 0 16px rgba(255,215,0,.5);box-shadow:inset 0 0 26px rgba(0,255,255,.06),0 0 12px rgba(0,128,255,.18);
+    display:flex;align-items:center;justify-content:center;transition:transform .12s ease,box-shadow .12s ease}
+  .tile:hover{transform:translateY(-2px);border-color:var(--cyan);box-shadow:0 0 26px rgba(0,255,255,.5),inset 0 0 26px rgba(0,255,255,.12)}
+  .tile:active{transform:translateY(1px)}
+  .tile.is-selected{background:linear-gradient(180deg,#FF5C9E,var(--pink) 60%,#D6005C);border-color:#FFB3D1;color:#12000E;
+    text-shadow:none;box-shadow:0 0 34px rgba(255,0,110,.75),inset 0 2px 0 rgba(255,255,255,.5)}
+  .b-pad .score-strip{margin-top:16px;height:104px;flex:none}
+
+  /* ================= QUESTION / FINAL ================= */
+  .q-pad{padding:30px 52px 22px;display:flex;flex-direction:column}
+  .active-line{text-align:center;position:relative;z-index:2}
+  .active-line .a{font-family:var(--disp);font-weight:800;font-size:31px;letter-spacing:.22em;text-transform:uppercase;color:var(--cyan);
+    text-shadow:0 0 18px rgba(0,255,255,.7)}
+  .active-line.final .a{color:#FF7AB0;text-shadow:0 0 18px rgba(255,0,110,.75)}
+  .active-rule{height:2px;margin-top:16px;background:linear-gradient(90deg,transparent,var(--cyan) 30%,var(--magenta) 70%,transparent);
+    box-shadow:0 0 12px rgba(0,255,255,.7)}
+  .q-card{position:relative;z-index:2;flex:1;min-height:0;margin-top:22px;border:2px solid rgba(0,255,255,.8);border-radius:14px;
+    background:
+      radial-gradient(900px 480px at 50% 0%, rgba(0,128,255,.20), transparent 65%),
+      linear-gradient(180deg,#241B4D 0%,#171134 60%,#120F2A 100%);
+    box-shadow:0 0 0 7px rgba(13,11,32,.9),0 0 42px rgba(0,128,255,.45),inset 0 0 70px rgba(0,255,255,.06);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;padding:44px 90px;overflow:hidden}
+  .q-text{font-family:var(--mono);font-size:104px;line-height:1.28;text-align:center;
+    color:#FFFFFF;max-width:1560px;position:relative;z-index:2}
+  .q-text.final-q{font-size:68px;line-height:1.34;max-width:1540px}
+  .a-text{font-family:var(--mono);font-size:92px;line-height:1.32;text-align:center;color:var(--gold);max-width:1500px}
+  .a-rule{width:190px;height:5px;border-radius:3px;margin-top:40px;background:var(--gold);box-shadow:0 0 18px rgba(255,215,0,.7)}
+  .reveal-card{border-color:rgba(255,215,0,.85);
+    box-shadow:0 0 0 7px rgba(13,11,32,.9),0 0 42px rgba(255,215,0,.4),inset 0 0 70px rgba(255,215,0,.06)}
+  .q-pad .score-strip{margin-top:18px;height:104px;flex:none}
+  .final-status{display:flex;justify-content:center;margin-top:16px;position:relative;z-index:2}
+  .status-pill{display:inline-flex;align-items:center;gap:12px;padding:10px 26px;border:1.5px solid var(--gold);border-radius:999px;
+    background:rgba(255,215,0,.08);color:var(--gold);font-size:21px;letter-spacing:.14em;box-shadow:0 0 20px rgba(255,215,0,.3)}
+  .status-pill .pip{width:11px;height:11px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
+  .final .q-card{border-color:rgba(255,61,139,.85);box-shadow:0 0 0 7px rgba(13,11,32,.9),0 0 42px rgba(255,0,110,.45),inset 0 0 70px rgba(255,0,110,.07)}
+
+  /* ================= HOST ================= */
+  .host-wrap{display:flex;height:100%}
+  .host-left{width:1152px;flex:none;padding:24px 22px 18px;display:flex;flex-direction:column;border-right:2px solid rgba(255,16,240,.45);
+    background:linear-gradient(180deg,#1B1545,#14102E)}
+  .host-left .cat-head{font-size:20px;padding-bottom:10px;border-bottom-width:2px;min-height:64px}
+  .host-left .board-grid{gap:9px;margin-top:12px}
+  .host-left .tile{font-size:50px;border-radius:8px}
+  .host-left .score-strip{margin-top:12px;height:92px;flex:none}
+  .host-left .score-card{padding:8px 18px}
+  .host-left .score-name{font-size:16px}
+  .host-left .score-val{font-size:40px}
+  .host-panel{flex:1;min-width:0;background:#100D28;padding:12px 18px 10px;display:flex;flex-direction:column;gap:7px;overflow:hidden}
+  .hp-nav{display:grid;grid-template-columns:150px 1fr 170px;gap:8px}
+  .hp-nav .btn{min-height:36px;font-size:14px;padding:6px 10px}
+  .stage-select{display:flex;align-items:center;justify-content:center;gap:8px;background:#0D0B20;border:1.5px solid rgba(0,128,255,.7);
+    border-radius:6px;color:var(--chrome-lt);font-size:15px;letter-spacing:.02em;padding:0 12px;text-align:center}
+  .hp-head{display:flex;justify-content:space-between;align-items:baseline}
+  .hp-head .t{font-family:var(--disp);font-weight:800;font-size:21px;color:var(--chrome-lt);letter-spacing:.03em}
+  .hp-head .room{font-size:16px;color:var(--cyan)}
+  .hp-head .room b{color:var(--gold);font-weight:400}
+  .hp-banner{background:#0D0B20;border:1px solid rgba(255,215,0,.55);border-left:5px solid var(--gold);border-radius:5px;
+    padding:7px 14px;font-size:15px;color:#FFE978}
+  .hp-row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .hp-row3 .btn{min-height:36px;font-size:14px;padding-top:6px;padding-bottom:6px}
+  .hp-section{border:1.5px solid rgba(0,128,255,.65);border-radius:8px;background:linear-gradient(180deg,#1D1742,#14102E);padding:9px 14px 10px}
+  .hp-eyebrow{font-size:13.5px;letter-spacing:.22em;color:var(--cyan);text-transform:uppercase;margin-bottom:6px}
+  .hp-q{font-size:18px;color:#FFFFFF;line-height:1.3}
+  .hp-a{font-size:16px;color:var(--gold);margin-top:5px;background:rgba(255,215,0,.1);border-left:4px solid var(--gold);padding:5px 10px;border-radius:3px}
+  .hp-status{display:inline-flex;align-items:center;gap:9px;margin-top:8px;padding:5px 14px;border-radius:999px;
+    border:1.5px solid var(--green);color:#8CFFBE;background:rgba(61,255,154,.09);font-size:15px;letter-spacing:.1em;text-transform:uppercase;
+    box-shadow:0 0 16px rgba(61,255,154,.3)}
+  .hp-status .pip{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .hp-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}
+  .hp-actions .btn{min-height:38px;font-size:15px;padding-top:7px;padding-bottom:7px}
+  .hp-actions .btn-primary{font-size:16px}
+  .hp-adjust{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--chrome-lt)}
+  .stepper{display:inline-flex;align-items:center;gap:0;border:1.5px solid rgba(0,255,255,.6);border-radius:6px;overflow:hidden;background:#0D0B20}
+  .stepper button{width:42px;height:34px;background:#241B4D;border:none;color:var(--cyan);font-size:20px;font-family:var(--mono)}
+  .stepper button:hover{background:#34206E}
+  .stepper .val{width:74px;text-align:center;font-family:var(--mono);font-size:20px;color:var(--gold)}
+  .hp-team{border-top:1px dashed rgba(0,255,255,.35);padding-top:8px;margin-top:2px}
+  .hp-team:first-of-type{border-top:none;padding-top:0}
+  .hp-teamhead{display:flex;justify-content:space-between;align-items:baseline}
+  .hp-teamhead .n{font-family:var(--disp);font-weight:700;font-size:16px;color:var(--chrome-lt);letter-spacing:.04em}
+  .hp-teamhead .s{font-family:var(--mono);font-size:30px;color:var(--gold)}
+  .hp-teamctl{display:grid;grid-template-columns:64px 64px 1fr 1fr;gap:7px;margin-top:5px}
+  .hp-teamctl .btn{min-height:32px;padding-top:4px;padding-bottom:4px}
+  .hp-player{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:15px;color:#A9F5FF}
+  .hp-player .btn{min-height:31px;padding-top:4px;padding-bottom:4px;font-size:12.5px}
+  .hp-player .pdot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan);flex:none}
+  .hp-player .pname{flex:1;color:#EAFBFF}
+  .hp-addrow{display:grid;grid-template-columns:1fr 150px;gap:8px}
+  .hp-input{background:#0D0B20;border:1.5px solid rgba(0,128,255,.7);border-radius:6px;color:#EAFBFF;
+    font-family:var(--mono);font-size:15px;padding:0 14px;height:38px;min-width:0}
+  .hp-addrow .btn{min-height:38px;padding-top:6px;padding-bottom:6px}
+  .hp-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto}
+  .hp-footer .btn{min-height:40px;padding-top:7px;padding-bottom:7px}
+
+  /* ================= EDITOR ================= */
+  .ed-backdrop{position:absolute;inset:0;z-index:0}
+  .ed-wrap{position:relative;z-index:2;height:100%;display:flex;align-items:center;justify-content:center}
+  .ed-dialog{width:1560px;height:940px;flex:none;background:linear-gradient(180deg,#1E1850,#14102E);
+    border:2px solid rgba(0,255,255,.75);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;
+    box-shadow:0 0 0 6px rgba(13,11,32,.65),0 0 54px rgba(0,128,255,.5)}
+  .ed-titlebar{display:flex;align-items:center;gap:16px;background:#241B4D;border-bottom:2px solid rgba(255,0,110,.65);
+    padding:15px 24px;flex:none}
+  .ed-titlebar .win{margin-left:auto;display:flex;gap:9px;align-items:center}
+  .win i{width:15px;height:15px;border-radius:50%;display:block;border:1.5px solid rgba(0,0,0,.4)}
+  .win .r{background:var(--pink-safe)} .win .y{background:var(--gold)} .win .c{background:var(--cyan)}
+  .ed-title{font-family:var(--disp);font-weight:800;font-size:25px;color:var(--chrome-lt);letter-spacing:.02em}
+  .ed-body{padding:20px 26px 18px;display:flex;flex-direction:column;flex:1;min-height:0}
+  .ed-fieldrow{display:flex;align-items:center;gap:16px}
+  .ed-fieldrow label{font-size:15px;letter-spacing:.18em;color:var(--cyan);text-transform:uppercase;flex:none;width:170px}
+  .ed-input{flex:1;background:#0D0B20;border:1.5px solid rgba(0,128,255,.75);border-radius:6px;color:#FFFFFF;
+    font-family:var(--mono);font-size:18px;padding:0 16px;height:48px;min-width:0}
+  .ed-tabs{display:flex;gap:6px;border-bottom:2px solid rgba(0,128,255,.6);margin-top:18px;flex:none}
+  .ed-tab{background:transparent;border:1.5px solid transparent;border-bottom:none;color:var(--chrome);
+    font-size:17px;letter-spacing:.14em;text-transform:uppercase;padding:12px 30px;border-radius:8px 8px 0 0;min-height:48px}
+  .ed-tab:hover{color:#fff}
+  .ed-tab.is-active{color:#12000E;background:var(--pink);border-color:#FF7AB0;font-weight:700;
+    box-shadow:0 0 18px rgba(255,0,110,.5)}
+  .ed-cols{display:flex;gap:22px;margin-top:18px;flex:1;min-height:0}
+  .ed-left{width:330px;flex:none;border:1.5px solid rgba(0,128,255,.6);border-radius:8px;background:#110E2A;padding:16px;
+    display:flex;flex-direction:column}
+  .ed-board-item{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;flex:1;
+    background:#1D1742;border:1.5px solid rgba(0,128,255,.5);border-radius:7px;color:var(--chrome-lt);
+    font-size:17px;padding:13px 16px;min-height:56px;margin-bottom:12px}
+  .ed-board-item:hover{border-color:var(--cyan)}
+  .ed-board-item.is-sel{background:#34206E;border-color:var(--cyan);color:#fff;box-shadow:0 0 16px rgba(0,255,255,.4)}
+  .ed-board-item .mult{color:var(--gold);font-family:var(--disp);font-weight:800}
+  .ed-left-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;flex:none}
+  .ed-left-btns .btn{min-height:44px}
+  .ed-right{flex:1;min-width:0;display:flex;flex-direction:column}
+  .ed-rightfields{display:flex;gap:22px;align-items:end}
+  .ed-rightfields .fld{display:flex;flex-direction:column;gap:7px}
+  .ed-rightfields label{font-size:13px;letter-spacing:.22em;color:var(--cyan);text-transform:uppercase}
+  .ed-rightfields .grow{flex:1}
+  .ed-rightfields .w-mult{width:190px;flex:none}
+  .ed-rightfields .ed-input{flex:none;height:44px}
+  .ed-left-stats{border-top:1px dashed rgba(0,255,255,.45);margin-top:22px;padding-top:18px;display:flex;flex-direction:column;gap:12px;flex:none}
+  .ed-left-stats .row{display:flex;justify-content:space-between;font-size:14px;letter-spacing:.18em;color:var(--chrome)}
+  .ed-left-stats .row b{font-family:var(--mono);color:var(--gold);letter-spacing:.02em;font-size:15px}
+  .ed-legend{border-top:1px dashed rgba(0,255,255,.45);margin-top:22px;padding-top:18px;flex:none}
+  .ed-legend .lt{font-size:14px;letter-spacing:.18em;color:var(--chrome);text-transform:uppercase;margin-bottom:12px}
+  .ed-legend .mini{display:flex;align-items:center;gap:12px;background:#171134;border:1.5px solid rgba(0,128,255,.55);
+    border-radius:7px;padding:10px 14px;font-size:14px;color:#D8E6F5}
+  .ed-legend .mini .mv{font-family:var(--mono);font-size:19px;color:var(--gold)}
+  .ed-legend .mini .star{color:var(--magenta);font-size:17px;text-shadow:0 0 10px rgba(255,16,240,.8);margin-left:auto}
+  .ed-legend .cap{font-size:13.5px;color:var(--chrome);margin-top:10px;line-height:1.45}
+  .ed-hint{font-size:14.5px;color:#8FD8FF;margin-top:10px}
+  .ed-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin-top:14px;flex:1;min-height:0}
+  .ed-cat{background:#241B4D;border:1.5px solid rgba(255,0,110,.65);border-radius:7px;color:var(--chrome-lt);
+    font-family:var(--disp);font-weight:700;font-size:17px;line-height:1.2;text-transform:uppercase;letter-spacing:.04em;
+    padding:8px 10px;display:flex;align-items:center;justify-content:center;text-align:center;min-height:54px}
+  .ed-cat:hover{border-color:var(--pink-safe);box-shadow:0 0 14px rgba(255,0,110,.45)}
+  .ed-cell{background:#171134;border:1.5px solid rgba(0,128,255,.55);border-radius:7px;color:var(--chrome);
+    text-align:left;padding:9px 12px;display:flex;flex-direction:column;gap:4px;min-height:0;overflow:hidden}
+  .ed-cell:hover{border-color:var(--cyan);box-shadow:0 0 14px rgba(0,255,255,.35);transform:translateY(-1px)}
+  .ed-cell .v{font-family:var(--mono);font-size:23px;color:var(--gold);display:flex;justify-content:space-between;align-items:center}
+  .ed-cell .v .star{color:var(--magenta);font-size:18px;text-shadow:0 0 10px rgba(255,16,240,.8)}
+  .ed-cell .snip{font-size:13.5px;line-height:1.32;color:#D8E6F5}
+  .ed-footer{display:flex;justify-content:flex-end;gap:12px;border-top:1.5px solid rgba(0,255,255,.4);
+    padding-top:16px;margin-top:18px;flex:none}
+  .ed-footer .btn{min-width:170px;min-height:50px;font-size:17px}
+
+  /* ================= BUZZER ================= */
+  .bz-bezel{height:100%;padding:16px;background:linear-gradient(180deg,#2A1B5E,#100D28)}
+  .bz-screen{height:100%;border:2px solid rgba(0,255,255,.7);border-radius:26px;background:
+      radial-gradient(500px 340px at 50% -60px, rgba(0,128,255,.28), transparent 65%),
+      linear-gradient(180deg,#1D1742,#12102A 60%);
+    box-shadow:inset 0 0 0 4px #0D0B20, inset 0 0 34px rgba(0,255,255,.08), 0 0 24px rgba(0,128,255,.35);
+    padding:18px;display:flex;flex-direction:column;position:relative;overflow:hidden}
+  .bz-status{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    border-bottom:1px solid rgba(0,255,255,.35);padding-bottom:13px}
+  .bz-conn{display:inline-flex;align-items:center;gap:8px;font-size:15px;color:#8CFFBE;letter-spacing:.06em}
+  .bz-conn .dot{width:11px;height:11px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green);animation:pulse 1.6s ease-in-out infinite}
+  .bz-session{font-size:13.5px;color:var(--chrome);text-align:right;letter-spacing:.02em}
+  .bz-micro{text-align:center;margin-top:16px;font-size:15px;letter-spacing:.12em;color:var(--pink-safe)}
+  .bz-btn{margin-top:16px;width:100%;height:542px;flex:none;border-radius:22px;border:3px solid #FFB3D1;
+    background:radial-gradient(circle at 50% 32%, #FF6FA5 0%, var(--pink) 52%, #B8005A 100%);
+    box-shadow:0 0 0 6px #0D0B20, 0 0 44px rgba(255,0,110,.65), inset 0 3px 0 rgba(255,255,255,.45), inset 0 -14px 26px rgba(0,0,0,.35);
+    color:#16001F;font-family:var(--disp);font-weight:900;font-size:66px;letter-spacing:.04em;text-indent:.04em;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    transition:transform .1s ease, box-shadow .1s ease}
+  .bz-btn:hover{box-shadow:0 0 0 6px #0D0B20, 0 0 60px rgba(255,0,110,.9), inset 0 3px 0 rgba(255,255,255,.5), inset 0 -14px 26px rgba(0,0,0,.35)}
+  .bz-btn:active{transform:translateY(3px) scale(.995);
+    box-shadow:0 0 0 6px #0D0B20, 0 0 26px rgba(255,0,110,.5), inset 0 3px 12px rgba(0,0,0,.4)}
+  .bz-btn .sub{font-family:var(--mono);font-weight:400;font-size:14px;letter-spacing:.4em;text-indent:.4em;color:#2A0018}
+  .bz-foot{margin-top:auto;border-top:1px solid rgba(0,255,255,.35);padding-top:16px;text-align:center}
+  .bz-team{font-family:var(--disp);font-weight:800;font-size:24px;letter-spacing:.05em;color:var(--chrome-lt)}
+  .bz-cap{display:inline-flex;align-items:center;gap:7px;margin-top:11px;background:var(--gold);color:#241B00;
+    font-size:14px;font-weight:700;letter-spacing:.22em;padding:7px 18px 6px;border-radius:999px;
+    box-shadow:0 0 18px rgba(255,215,0,.5);text-transform:uppercase}
+  .bz-sys{position:absolute;bottom:0;left:0;right:0;text-align:center;font-size:10.5px;letter-spacing:.3em;
+    color:rgba(0,255,255,.4);padding-bottom:7px;pointer-events:none}
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation:none !important;transition:none !important}
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ WELCOME ============ -->
+<section class="screen" data-screen="welcome">
+  <div class="sun" aria-hidden="true"></div>
+  <div class="floor" aria-hidden="true"></div>
+  <div class="horizon" style="top:640px" aria-hidden="true"></div>
+  <div class="content w-pad">
+    <div class="w-titlezone">
+      <div class="wordmark chrome-text">NoParty</div>
+      <div class="w-session">Sample Game Night</div>
+    </div>
+    <div class="w-main">
+      <div class="w-codepanel">
+        <div class="room-label">ROOM CODE</div>
+        <div class="room-code">PARTY</div>
+        <div class="w-scan">&gt;&gt; SCAN TO JOIN &lt;&lt;</div>
+        <div class="w-urls">
+          <b>https://noparty.example.com/?room=PARTY</b><br>
+          <span class="fallback">Local fallback: http://192.168.1.20:8080/?room=PARTY</span>
+        </div>
+      </div>
+      <div class="w-qrpanel">
+        <div class="scanner">
+          <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+          <div id="qrGrid" role="img" aria-label="QR code to join Sample Game Night"></div>
+        </div>
+        <div class="w-qrlabel">SCAN QR TO JOIN</div>
+      </div>
+    </div>
+    <div class="w-teams">
+      <div class="team-card"><div class="tnum">TEAM 01</div><div class="tname">Quizzy Quokkas</div><div class="tplayers">Alice · Ava</div></div>
+      <div class="team-card"><div class="tnum">TEAM 02</div><div class="tname">The Snack Pack</div><div class="tplayers">Bob</div></div>
+      <div class="team-card"><div class="tnum">TEAM 03</div><div class="tname">Neon Narwhals</div><div class="tplayers">Cara</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BOARD ============ -->
+<section class="screen" data-screen="board">
+  <div class="floor" aria-hidden="true"></div>
+  <div class="content b-pad">
+    <div class="cat-row">
+      <div class="cat-head">Snack Attack</div>
+      <div class="cat-head">Animal Antics</div>
+      <div class="cat-head">Cartoon Chaos</div>
+      <div class="cat-head">Everyday Objects</div>
+      <div class="cat-head">Silly Science</div>
+    </div>
+    <div class="board-grid" data-board-grid></div>
+    <div class="score-strip" data-scores></div>
+  </div>
+</section>
+
+<!-- ============ QUESTION ============ -->
+<section class="screen" data-screen="question">
+  <div class="floor" aria-hidden="true"></div>
+  <div class="content q-pad">
+    <div class="active-line">
+      <div class="a">Animal Antics · 100</div>
+      <div class="active-rule"></div>
+    </div>
+    <div class="q-card">
+      <div class="q-text">How many hearts does an octopus have?</div>
+    </div>
+    <div class="score-strip" data-scores></div>
+  </div>
+</section>
+
+<!-- ============ BUZZED ============ -->
+<section class="screen" data-screen="buzzed">
+  <div class="floor" aria-hidden="true"></div>
+  <div class="content q-pad">
+    <div class="active-line">
+      <div class="a">Animal Antics · 100</div>
+      <div class="active-rule"></div>
+    </div>
+    <div class="q-card">
+      <div class="q-text">How many hearts does an octopus have?</div>
+    </div>
+    <div class="score-strip" data-scores data-buzzed="The Snack Pack"></div>
+  </div>
+</section>
+
+<!-- ============ REVEAL ============ -->
+<section class="screen" data-screen="reveal">
+  <div class="floor" aria-hidden="true"></div>
+  <div class="content q-pad">
+    <div class="active-line">
+      <div class="a">Animal Antics · 100</div>
+      <div class="active-rule"></div>
+    </div>
+    <div class="q-card reveal-card">
+      <div class="a-text">Three - two for the gills, one for the body.</div>
+      <div class="a-rule" aria-hidden="true"></div>
+    </div>
+    <div class="score-strip" data-scores></div>
+  </div>
+</section>
+
+<!-- ============ FINAL ============ -->
+<section class="screen final" data-screen="final">
+  <div class="floor" aria-hidden="true"></div>
+  <div class="content q-pad">
+    <div class="active-line final">
+      <div class="a">Party Legend · Final Question</div>
+      <div class="active-rule"></div>
+    </div>
+    <div class="q-card">
+      <div class="q-text final-q">According to party legend, what do you call a session that loads without a single error?</div>
+    </div>
+    <div class="final-status"><span class="status-pill"><span class="pip"></span>0 / 3 submitted</span></div>
+    <div class="score-strip" data-scores></div>
+  </div>
+</section>
+
+<!-- ============ HOST ============ -->
+<section class="screen" data-screen="host">
+  <div class="content host-wrap">
+    <div class="host-left">
+      <div class="cat-row">
+        <div class="cat-head">Snack Attack</div>
+        <div class="cat-head">Animal Antics</div>
+        <div class="cat-head">Cartoon Chaos</div>
+        <div class="cat-head">Everyday Objects</div>
+        <div class="cat-head">Silly Science</div>
+      </div>
+      <div class="board-grid" data-board-grid></div>
+      <div class="score-strip" data-scores></div>
+    </div>
+    <aside class="host-panel" aria-label="Host controls">
+      <div class="hp-nav">
+        <button type="button" class="btn">← Previous</button>
+        <div class="stage-select" role="status">Board 1 of 3 · Warm-Up Round</div>
+        <button type="button" class="btn btn-next">Next stage →</button>
+      </div>
+      <div class="hp-head"><span class="t">Host - Sample Game Night</span><span class="room">Room: <b>PARTY</b></span></div>
+      <div class="hp-banner">Board 1/3: Warm-Up Round - pick a question.</div>
+      <div class="hp-row3">
+        <button type="button" class="btn">▦ Show join QR</button>
+        <button type="button" class="btn">▶ Start tunnel</button>
+        <button type="button" class="btn">◎ Test buzzers</button>
+      </div>
+      <div class="hp-section">
+        <div class="hp-eyebrow">Current question</div>
+        <div class="hp-eyebrow" style="color:var(--pink-safe);letter-spacing:.14em;margin-bottom:4px">Animal Antics · 100 · text</div>
+        <div class="hp-q">How many hearts does an octopus have?</div>
+        <div class="hp-a">Three - two for the gills, one for the body.</div>
+        <span class="hp-status"><span class="pip"></span>Buzzers open.</span>
+        <div class="hp-actions">
+          <button type="button" class="btn">← Close question</button>
+          <button type="button" class="btn">◉ Show answer</button>
+          <button type="button" class="btn btn-correct">✓ Correct</button>
+          <button type="button" class="btn btn-danger">✕ Wrong</button>
+        </div>
+      </div>
+      <div class="hp-row3">
+        <button type="button" class="btn btn-primary" style="font-size:13.5px">⊙ Close buzzers</button>
+        <button type="button" class="btn">❚❚ Pause</button>
+        <button type="button" class="btn">↺ Replay</button>
+      </div>
+      <div class="hp-row3" style="grid-template-columns:1fr 1fr">
+        <button type="button" class="btn">■ Stop</button>
+        <button type="button" class="btn">♪ Spotify</button>
+      </div>
+      <div class="hp-adjust">
+        <span>Adjust points:</span>
+        <span class="stepper">
+          <button type="button" aria-label="Decrease points">−</button>
+          <span class="val">100</span>
+          <button type="button" aria-label="Increase points">+</button>
+        </span>
+      </div>
+      <div>
+        <div class="hp-team">
+          <div class="hp-teamhead"><span class="n">Quizzy Quokkas</span><span class="s">0</span></div>
+          <div class="hp-teamctl">
+            <button type="button" class="btn btn-sm" aria-label="Subtract points from Quizzy Quokkas">−</button>
+            <button type="button" class="btn btn-sm" aria-label="Add points to Quizzy Quokkas">+</button>
+            <button type="button" class="btn btn-sm">✎ Rename</button>
+            <button type="button" class="btn btn-sm btn-danger">✕ Remove</button>
+          </div>
+          <div class="hp-player"><span class="pdot"></span><span class="pname">Alice</span><button type="button" class="btn btn-sm">★ Make captain</button><button type="button" class="btn btn-sm btn-danger">Kick</button></div>
+          <div class="hp-player"><span class="pdot"></span><span class="pname">Ava</span><button type="button" class="btn btn-sm">★ Make captain</button><button type="button" class="btn btn-sm btn-danger">Kick</button></div>
+        </div>
+        <div class="hp-team">
+          <div class="hp-teamhead"><span class="n">The Snack Pack</span><span class="s">0</span></div>
+          <div class="hp-teamctl">
+            <button type="button" class="btn btn-sm" aria-label="Subtract points from The Snack Pack">−</button>
+            <button type="button" class="btn btn-sm" aria-label="Add points to The Snack Pack">+</button>
+            <button type="button" class="btn btn-sm">✎ Rename</button>
+            <button type="button" class="btn btn-sm btn-danger">✕ Remove</button>
+          </div>
+          <div class="hp-player"><span class="pdot"></span><span class="pname">Bob</span><button type="button" class="btn btn-sm">★ Make captain</button><button type="button" class="btn btn-sm btn-danger">Kick</button></div>
+        </div>
+        <div class="hp-team" style="margin-bottom:8px">
+          <div class="hp-teamhead"><span class="n">Neon Narwhals</span><span class="s">0</span></div>
+          <div class="hp-teamctl">
+            <button type="button" class="btn btn-sm" aria-label="Subtract points from Neon Narwhals">−</button>
+            <button type="button" class="btn btn-sm" aria-label="Add points to Neon Narwhals">+</button>
+            <button type="button" class="btn btn-sm">✎ Rename</button>
+            <button type="button" class="btn btn-sm btn-danger">✕ Remove</button>
+          </div>
+          <div class="hp-player"><span class="pdot"></span><span class="pname">Cara</span><button type="button" class="btn btn-sm">★ Make captain</button><button type="button" class="btn btn-sm btn-danger">Kick</button></div>
+        </div>
+      </div>
+      <div class="hp-addrow">
+        <input class="hp-input" type="text" placeholder="New team name" aria-label="New team name">
+        <button type="button" class="btn">+ Add team</button>
+      </div>
+      <div class="hp-footer">
+        <button type="button" class="btn">⚙ Settings…</button>
+        <button type="button" class="btn btn-danger-solid">Reset to lobby…</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ EDITOR ============ -->
+<section class="screen" data-screen="editor">
+  <div class="ed-backdrop" aria-hidden="true">
+    <div class="floor" style="position:absolute"></div>
+  </div>
+  <div class="content ed-wrap">
+    <div class="ed-dialog" role="dialog" aria-label="Edit session - Sample Game Night">
+      <div class="ed-titlebar">
+        <span class="ed-title">Edit session - Sample Game Night</span>
+        <span class="win" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="c"></i></span>
+      </div>
+      <div class="ed-body">
+        <div class="ed-fieldrow">
+          <label for="ed-session-name">Session name</label>
+          <input id="ed-session-name" class="ed-input" type="text" value="Sample Game Night">
+        </div>
+        <div class="ed-tabs" role="tablist" aria-label="Session sections">
+          <button type="button" class="ed-tab" role="tab" aria-selected="false">Teams</button>
+          <button type="button" class="ed-tab is-active" role="tab" aria-selected="true">Boards</button>
+          <button type="button" class="ed-tab" role="tab" aria-selected="false">Final Question</button>
+        </div>
+        <div class="ed-cols">
+          <div class="ed-left">
+            <button type="button" class="ed-board-item is-sel"><span>Warm-Up Round</span><span class="mult">(×1)</span></button>
+            <button type="button" class="ed-board-item"><span>Main Event</span><span class="mult">(×2)</span></button>
+            <button type="button" class="ed-board-item"><span>Last Call</span><span class="mult">(×3)</span></button>
+            <div class="ed-left-btns">
+              <button type="button" class="btn btn-sm">+ Add board</button>
+              <button type="button" class="btn btn-sm btn-danger">Remove</button>
+            </div>
+            <div class="ed-left-stats" aria-hidden="true">
+              <div class="row"><span>BOARDS</span><b>03</b></div>
+              <div class="row"><span>SELECTED</span><b>WARM-UP</b></div>
+              <div class="row"><span>MULTIPLIER</span><b>×1.00</b></div>
+              <div class="row"><span>QUESTIONS</span><b>25</b></div>
+            </div>
+            <div class="ed-legend">
+              <div class="lt">Boosted cells</div>
+              <div class="mini"><span class="mv">100</span><span>How many hearts does an octopus have?</span><span class="star">★</span></div>
+              <div class="cap">A star marks a boosted question in the grid. 5 of 25 cells are boosted.</div>
+            </div>
+          </div>
+          <div class="ed-right">
+            <div class="ed-rightfields">
+              <div class="fld grow"><label for="ed-board-name">Board name</label><input id="ed-board-name" class="ed-input" type="text" value="Warm-Up Round"></div>
+              <div class="fld w-mult"><label for="ed-mult">Multiplier</label><input id="ed-mult" class="ed-input" type="text" value="1.00"></div>
+            </div>
+            <div class="ed-hint">Click a category name to rename it, or a question to edit it.</div>
+            <div class="ed-grid" id="edGrid"></div>
+          </div>
+        </div>
+        <div class="ed-footer">
+          <button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BUZZER ============ -->
+<section class="screen" data-screen="buzzer">
+  <div class="content bz-bezel">
+    <div class="bz-screen">
+      <div class="bz-status">
+        <span class="bz-conn"><span class="dot"></span>Connected</span>
+        <span class="bz-session">Sample Game Night</span>
+      </div>
+      <div class="bz-micro">&gt;&gt; Buzzers open &lt;&lt;</div>
+      <button type="button" class="bz-btn" aria-label="Buzz in">BUZZ<span class="sub">TAP TO BUZZ IN</span></button>
+      <div class="bz-foot">
+        <div class="bz-team">The Snack Pack</div>
+        <span class="bz-cap">★ Captain</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  (function () {
+    var want = new URLSearchParams(location.search).get('screen') || 'welcome';
+    document.querySelectorAll('.screen').forEach(function (el) {
+      var on = el.getAttribute('data-screen') === want;
+      el.classList.toggle('is-active', on);
+      el.hidden = !on;
+    });
+    document.body.dataset.view = want;
+    document.documentElement.dataset.view = want;
+
+    /* score strips */
+    var teams = ['Quizzy Quokkas', 'The Snack Pack', 'Neon Narwhals'];
+    document.querySelectorAll('[data-scores]').forEach(function (el) {
+      var buzzed = el.getAttribute('data-buzzed');
+      el.innerHTML = teams.map(function (t) {
+        if (t === buzzed) {
+          return '<div class="score-card is-buzzed" aria-label="' + t + ', buzzed in, score 0"><div><div class="score-name">' + t + '</div><span class="buzz-pill">★ Buzzed in</span></div><div class="score-val">0</div></div>';
+        }
+        return '<div class="score-card"><div class="score-name">' + t + '</div><div class="score-val">0</div></div>';
+      }).join('');
+    });
+
+    /* board grids - Animal Antics · 100 selected */
+    var catsAll = ['Snack Attack', 'Animal Antics', 'Cartoon Chaos', 'Everyday Objects', 'Silly Science'];
+    var values = [100, 200, 300, 400, 500];
+    document.querySelectorAll('[data-board-grid]').forEach(function (el) {
+      var html = '';
+      values.forEach(function (v) {
+        for (var c = 0; c < 5; c++) {
+          var sel = (v === 100 && c === 1) ? ' is-selected' : '';
+          var label = catsAll[c] + ', ' + v;
+          html += '<button type="button" class="tile' + sel + '" aria-label="' + label + '">' + v + '</button>';
+        }
+      });
+      el.innerHTML = html;
+    });
+
+    /* editor 5x5 grid */
+    var cats = ['Snack Attack', 'Animal Antics', 'Cartoon Chaos', 'Everyday Objects', 'Silly Science'];
+    var cells = [
+      ['Which fruit keeps the doctor away?', 'How many hearts does an octopus have?', 'Who lives in a pineapple under the sea?', 'What do you use to unlock a door?', 'Why does the Moon change shape?'],
+      ['New question', 'What do you call a fish with no eyes?', 'New question', 'Which button makes a toast pop up?', 'What powers a light bulb?'],
+      ['Name a midnight snack that crunches', 'New question', 'Which cartoon cat chases a mouse?', 'What squeaks when you squeeze it?', 'New question'],
+      ['What goes crunch in a salad?', 'How many legs does a spider have?', 'New question', 'What keeps your drink cold?', 'Why do we see lightning first?'],
+      ['New question', 'New question', 'Who wears a red cape and flies?', 'What ticks loudly on the wall?', 'What makes rain fall from clouds?']
+    ];
+    var stars = { '0,1': 1, '1,1': 1, '2,2': 1, '3,0': 1, '4,3': 1 };
+    var grid = document.getElementById('edGrid');
+    if (grid) {
+      var html = cats.map(function (c) {
+        return '<button type="button" class="ed-cat" aria-label="Rename category ' + c + '">' + c + '</button>';
+      }).join('');
+      values.forEach(function (v, r) {
+        cells[r].forEach(function (snip, c) {
+          var star = stars[r + ',' + c] ? '<span class="star" aria-label="boosted">★</span>' : '';
+          var short = snip;
+          if (snip.length > 52) { var cut = snip.slice(0, 52); short = cut.slice(0, cut.lastIndexOf(' ')) + '…'; }
+          html += '<button type="button" class="ed-cell" aria-label="Edit question worth ' + v + '"><span class="v">' + v + star + '</span><span class="snip">' + short + '</span></button>';
+        });
+      });
+      grid.innerHTML = html;
+    }
+
+    /* QR-like pattern (decorative, deterministic) */
+    var qr = document.getElementById('qrGrid');
+    if (qr) {
+      var seed = 42;
+      function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+      function finder(x, y) {
+        var fx = null, fy = null;
+        if (x < 7 && y < 7) { fx = x; fy = y; }
+        else if (x > 17 && y < 7) { fx = x - 18; fy = y; }
+        else if (x < 7 && y > 17) { fx = x; fy = y - 18; }
+        if (fx === null) return null;
+        if (fx === 0 || fx === 6 || fy === 0 || fy === 6) return true;
+        if (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4) return true;
+        return false;
+      }
+      var out = '';
+      for (var y = 0; y < 25; y++) {
+        for (var x = 0; x < 25; x++) {
+          var f = finder(x, y);
+          var on = f !== null ? f : (rnd() > 0.52);
+          out += '<i class="' + (on ? 'on' : '') + '"></i>';
+        }
+      }
+      qr.innerHTML = out;
+    }
+  })();
+</script>
+</body>
+</html>

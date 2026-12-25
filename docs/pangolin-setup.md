@@ -19,7 +19,7 @@ resource works for the buzzer page and the live buzzer socket.
    **Newt ID** and **secret**.
 2. Run the site connector on the **host laptop**:
    - Native Newt/Pangolin CLI (recommended on Windows/macOS so `localhost`
-     is the laptop itself — see the Pangolin docs:
+     is the laptop itself - see the Pangolin docs:
      <https://docs.pangolin.net/manage/sites/install-site> and
      <https://docs.pangolin.net/manage/sites/install-newt>):
 
@@ -33,10 +33,10 @@ resource works for the buzzer page and the live buzzer socket.
      pangolin up site --id <NEWT_ID> --secret <NEWT_SECRET> --endpoint https://app.pangolin.net
      ```
 
-     On Windows Newt can also be installed as a service — see the Pangolin
+     On Windows Newt can also be installed as a service - see the Pangolin
      docs linked above for the service setup instructions.
 
-   - Docker alternative (Linux host — `--network host` lets the connector
+   - Docker alternative (Linux host - `--network host` lets the connector
      reach `localhost` on the laptop):
 
      ```bash
@@ -58,7 +58,7 @@ In the Pangolin dashboard add a **Resource**:
 - **Full domain:** e.g. `noparty.example.com` (a domain you control in
   Pangolin)
 - **Target:** add a target on your laptop's Newt **site** with method
-  `http`, host/IP `localhost` (or `127.0.0.1`), port `8080` — i.e.
+  `http`, host/IP `localhost` (or `127.0.0.1`), port `8080` - i.e.
   `http://localhost:8080` (if Newt runs as a Docker container on Linux,
   the host-network setup above keeps this reachable)
 - **Authentication:** phones should not have to log in to a Pangolin
@@ -122,9 +122,9 @@ tunnel.
   `Upgrade`/`Connection` headers.
 - **LAN direct play** still works without Pangolin: phones on the same
   network can scan the fallback URL/QR part of the lobby screen. Plain HTTP
-  LAN fallback is unencrypted — use it on trusted networks only. Windows
+  LAN fallback is unencrypted - use it on trusted networks only. Windows
   Defender may ask to allow Python on private networks the first time the
-  buzzer server starts — allow private networks.
+  buzzer server starts - allow private networks.
 - **No inbound ports:** Newt connects outbound to your Pangolin server, so
   the laptop does not need a public IP or port forwarding.
 - **Troubleshooting:** check `latest.log` on the laptop; a normal start logs

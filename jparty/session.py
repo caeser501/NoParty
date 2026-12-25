@@ -53,20 +53,20 @@ Rules enforced by the validator:
 
 Question types and their extra fields (all paths relative to the session
 folder; see :data:`QUESTION_TYPES`):
-  - ``text``              — question + answer only.
-  - ``image``             — ``image`` (required).
-  - ``pixel_image``       — ``image`` (required); optional ``pixel_size``
+  - ``text``              - question + answer only.
+  - ``image``             - ``image`` (required).
+  - ``pixel_image``       - ``image`` (required); optional ``pixel_size``
     (starting block size in px, >= 2, default 40) and ``duration``
     (seconds for the full reveal, default 12).
-  - ``zoom_image``        — ``image`` (required); optional ``start_zoom``
+  - ``zoom_image``        - ``image`` (required); optional ``start_zoom``
     (> ``end_zoom``, default 6), ``end_zoom`` (>= 1, default 1) and
     ``duration`` (default 12).
-  - ``video``             — ``video`` (required).
-  - ``audio``             — ``audio`` (required at authoring time, but a
+  - ``video``             - ``video`` (required).
+  - ``audio``             - ``audio`` (required at authoring time, but a
     missing audio file is only a *warning* so sessions still load).
-  - ``audio_video_reveal``— ``audio`` + ``video`` (required); audio plays
+  - ``audio_video_reveal``- ``audio`` + ``video`` (required); audio plays
     during the question, the video is revealed when the answer resolves.
-  - ``spotify``           — ``url`` (required); opened manually on the host.
+  - ``spotify``           - ``url`` (required); opened manually on the host.
 
 Usage::
 
@@ -444,7 +444,7 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
 
 def warn_missing_media(session: Session) -> list[str]:
     """Check that referenced media files exist. Returns *warnings* (missing
-    audio is tolerated — the question still loads, it just plays silently)."""
+    audio is tolerated - the question still loads, it just plays silently)."""
     warnings: list[str] = []
     for board in session.boards:
         for category in board.categories:

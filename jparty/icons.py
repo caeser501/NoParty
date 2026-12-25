@@ -11,7 +11,7 @@ from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 from jparty import theme
 
-_CACHE: dict[tuple[str, str | None], QIcon] = {}
+_CACHE: dict[tuple[str, str | None, str], QIcon] = {}
 
 
 def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
@@ -229,7 +229,7 @@ def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
 
 def get_icon(name: str, tint: str | None = None) -> QIcon:
     """Return a cached QIcon for ``name`` (painted from vector shapes)."""
-    key = (name, tint)
+    key = (name, tint, theme.current_name())
     if key in _CACHE:
         return _CACHE[key]
     icon = QIcon()

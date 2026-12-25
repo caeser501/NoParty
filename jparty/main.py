@@ -30,7 +30,7 @@ from jparty.session import (
     list_sessions,
     load_session,
 )
-from jparty.theme import apply_theme
+from jparty import theme
 
 #: keep the faulthandler log file object alive for the process lifetime
 _crash_log_fh = None
@@ -176,6 +176,21 @@ def load_config(path=None) -> dict:
                 out[key] = value
             else:
                 logging.warning("config: %r must be true/false; ignored", key)
+
+    theme_value = get("theme")
+    if theme_value is not None:
+        if isinstance(theme_value, str) and theme_value.strip():
+            key = theme_value.strip().lower()
+            canonical = theme.THEME_ALIASES.get(key)
+            if canonical is not None:
+                out["theme"] = canonical
+            else:
+                logging.warning(
+                    "config: 'theme' must be one of %s; using default",
+                    ", ".join(theme.THEME_NAMES),
+                )
+        else:
+            logging.warning("config: 'theme' must be a string; using default")
     return out
 
 
@@ -224,6 +239,7 @@ def parse_args(argv=None):
         else config.get("no_audio_check", False)
     )
     args.auto_start_tunnel = bool(config.get("auto_start_tunnel", False))
+    args.theme = config.get("theme")  # None -> theme.DEFAULT_THEME in apply_theme
     if args.session is None:
         args.session = config.get("session")
     if args.public_url is None:
@@ -287,8 +303,8 @@ def main(argv=None) -> int:
     _enable_faulthandler()
 
     app = QApplication(sys.argv)
-    apply_theme(app)
-    app.setFont(QFont("Segoe UI", 11))
+    theme.apply_theme(app, getattr(args, "theme", None))
+    app.setFont(QFont(theme.FONT_BODY, 11))
 
     if not args.single_screen and not check_second_monitor():
         return 1
@@ -323,7 +339,7 @@ def main(argv=None) -> int:
     except OSError as e:
         _port_error(e)
         return 1
-    except Exception as e:  # pragma: no cover — startup failure dialog
+    except Exception as e:  # pragma: no cover - startup failure dialog
         logging.exception("buzzer server failed to start")
         QMessageBox.critical(None, "Server error", f"NoParty could not start: {e}")
         return 1

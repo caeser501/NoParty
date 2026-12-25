@@ -3,19 +3,19 @@
 One dockable widget that gives the host everything needed to run a game:
 
 * clue flow - judge correct/wrong, close clue;
-* boost flow — assign the current boost clue to a team / cancel it;
-* Final Jeopardy — start submissions, start the ascending-score review,
+* boost flow - assign the current boost clue to a team / cancel it;
+* Final Jeopardy - start submissions, start the ascending-score review,
   judge each team, advance to the next team;
-* buzzer master switch — open/close buzzers manually;
-* media transport — pause/resume, stop, restart;
-* team management — add/rename/remove teams, arbitrary point award/deduct,
+* buzzer master switch - open/close buzzers manually;
+* media transport - pause/resume, stop, restart;
+* team management - add/rename/remove teams, arbitrary point award/deduct,
   manage phones (online status, captain, kick) and reassign strays;
 * game reset back to the lobby.
 
 The panel only observes :class:`jparty.game.Game` through its signals and
 drives it through its public methods; it never manipulates game state
 directly (except keeping ``session.teams`` / ``game.scores`` in sync when the
-moderator creates, renames or removes a team — team management lives here).
+moderator creates, renames or removes a team - team management lives here).
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import logging
 
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -44,8 +45,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from jparty import theme
 from jparty.game import Phase
 from jparty.icons import get_icon
+from jparty.scoreboard import _FusionHostTeamCard
 from jparty.session import Team
 from jparty.tunnel import PangolinTunnel
 from jparty.utils import add_balanced_button_row
@@ -98,6 +101,11 @@ class GameSettingsDialog(QDialog):
             if idx > game.board_index:
                 skip = QCheckBox("Skip")
                 row.addWidget(skip)
+            elif theme.is_fusion():
+                # Keep the spinbox column aligned with rows that show Skip.
+                placeholder = QWidget()
+                placeholder.setFixedWidth(QCheckBox("Skip").sizeHint().width())
+                row.addWidget(placeholder)
             lay.addLayout(row)
             self._rows.append((board.id, spin, skip))
         buttons = QDialogButtonBox(
@@ -131,6 +139,8 @@ class ModeratorPanel(QWidget):
 
     def __init__(self, game, controller, parent=None, tunnel=None):
         super().__init__(parent)
+        if theme.is_fusion():
+            self.setObjectName("moderatorPanel")
         self.game = game
         self.controller = controller
         self.tunnel = tunnel if tunnel is not None else PangolinTunnel(self)
@@ -160,19 +170,37 @@ class ModeratorPanel(QWidget):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
-        root.setSpacing(6)
+        if theme.is_fusion():
+            root.setContentsMargins(6, 4, 6, 4)
+            root.setSpacing(4)
+        else:
+            root.setContentsMargins(8, 8, 8, 8)
+            root.setSpacing(6)
 
         # ---- header ------------------------------------------------------
         header = QHBoxLayout()
-        self._title_label = _bold(QLabel(f"Host — {self.session.name}"))
+        if theme.is_fusion():
+            logo = QLabel("NoParty")
+            logo.setObjectName("hostMiniLogo")
+            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            header.addWidget(logo, 0, Qt.AlignmentFlag.AlignVCenter)
+            header.addSpacing(8)
+        self._title_label = _bold(QLabel(f"Host - {self.session.name}"))
         self._title_label.setTextFormat(Qt.TextFormat.PlainText)
-        self._title_label.setStyleSheet("font-size: 16px;")
+        self._title_label.setStyleSheet(
+            f"font-size: {20 if theme.is_fusion() else 16}px; font-weight: 700;"
+        )
         self._title_label.setWordWrap(True)
         header.addWidget(self._title_label, 1)
         self._room_label = _bold(QLabel(f"Room: {self.controller.room_code}"))
         self._room_label.setTextFormat(Qt.TextFormat.PlainText)
-        self._room_label.setStyleSheet("font-size: 15px;")
+        if theme.is_fusion():
+            self._room_label.setStyleSheet(
+                f"font-size: 14px; font-weight: 700; background: {theme.INK};"
+                f" color: #FFFFFF; padding: 5px 10px;"
+            )
+        else:
+            self._room_label.setStyleSheet("font-size: 15px;")
         self._room_label.setWordWrap(True)
         header.addSpacing(8)
         header.addWidget(self._room_label)
@@ -185,9 +213,15 @@ class ModeratorPanel(QWidget):
         self._note_label = QLabel("")
         self._note_label.setTextFormat(Qt.TextFormat.PlainText)
         self._note_label.setWordWrap(True)
-        self._note_label.setStyleSheet(
-            "padding: 5px 8px; border-radius: 4px; background: #2b2440; color: #f4ecd8;"
-        )
+        if theme.is_fusion():
+            self._note_label.setStyleSheet(
+                f"padding: 5px 8px; border: 3px solid {theme.INK};"
+                f" background: {theme.YELLOW}; color: {theme.INK}; font-weight: 700;"
+            )
+        else:
+            self._note_label.setStyleSheet(
+                "padding: 5px 8px; border-radius: 4px; background: #2b2440; color: #f4ecd8;"
+            )
         self._note_label.hide()
         root.addWidget(self._note_label)
 
@@ -212,10 +246,17 @@ class ModeratorPanel(QWidget):
             root, self._qr_btn, self._tunnel_btn, self._test_buzzers_btn
         )
         self.tunnel.state_changed.connect(self._refresh_controls)
+        if theme.is_fusion():
+            self._tunnel_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.BLUE}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #5BB0FF; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
 
         # ---- single-column body (the host wraps this in a scroll area) ---
         body = QVBoxLayout()
-        body.setSpacing(8)
+        body.setSpacing(5 if theme.is_fusion() else 8)
         root.addLayout(body, 1)
         left = body
         right = body
@@ -223,11 +264,13 @@ class ModeratorPanel(QWidget):
         # ================= LEFT: question + final ========================
         clue_group = QGroupBox("Current question")
         clue_lay = QVBoxLayout(clue_group)
-        clue_lay.setSpacing(6)
+        clue_lay.setSpacing(4 if theme.is_fusion() else 6)
 
         self._clue_meta = QLabel("No question open.")
         self._clue_meta.setTextFormat(Qt.TextFormat.PlainText)
-        self._clue_meta.setStyleSheet("color: #8f86b8;")
+        self._clue_meta.setStyleSheet(
+            f"color: {theme.MUTED};" if theme.is_fusion() else "color: #8f86b8;"
+        )
         clue_lay.addWidget(self._clue_meta)
 
         self._clue_text = QLabel("")
@@ -246,7 +289,10 @@ class ModeratorPanel(QWidget):
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
         self._answer_label.setStyleSheet(
-            "font-size: 14px; font-weight: bold; color: #ffd479;"
+            f"font-size: 14px; font-weight: 700; color: {theme.INK};"
+            f" background: {theme.YELLOW}; padding: 2px 6px;"
+            if theme.is_fusion()
+            else "font-size: 14px; font-weight: bold; color: #ffd479;"
         )
         clue_lay.addWidget(self._answer_label)
 
@@ -255,6 +301,11 @@ class ModeratorPanel(QWidget):
         self._clue_status.setWordWrap(True)
         self._clue_status.setStyleSheet("font-weight: bold;")
         clue_lay.addWidget(self._clue_status)
+        if theme.is_fusion():
+            self._clue_status.setSizePolicy(
+                QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
+            )
+            clue_lay.setAlignment(self._clue_status, Qt.AlignmentFlag.AlignLeft)
 
         self._close_btn = _icon(QPushButton("Close question"), "back")
         self._close_btn.clicked.connect(self._on_close_clue)
@@ -267,6 +318,17 @@ class ModeratorPanel(QWidget):
         self._correct_btn.clicked.connect(lambda: self._on_judge_pressed(True))
         self._wrong_btn = _icon(QPushButton("Wrong"), "cross")
         self._wrong_btn.clicked.connect(lambda: self._on_judge_pressed(False))
+        if theme.is_fusion():
+            self._correct_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.MINT}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
+            self._wrong_btn.setStyleSheet(
+                f"QPushButton {{ background: #FFFFFF; color: {theme.INK};"
+                f" border: 3px solid {theme.CORAL}; font-weight: 700; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
         add_balanced_button_row(clue_lay, self._correct_btn, self._wrong_btn)
 
         boost_row = QHBoxLayout()
@@ -323,14 +385,27 @@ class ModeratorPanel(QWidget):
         self._settings_btn.clicked.connect(self._on_game_settings)
         self._reset_btn = _icon(QPushButton("Reset to lobby…"), "reset")
         self._reset_btn.clicked.connect(self._on_reset)
+        if theme.is_fusion():
+            self._reset_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.CORAL}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
 
         # ================= buzzers, media, teams =========================
         self._controls_bar = QWidget()
         controls_lay = QVBoxLayout(self._controls_bar)
         controls_lay.setContentsMargins(0, 0, 0, 0)
-        controls_lay.setSpacing(6)
+        controls_lay.setSpacing(4 if theme.is_fusion() else 6)
         self._buzzer_btn = _icon(QPushButton("Open buzzers"), "buzzer")
         self._buzzer_btn.clicked.connect(self._on_toggle_buzzers)
+        if theme.is_fusion():
+            self._buzzer_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.INK}; color: #FFFFFF;"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: {theme.YELLOW}; color: {theme.INK}; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: #7A7480; }}"
+            )
         self._pause_btn = _icon(QPushButton("Pause"), "pause")
         self._pause_btn.setToolTip("Pause media")
         self._pause_btn.clicked.connect(self._on_pause_resume)
@@ -358,6 +433,10 @@ class ModeratorPanel(QWidget):
         self._delta_spin = QSpinBox()
         self._delta_spin.setRange(1, 1_000_000)
         self._delta_spin.setValue(100)
+        if theme.is_fusion():
+            self._delta_spin.setButtonSymbols(
+                QAbstractSpinBox.ButtonSymbols.NoButtons
+            )
         self._delta_spin.valueChanged.connect(self._update_delta_labels)
         teams_header.addWidget(self._delta_spin)
         teams_header.addStretch(1)
@@ -368,10 +447,13 @@ class ModeratorPanel(QWidget):
         self._teams_container = QWidget()
         self._teams_layout = QVBoxLayout(self._teams_container)
         self._teams_layout.setContentsMargins(0, 0, 0, 0)
-        self._teams_layout.setSpacing(6)
+        self._teams_layout.setSpacing(4 if theme.is_fusion() else 6)
         self._teams_scroll = self._teams_container
         self._teams_container.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Maximum
+            if theme.is_fusion()
+            else QSizePolicy.Policy.Expanding,
         )
         clue_group.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
@@ -385,9 +467,20 @@ class ModeratorPanel(QWidget):
         add_row.addWidget(self._add_team_edit, 1)
         self._add_team_btn = _icon(QPushButton("Add team"), "add")
         self._add_team_btn.clicked.connect(self._on_add_team)
+        if theme.is_fusion():
+            self._add_team_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.BLUE}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #5BB0FF; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
         add_row.addWidget(self._add_team_btn)
         right.addLayout(add_row)
         add_balanced_button_row(right, self._settings_btn, self._reset_btn)
+        if theme.is_fusion():
+            # Keep team cards + add/settings controls together at the top;
+            # spare pane height stays below instead of splitting them.
+            right.addStretch(1)
 
         # Unified flow navigation: kept outside the scroll body by HostWindow
         # so Previous/Next and the stage jump dropdown are always visible.
@@ -401,6 +494,8 @@ class ModeratorPanel(QWidget):
         self._prev_btn.clicked.connect(lambda: self._on_stage_step(-1))
         flow_row.addWidget(self._prev_btn)
         self._stage_combo = QComboBox()
+        if theme.is_fusion():
+            self._stage_combo.setObjectName("stageCombo")
         self._stage_combo.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
@@ -760,7 +855,31 @@ class ModeratorPanel(QWidget):
         self._stage_combo.blockSignals(True)
         self._stage_combo.clear()
         for number, (stage_id, label) in enumerate(stages, start=1):
-            self._stage_combo.addItem(f"{number}. {label}", stage_id)
+            label_text = f"{number}. {label}"
+            if theme.is_fusion():
+                if stage_id.startswith("board:"):
+                    board_id = stage_id.split(":", 1)[1]
+                    boards = list(g.board_order)
+                    try:
+                        board_idx = next(
+                            i for i, b in enumerate(boards) if b.id == board_id
+                        )
+                    except StopIteration:
+                        board_idx = 0
+                    board = boards[board_idx] if boards else None
+                    name = board.name if board is not None else ""
+                    label_text = (
+                        f"Board {board_idx + 1} of {len(boards)} - {name}"
+                        if name
+                        else f"Board {board_idx + 1} of {len(boards)}"
+                    )
+                elif stage_id.startswith("onboarding:"):
+                    label_text = f"Intro - {label}"
+                elif stage_id == "final":
+                    label_text = "Final Question"
+                else:
+                    label_text = label
+            self._stage_combo.addItem(label_text, stage_id)
         index = self._stage_combo.findData(current)
         if index < 0 and stages:
             index = 0
@@ -789,7 +908,7 @@ class ModeratorPanel(QWidget):
 
     def _refresh_header(self):
         g = self.game
-        self._title_label.setText(f"Host — {self.session.name}")
+        self._title_label.setText(f"Host - {self.session.name}")
         parts = []
         if g.phase is Phase.ONBOARDING:
             from jparty.game import ONBOARDING_LABELS, ONBOARDING_PAGES
@@ -876,6 +995,7 @@ class ModeratorPanel(QWidget):
             self._clue_text.setText(q.question)
             self._answer_label.setText(q.answer)
             self._clue_status.setText(self._clue_status_text(g, q))
+        self._style_clue_status()
 
         can_judge = (
             q is not None
@@ -940,6 +1060,7 @@ class ModeratorPanel(QWidget):
             self._clue_text.hide()
             self._answer_label.hide()
         self._clue_status.setText(self._final_status_text(g))
+        self._style_clue_status()
         self._clue_status.show()
         reviewing = phase is Phase.FINAL and getattr(g, "_review_started", False)
         can_judge_fj = (
@@ -966,6 +1087,8 @@ class ModeratorPanel(QWidget):
         if g.phase is Phase.FINAL:
             if not getattr(g, "_review_started", False):
                 got = len(g.fj_submissions)
+                if theme.is_fusion():
+                    return f"{got} / {len(self.session.teams)} submitted"
                 return f"{got}/{len(self.session.teams)} submitted"
             if self._fj_current is not None:
                 cur = self._fj_current
@@ -988,24 +1111,39 @@ class ModeratorPanel(QWidget):
             return f"Winner: {names[0]}"
         return "Finished."
 
+    def _style_clue_status(self):
+        if not theme.is_fusion():
+            return
+        text = self._clue_status.text()
+        if text == "Buzzers open.":
+            bg = theme.MINT
+        elif text == "Buzzers closed.":
+            bg = theme.CREAM
+        else:
+            bg = theme.PAPER
+        self._clue_status.setStyleSheet(
+            f"background: {bg}; color: {theme.INK}; border: 3px solid {theme.INK};"
+            f" padding: 4px 10px; font-weight: 700;"
+        )
+
     def _clue_status_text(self, g, q) -> str:
         if g.last_judgment is True:
             return "Correct"
         if g.last_judgment is False:
             if g.awaiting_rebuzz:
                 return (
-                    "Wrong — other teams can still buzz."
+                    "Wrong - other teams can still buzz."
                     if self.controller.buzz_open
-                    else "Wrong — press Open buzzers for other teams."
+                    else "Wrong - press Open buzzers for other teams."
                 )
             if g.answer_revealed:
-                return "Wrong — answer shown."
-            return "Wrong — press Show answer or Close question."
+                return "Wrong - answer shown."
+            return "Wrong - press Show answer or Close question."
         if g.answer_revealed:
             return "Answer shown."
         if g.answered:
             if g.last_judgment is None:
-                return "No teams left — press Show answer or Close question."
+                return "No teams left - press Show answer or Close question."
             return "Judged."
         if (
             q.boost
@@ -1016,11 +1154,11 @@ class ModeratorPanel(QWidget):
             name = g.team_name(g.boost_team_id) if g.boost_team_id else "Team"
             if g.buzz_team_id is None:
                 return (
-                    f"Boost wager {g.active_wager} by {name} — press Cancel boost "
+                    f"Boost wager {g.active_wager} by {name} - press Cancel boost "
                     "or Close question."
                 )
             return (
-                f"Boost wager {g.active_wager} by {name} — press Reveal question."
+                f"Boost wager {g.active_wager} by {name} - press Reveal question."
             )
         if g.buzz_team_id is not None:
             text = f"{g.team_name(g.buzz_team_id)} buzzed ({g.buzz_device_name})."
@@ -1029,10 +1167,10 @@ class ModeratorPanel(QWidget):
             return text
         if q.boost and not g._boost_cancelled:
             if g.boost_team_id is None:
-                return "Boost — assign to a team."
+                return "Boost - assign to a team."
             name = g.team_name(g.boost_team_id)
             if g.active_wager is None:
-                return f"Boost assigned to {name} — waiting for wager."
+                return f"Boost assigned to {name} - waiting for wager."
             return f"Boost wager {g.active_wager} by {name}."
         if self.controller.buzz_open:
             return "Buzzers open."
@@ -1212,11 +1350,23 @@ class ModeratorPanel(QWidget):
     def _make_team_card(
         self, team: Team, devices: list, can_adjust: bool, can_edit_roster: bool = True
     ) -> QFrame:
-        card = QFrame()
-        card.setFrameShape(QFrame.Shape.StyledPanel)
+        if theme.is_fusion():
+            try:
+                team_idx = list(self.session.teams).index(team)
+            except ValueError:
+                team_idx = 0
+            colors = theme.TEAM_COLORS or ["#FFD23F", "#FF5252", "#2196F3"]
+            card = _FusionHostTeamCard(colors[team_idx % len(colors)])
+        else:
+            card = QFrame()
+            card.setFrameShape(QFrame.Shape.StyledPanel)
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(8, 6, 8, 6)
-        lay.setSpacing(4)
+        if theme.is_fusion():
+            lay.setContentsMargins(22, 5, 8, 5)
+            lay.setSpacing(3)
+        else:
+            lay.setContentsMargins(8, 6, 8, 6)
+            lay.setSpacing(4)
 
         top_row = QHBoxLayout()
         name_lbl = _bold(QLabel(team.name))
@@ -1226,7 +1376,13 @@ class ModeratorPanel(QWidget):
         top_row.addWidget(name_lbl, 1)
         score = self.game.scores.get(team.id, 0)
         score_lbl = _bold(QLabel(f"{score:,}"))
-        score_lbl.setStyleSheet("font-size: 20px;")
+        if theme.is_fusion():
+            score_lbl.setStyleSheet(
+                f"font-size: 20px; font-weight: 700; background: #FFFFFF; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; padding: 2px 10px;"
+            )
+        else:
+            score_lbl.setStyleSheet("font-size: 20px;")
         self._team_score_labels[team.id] = score_lbl
         top_row.addWidget(score_lbl)
         lay.addLayout(top_row)
@@ -1256,9 +1412,27 @@ class ModeratorPanel(QWidget):
         remove_btn.clicked.connect(
             lambda _=False, tid=team.id: self._on_remove_team(tid)
         )
-        add_balanced_button_row(
-            lay, minus_btn, plus_btn, rename_btn, remove_btn, spacing=4
-        )
+        if theme.is_fusion():
+            remove_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.CORAL}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
+        if theme.is_fusion():
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            for stepper in (minus_btn, plus_btn):
+                stepper.setProperty("compact", True)
+                stepper.setFixedWidth(44)
+                row.addWidget(stepper)
+            for wide_btn in (rename_btn, remove_btn):
+                wide_btn.setProperty("compact", True)
+                row.addWidget(wide_btn, 1)
+            lay.addLayout(row)
+        else:
+            add_balanced_button_row(
+                lay, minus_btn, plus_btn, rename_btn, remove_btn, spacing=4
+            )
 
         if devices:
             for dev in devices:
@@ -1266,7 +1440,11 @@ class ModeratorPanel(QWidget):
         else:
             empty = QLabel("No phones connected.")
             empty.setWordWrap(True)
-            empty.setStyleSheet("color: #8f86b8; font-style: italic;")
+            empty.setStyleSheet(
+                f"color: {theme.MUTED}; font-style: italic;"
+                if theme.is_fusion()
+                else "color: #8f86b8; font-style: italic;"
+            )
             lay.addWidget(empty)
         return card
 
@@ -1274,16 +1452,34 @@ class ModeratorPanel(QWidget):
         row = QHBoxLayout()
         row.setSpacing(6)
         online = device.ws is not None
+        if theme.is_fusion():
+            swatch = QLabel()
+            swatch.setFixedSize(12, 12)
+            swatch.setStyleSheet(
+                f"background: {theme.MINT if online else theme.CREAM};"
+                f" border: 2px solid {theme.INK};"
+            )
+            row.addWidget(swatch, 0, Qt.AlignmentFlag.AlignVCenter)
         status_lbl = QLabel(
-            f"{'●' if online else '○'} {device.name}"
-            + (" (captain)" if device.captain else "")
+            (
+                device.name + (" (captain)" if device.captain else "")
+                if theme.is_fusion()
+                else f"{'●' if online else '○'} {device.name}"
+                + (" (captain)" if device.captain else "")
+            )
         )
         status_lbl.setTextFormat(Qt.TextFormat.PlainText)
         status_lbl.setToolTip("online" if online else "offline")
         status_lbl.setWordWrap(True)
-        status_lbl.setStyleSheet(
-            "color: #7be08a;" if online else "color: #8f86b8;"
-        )
+        if theme.is_fusion():
+            status_lbl.setStyleSheet(
+                f"color: {theme.INK if online else theme.MUTED};"
+                f" font-size: 15px; font-weight: 700;"
+            )
+        else:
+            status_lbl.setStyleSheet(
+                "color: #7be08a;" if online else "color: #8f86b8;"
+            )
         row.addWidget(status_lbl, 1)
 
         if compact:
@@ -1301,6 +1497,12 @@ class ModeratorPanel(QWidget):
 
         cap_btn = _icon(QPushButton("Captain" if device.captain else "Make captain"), "star", 14)
         cap_btn.setEnabled(online)
+        if theme.is_fusion():
+            cap_btn.setStyleSheet(
+                f"QPushButton {{ background: {theme.YELLOW}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
+            )
         cap_btn.clicked.connect(
             lambda _=False, d=device: self._on_toggle_captain(d)
         )

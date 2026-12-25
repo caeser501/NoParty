@@ -14,7 +14,7 @@ Supported question types (see :mod:`jparty.session`): ``image``,
 ``audio_video_reveal`` and ``spotify``. ``text`` questions show no media.
 
 All effects are driven by a QTimer on the GUI thread, so pausing is just
-stopping the timer — there is no native code to race with.
+stopping the timer - there is no native code to race with.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from PyQt6.QtGui import (
     QPainter,
     QPainterPath,
     QPalette,
+    QPen,
     QPixmap,
 )
 from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -461,6 +462,15 @@ class _AudioVisualizer(QWidget):
             bar_height = min_height + (max_height - min_height) * amp
             x = left + i * (bar_width + gap)
             rect = QRectF(x, centre - bar_height / 2, bar_width, bar_height)
+            if theme.is_fusion():
+                colors = theme.CAT_COLORS or [theme.INK]
+                painter.fillRect(rect, QColor(colors[i % len(colors)]))
+                pen = QPen(QColor(theme.INK))
+                pen.setWidthF(max(2.0, bar_width * 0.06))
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(rect)
+                continue
             radius = bar_width / 2
             path = QPainterPath()
             path.addRoundedRect(rect, radius, radius)

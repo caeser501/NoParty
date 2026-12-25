@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoParty - Neo-Brutal Arcade</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FFF4D6;
+    --cream:#FFFBEB;
+    --ink:#101014;
+    --yellow:#FFD23F;
+    --coral:#FF5252;
+    --blue:#2196F3;
+    --mint:#3DDC97;
+    --orange:#FF9800;
+    --violet:#7C3AED;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;overflow:hidden;background:var(--paper)}
+  body{
+    font-family:'Space Grotesk',Arial,Helvetica,sans-serif;
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+  }
+  .screen{display:none;width:1920px;height:1080px;overflow:hidden;position:relative;background:var(--paper)}
+  .screen.is-active{display:block}
+  .screen[data-screen="buzzer"]{width:390px;height:844px}
+
+  /* ---------- shared primitives ---------- */
+  .halftone{
+    background-image:radial-gradient(circle, rgba(16,16,20,.10) 1.6px, rgba(16,16,20,0) 1.7px);
+    background-size:22px 22px;
+  }
+  .checker{
+    height:22px;flex:0 0 auto;
+    border-bottom:4px solid var(--ink);
+    background:repeating-conic-gradient(var(--ink) 0% 25%, var(--yellow) 0% 50%);
+    background-size:28px 28px;
+  }
+  .checker-thin{height:18px;background-size:24px 24px}
+  .pixel{font-family:'Press Start 2P',monospace;font-weight:400}
+  .tag{
+    display:inline-flex;align-items:center;gap:8px;
+    border:3px solid var(--ink);background:var(--cream);color:var(--ink);
+    font-weight:700;padding:5px 12px;box-shadow:3px 3px 0 var(--ink);
+    line-height:1.15;white-space:nowrap;
+  }
+  .btn{
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;color:var(--ink);
+    background:var(--cream);border:3px solid var(--ink);border-radius:0;
+    box-shadow:4px 4px 0 var(--ink);cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+    line-height:1.1;text-align:center;
+  }
+  .btn:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--ink)}
+  .btn:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .btn-yellow{background:var(--yellow)}
+  .btn-blue{background:var(--blue)}
+  .btn-mint{background:var(--mint)}
+  .btn-coral{background:var(--coral)}
+  .btn-orange{background:var(--orange)}
+  .btn-black{background:var(--ink);color:#fff}
+  .btn-violet{background:var(--violet);color:#fff}
+  button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{
+    outline:4px solid var(--ink);outline-offset:3px;
+  }
+  .on-black:focus-visible{outline-color:var(--yellow)}
+  .ico{flex:0 0 auto;display:inline-block;vertical-align:middle}
+
+  /* marquee bulbs */
+  .bulbs{display:flex;gap:14px;align-items:center;justify-content:center}
+  .bulb{width:20px;height:20px;border-radius:50%;border:3px solid var(--ink);background:var(--cream);flex:0 0 auto}
+  .bulbs .bulb:nth-child(5n+1){background:var(--yellow)}
+  .bulbs .bulb:nth-child(5n+2){background:var(--coral)}
+  .bulbs .bulb:nth-child(5n+3){background:var(--mint)}
+  .bulbs .bulb:nth-child(5n+4){background:var(--blue)}
+  .bulbs .bulb:nth-child(5n){background:var(--orange)}
+
+  /* score strip (TV) - name left, big numeral right in its own box */
+  .score-strip{display:flex;gap:18px}
+  .score-card{
+    flex:1;background:var(--cream);border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);
+    display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 20px;min-width:0;
+  }
+  .score-tab{width:16px;height:66px;flex:0 0 auto;border:3px solid var(--ink)}
+  .score-main{flex:1;min-width:0}
+  .score-name{font-weight:700;font-size:30px;line-height:1.1;letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .score-box{
+    min-width:98px;height:74px;flex:0 0 auto;border:4px solid var(--ink);background:#fff;color:var(--ink);
+    box-shadow:4px 4px 0 var(--ink);display:flex;align-items:center;justify-content:center;
+    font-weight:700;font-size:54px;line-height:1;padding:0 10px;
+  }
+  .buzzed-pill{
+    display:inline-flex;align-items:center;gap:6px;margin-top:7px;
+    background:var(--ink);color:#fff;border:3px solid var(--ink);
+    font-weight:700;font-size:15px;letter-spacing:1.5px;padding:4px 12px;
+  }
+  .score-card.is-buzzed{background:var(--yellow);border-width:4px;box-shadow:9px 9px 0 var(--ink)}
+  .score-card.is-buzzed .score-box{background:var(--ink);color:#fff}
+
+  /* arcade cabinet bezel framing TV screens */
+  .bezel{
+    background:var(--ink);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);
+    padding:16px;display:flex;flex-direction:column;min-height:0;
+  }
+  .bezel-blue{background:var(--blue)}
+  .bezel-coral{background:var(--coral)}
+  .bezel-mint{background:var(--mint)}
+  .bezel-violet{background:var(--violet)}
+
+  /* ================= WELCOME ================= */
+  .welcome-inner{height:calc(1080px - 22px);padding:30px 48px 34px;display:flex;flex-direction:column;gap:24px}
+  .marquee{
+    background:var(--yellow);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);
+    padding:26px 36px 22px;position:relative;
+  }
+  .marquee-top{display:flex;align-items:center;gap:28px}
+  .marquee h1{
+    font-family:'Press Start 2P',monospace;font-size:66px;line-height:1;margin:0;letter-spacing:1px;
+  }
+  .marquee .session-tag{font-size:26px;padding:8px 16px;box-shadow:4px 4px 0 var(--ink)}
+  .marquee-rule{margin-top:24px;justify-content:space-between}
+  .marquee-rule .bulb{width:22px;height:22px}
+  .welcome-mid{display:flex;gap:28px;flex:1;min-height:0}
+  .ticket{
+    flex:1.25;background:var(--cream);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);
+    padding:30px 38px;display:flex;align-items:center;justify-content:center;position:relative;min-width:0;
+  }
+  .ticket-text{flex:0 1 800px;min-width:0}
+  .ticket .room-label{background:var(--mint);font-size:22px;letter-spacing:4px;padding:8px 16px;text-transform:uppercase}
+  .ticket .room-code{
+    font-family:'Press Start 2P',monospace;font-size:128px;line-height:1;margin:28px 0 6px;letter-spacing:2px;
+  }
+  .ticket-perf{border-top:4px dashed var(--ink);margin:20px 0 18px;position:relative}
+  .join-url{font-weight:700;font-size:32px;line-height:1.25;word-break:break-all}
+  .join-fallback{font-size:23px;margin-top:9px;line-height:1.3}
+  .join-cue{font-size:23px;margin-top:16px;display:flex;align-items:center;gap:10px;line-height:1.3}
+  .ticket-decor-row{display:flex;gap:18px;align-items:center;margin-top:30px}
+  .qr-card{
+    width:500px;flex:0 0 auto;background:var(--cream);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);
+    padding:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+  }
+  .qr-tag{background:var(--ink);color:#fff;font-family:'Press Start 2P',monospace;font-size:14px;padding:10px 16px;letter-spacing:1px}
+  .qr-frame{border:4px solid var(--ink);background:#fff;padding:14px;line-height:0;box-shadow:5px 5px 0 var(--ink)}
+  .qr-caption{font-size:18px;font-weight:700;text-align:center;line-height:1.3}
+  .welcome-teams{display:flex;gap:20px}
+  .ticket-team{
+    flex:1;background:var(--cream);border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);
+    display:flex;align-items:stretch;min-width:0;overflow:hidden;
+  }
+  .ticket-tab{width:26px;flex:0 0 auto;border-right:4px solid var(--ink)}
+  .ticket-team-body{padding:20px 24px;display:flex;flex-direction:column;justify-content:center}
+  .ticket-team-name{font-weight:700;font-size:29px;line-height:1.1}
+  .ticket-team-players{font-size:24px;margin-top:8px}
+  .ticket-team-players b{font-weight:700}
+
+  /* ================= BOARD ================= */
+  .board-wrap{height:calc(1080px - 22px);padding:26px 36px 24px;display:flex;flex-direction:column}
+  .cat-row{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .cat-head{
+    border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);
+    min-height:96px;display:flex;align-items:center;justify-content:center;text-align:center;
+    font-weight:700;font-size:29px;line-height:1.08;padding:8px 14px;color:var(--ink);
+  }
+  .cat-yellow{background:var(--yellow)} .cat-coral{background:var(--coral)}
+  .cat-blue{background:var(--blue)} .cat-mint{background:var(--mint)} .cat-orange{background:var(--orange)}
+  .board-grid{flex:1;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:14px;margin-top:18px}
+  .tile{
+    background:var(--cream);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);
+    display:flex;align-items:center;justify-content:center;position:relative;
+    font-weight:700;font-size:86px;line-height:1;color:var(--ink);
+    transition:transform 100ms ease, box-shadow 100ms ease, background 100ms ease;
+  }
+  button.tile:hover{background:var(--yellow);transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--ink)}
+  button.tile:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .tile.is-hover{background:var(--yellow);transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .tile-star{position:absolute;top:9px;right:11px;width:40px;height:40px}
+  .board-scores{margin-top:18px}
+
+  /* ================= QUESTION / FINAL ================= */
+  .stage-wrap{height:calc(1080px - 22px);padding:28px 48px 28px;display:flex;flex-direction:column;gap:24px}
+  .active-line-row{display:flex;justify-content:center;align-items:center;gap:22px}
+  .active-line{
+    display:inline-flex;align-items:center;gap:16px;
+    border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);
+    font-weight:700;font-size:34px;letter-spacing:2.5px;text-transform:uppercase;
+    padding:15px 28px;line-height:1.1;color:var(--ink);
+  }
+  .active-value{
+    background:var(--yellow);border:3px solid var(--ink);padding:2px 14px 4px;
+    font-weight:700;font-size:32px;line-height:1.1;letter-spacing:0;
+  }
+  .marquee-card{
+    flex:1;border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);position:relative;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:64px 100px 48px;text-align:center;min-height:0;
+  }
+  .marquee-card .bulbs{position:absolute;top:20px;left:120px;right:120px;justify-content:space-between}
+  .marquee-card .bulbs .bulb{width:22px;height:22px}
+  .stage-question{font-weight:700;line-height:1.08;letter-spacing:-.5px;max-width:1660px;margin:0}
+  .question-card{background:var(--yellow)}
+  .question-card .stage-question{font-size:146px;max-width:1300px}
+  .final-card{background:var(--blue)}
+  .final-card .stage-question{font-size:102px;max-width:1400px}
+  .reveal-card{background:var(--mint)}
+  .reveal-card .stage-question{font-size:126px;max-width:1250px}
+  .corner-star{position:absolute;width:66px;height:66px;z-index:3}
+  .corner-star.tl{top:14px;left:16px;transform:rotate(-10deg)}
+  .corner-star.tr{top:14px;right:16px;transform:rotate(12deg)}
+  .corner-star.bl{bottom:16px;left:16px;transform:rotate(8deg)}
+  .corner-star.br{bottom:16px;right:16px;transform:rotate(-12deg)}
+  .submitted-stamp{
+    position:absolute;bottom:20px;left:50%;transform:translateX(-50%);z-index:4;
+    background:var(--ink);color:#fff;border:4px solid var(--ink);box-shadow:5px 5px 0 rgba(16,16,20,.35);
+    font-weight:700;font-size:25px;padding:11px 28px;white-space:nowrap;
+  }
+  .stage-scores{margin-top:6px}
+
+  /* ================= HOST ================= */
+  .host-screen{background:var(--paper)}
+  .host-layout{display:flex;gap:22px;height:100%;padding:22px}
+  .host-left{flex:0 0 1128px;display:flex;flex-direction:column;min-width:0}
+  .host-cat-row{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .host-cat{
+    border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);min-height:78px;height:78px;
+    display:flex;align-items:center;justify-content:center;text-align:center;
+    font-weight:700;font-size:20px;line-height:1.08;padding:6px 10px;color:var(--ink);
+  }
+  .host-grid{flex:1;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:10px;margin-top:14px}
+  .mini-tile{
+    background:var(--cream);border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);
+    display:flex;align-items:center;justify-content:center;position:relative;
+    font-weight:700;font-size:46px;line-height:1;color:var(--ink);cursor:pointer;
+    transition:transform 100ms ease, box-shadow 100ms ease, background 100ms ease;
+  }
+  .mini-tile:hover{background:var(--yellow);transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--ink)}
+  .mini-tile:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+  .mini-tile.is-active{background:var(--yellow);transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+  .host-scores{margin-top:14px}
+  .host-scores .score-card{padding:10px 14px;box-shadow:5px 5px 0 var(--ink)}
+  .host-scores .score-tab{width:12px;height:46px;border-width:2px}
+  .host-scores .score-box{min-width:66px;height:52px;border-width:3px;box-shadow:3px 3px 0 var(--ink);font-size:34px}
+  .host-scores .score-name{font-size:20px}
+
+  .host-panel{
+    flex:1;background:var(--cream);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);
+    padding:12px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow:hidden;
+  }
+  .stage-nav{display:flex;gap:8px;align-items:stretch}
+  .stage-nav .btn{height:37px;font-size:15px;padding:0 13px}
+  .stage-select{
+    flex:1;border:3px solid var(--ink);background:#fff;box-shadow:3px 3px 0 var(--ink);
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    font-weight:700;font-size:15px;padding:0 13px;min-width:0;cursor:pointer;
+  }
+  .stage-select .chev{font-weight:700}
+  .host-head{
+    background:var(--blue);border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);
+    display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 13px;color:var(--ink);
+  }
+  .host-head h2{margin:0;font-size:21px;line-height:1.05;font-weight:700}
+  .room-tag{background:var(--yellow);border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);font-weight:700;font-size:15px;padding:4px 11px;white-space:nowrap}
+  .host-banner{
+    background:var(--yellow);border:3px solid var(--ink);font-weight:700;font-size:15px;
+    padding:5px 12px;line-height:1.2;
+  }
+  .util-row{display:flex;gap:8px}
+  .util-row .btn{flex:1;height:32px;font-size:14px}
+  .current-panel{border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);padding:10px 12px;background:#fff}
+  .current-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .section-tag{background:var(--ink);color:#fff;border:3px solid var(--ink);font-weight:700;font-size:13px;letter-spacing:1.5px;text-transform:uppercase;padding:4px 10px}
+  .current-eyebrow{font-size:15px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
+  .current-q{font-size:19px;font-weight:700;line-height:1.2;margin:5px 0 0}
+  .current-a{
+    margin:5px 0 0;background:var(--yellow);border:3px solid var(--ink);padding:5px 10px;
+    font-size:16px;font-weight:700;line-height:1.25;
+  }
+  .buzz-status{
+    margin-top:6px;display:inline-flex;align-items:center;gap:8px;
+    background:var(--mint);border:3px solid var(--ink);font-weight:700;font-size:15px;padding:4px 11px;
+  }
+  .status-dot{width:12px;height:12px;border-radius:50%;background:var(--ink);border:2px solid var(--ink);flex:0 0 auto}
+  .current-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+  .current-actions .btn{height:40px;font-size:14px;padding:0 6px;white-space:nowrap;box-shadow:3px 3px 0 var(--ink)}
+  .current-actions .btn-primary{
+    background:var(--mint);border-width:4px;font-size:16px;box-shadow:6px 6px 0 var(--ink);
+  }
+  .current-actions .btn-primary:hover{box-shadow:8px 8px 0 var(--ink)}
+  .current-actions .btn-outline-blue{border-color:var(--blue);background:#fff}
+  .current-actions .btn-outline-coral{border-color:var(--coral);background:#fff}
+  .ctl-row{display:flex;gap:8px}
+  .ctl-row .btn{flex:1;height:32px;font-size:14px}
+  .adjust-row{display:flex;align-items:center;gap:12px}
+  .adjust-row label{font-weight:700;font-size:16px}
+  .stepper{display:flex;align-items:stretch}
+  .stepper button{
+    width:40px;height:33px;border:3px solid var(--ink);background:var(--cream);color:var(--ink);
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;font-size:22px;cursor:pointer;
+    box-shadow:3px 3px 0 var(--ink);transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .stepper button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink)}
+  .stepper button:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+  .stepper .step-val{
+    width:86px;border-top:3px solid var(--ink);border-bottom:3px solid var(--ink);background:#fff;
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700;font-size:23px;line-height:1;
+  }
+  .adjust-hint{font-size:14px;font-weight:700;opacity:.75}
+  .teams-label{font-size:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+  .team-card{border:3px solid var(--ink);background:#fff;box-shadow:4px 4px 0 var(--ink);padding:7px 11px}
+  .team-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .team-head h3{margin:0;font-size:16px;line-height:1.1}
+  .team-head .t-score{font-weight:700;font-size:24px;line-height:1}
+  .team-tab{display:inline-block;width:12px;height:12px;border:2px solid var(--ink);margin-right:8px;vertical-align:-1px}
+  .team-btns{display:flex;align-items:center;gap:7px;margin-top:5px}
+  .team-btns .btn{flex:1;height:36px;font-size:13px;box-shadow:3px 3px 0 var(--ink)}
+  .team-btns .btn-step{flex:0 0 44px;width:44px;height:44px;font-size:20px;padding:0}
+  .team-btns .btn:hover{box-shadow:4px 4px 0 var(--ink)}
+  .team-btns .btn:active{box-shadow:0 0 0 var(--ink);transform:translate(3px,3px)}
+  .player-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:3px;min-height:25px}
+  .pname{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:700}
+  .pdot{width:11px;height:11px;border-radius:50%;background:var(--mint);border:2px solid var(--ink);flex:0 0 auto}
+  .pbtns{display:flex;gap:7px}
+  .pbtns .btn{height:28px;font-size:12.5px;padding:0 10px;box-shadow:3px 3px 0 var(--ink);white-space:nowrap}
+  .pbtns .btn:hover{box-shadow:4px 4px 0 var(--ink)}
+  .pbtns .btn:active{box-shadow:0 0 0 var(--ink);transform:translate(3px,3px)}
+  .add-team-row{display:flex;gap:8px}
+  .add-team-row input{
+    flex:1;height:34px;border:3px solid var(--ink);background:#fff;color:var(--ink);
+    font-family:'Space Grotesk',Arial,sans-serif;font-size:15px;font-weight:700;padding:0 13px;min-width:0;
+    box-shadow:3px 3px 0 var(--ink);border-radius:0;
+  }
+  .add-team-row input::placeholder{color:rgba(16,16,20,.55);font-weight:400}
+  .add-team-row .btn{height:34px;font-size:15px;padding:0 18px}
+  .host-footer{display:flex;gap:8px;margin-top:auto}
+  .host-footer .btn{flex:1;height:34px;font-size:15px}
+  .host-footer .btn-danger{background:var(--coral)}
+
+  /* ================= EDITOR ================= */
+  .editor-screen{background:var(--paper)}
+  .editor-backdrop{position:absolute;inset:0;padding:70px 90px;background:var(--paper)}
+  .backdrop-board{opacity:.28;display:grid;grid-template-columns:repeat(5,1fr);gap:16px;height:100%}
+  .backdrop-tile{border:4px solid var(--ink);background:var(--cream)}
+  .editor-dim{position:absolute;inset:0;background:rgba(16,16,20,.58)}
+  .editor-dialog{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:1560px;height:940px;background:var(--cream);border:4px solid var(--ink);
+    box-shadow:12px 12px 0 var(--ink);display:flex;flex-direction:column;overflow:hidden;
+  }
+  .editor-titlebar{
+    background:var(--ink);color:#fff;display:flex;align-items:center;gap:16px;
+    padding:14px 20px;border-bottom:4px solid var(--ink);flex:0 0 auto;
+  }
+  .editor-titlebar h2{margin:0;font-size:27px;font-weight:700;line-height:1.1}
+  .editor-titlebar .bulbs{margin-left:auto}
+  .editor-titlebar .bulbs .bulb{width:15px;height:15px;border-width:2px}
+  .titlebar-close{
+    width:46px;height:46px;flex:0 0 auto;border:3px solid #fff;background:var(--coral);color:var(--ink);
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;font-size:22px;cursor:pointer;
+    box-shadow:3px 3px 0 #fff;transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .titlebar-close:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #fff}
+  .titlebar-close:active{transform:translate(3px,3px);box-shadow:0 0 0 #fff}
+  .win-controls{display:flex;gap:10px;margin-left:auto;align-items:center}
+  .win-btn{
+    width:42px;height:42px;border:3px solid #FFFBEB;background:transparent;color:#FFFBEB;
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;font-size:20px;line-height:1;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .win-btn:hover{transform:translate(-1px,-1px)}
+  .win-btn:active{transform:translate(2px,2px)}
+  .editor-legend{
+    border:3px solid var(--ink);background:#fff;box-shadow:4px 4px 0 var(--ink);padding:14px 16px;margin-top:6px;
+  }
+  .editor-legend h3{margin:0 0 12px;font-size:16px;letter-spacing:1.5px;text-transform:uppercase}
+  .legend-row{display:flex;align-items:center;gap:14px;margin-top:12px;font-weight:700;font-size:16px;line-height:1.25}
+  .legend-row:first-of-type{margin-top:0}
+  .legend-swatch{
+    width:64px;height:46px;flex:0 0 auto;border:3px solid var(--ink);background:#fff;position:relative;
+    box-shadow:3px 3px 0 var(--ink);
+  }
+  .legend-swatch .boost{position:absolute;top:3px;right:6px;font-size:15px;line-height:1}
+  .legend-swatch .bars{position:absolute;left:8px;bottom:8px;width:34px}
+  .legend-swatch .bars i{display:block;height:5px;background:var(--ink);margin-top:4px}
+  .legend-swatch .bars i:nth-child(2){width:24px}
+  .legend-swatch.is-selected{background:var(--yellow)}
+  .editor-body{padding:18px 26px 0;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0}
+  .field-label{display:block;font-weight:700;font-size:17px;margin-bottom:6px}
+  .editor-input{
+    width:100%;height:48px;border:3px solid var(--ink);background:#fff;color:var(--ink);
+    font-family:'Space Grotesk',Arial,sans-serif;font-size:19px;font-weight:700;padding:0 15px;
+    box-shadow:4px 4px 0 var(--ink);border-radius:0;
+  }
+  .editor-tabs{display:flex;gap:12px}
+  .editor-tab{
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;font-size:18px;color:var(--ink);
+    background:#fff;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);
+    padding:9px 24px;cursor:pointer;transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .editor-tab:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--ink)}
+  .editor-tab:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .editor-tab.is-active{background:var(--yellow);transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .editor-main{display:flex;gap:22px;flex:1;min-height:0}
+  .editor-left{width:340px;flex:0 0 auto;display:flex;flex-direction:column;gap:11px}
+  .board-list-item{
+    width:100%;text-align:left;background:#fff;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;font-size:18px;color:var(--ink);
+    padding:13px 16px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .board-list-item:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--ink)}
+  .board-list-item:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .board-list-item.is-selected{background:var(--yellow);transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+  .board-list-item .mult{font-weight:700;font-size:16px}
+  .editor-left .btn{height:48px;font-size:17px}
+  .editor-right{flex:1;min-width:0;display:flex;flex-direction:column}
+  .editor-fields{display:flex;gap:18px}
+  .editor-fields .f-name{flex:1}
+  .editor-fields .f-mult{width:210px;flex:0 0 auto}
+  .editor-hint{font-size:15px;font-weight:700;margin-top:10px}
+  .editor-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin-top:10px;flex:1;min-height:0}
+  .edit-cat{
+    border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);color:var(--ink);cursor:pointer;
+    font-family:'Space Grotesk',Arial,sans-serif;font-weight:700;font-size:19px;line-height:1.08;
+    display:flex;align-items:center;justify-content:center;text-align:center;padding:8px 10px;min-height:62px;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .edit-cat:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--ink)}
+  .edit-cat:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+  .edit-cell{
+    position:relative;background:#fff;border:3px solid var(--ink);box-shadow:3px 3px 0 var(--ink);
+    text-align:left;padding:8px 11px;cursor:pointer;color:var(--ink);
+    font-family:'Space Grotesk',Arial,sans-serif;overflow:hidden;
+    transition:transform 100ms ease, box-shadow 100ms ease, background 100ms ease;
+  }
+  .edit-cell:hover{background:var(--yellow);transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--ink)}
+  .edit-cell:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+  .edit-cell .cell-val{font-weight:700;font-size:17px;line-height:1;display:block;margin-bottom:5px;padding-right:26px}
+  .edit-cell .cell-txt{font-size:15px;font-weight:700;line-height:1.15;display:block}
+  .edit-cell .boost{position:absolute;top:8px;right:10px;font-size:19px;line-height:1}
+  .editor-footer{
+    flex:0 0 auto;display:flex;justify-content:flex-end;gap:14px;align-items:center;
+    padding:16px 26px 20px;border-top:4px solid var(--ink);background:var(--cream);
+  }
+  .editor-footer .btn{height:56px;font-size:20px;padding:0 34px;box-shadow:5px 5px 0 var(--ink)}
+  .editor-footer .btn:hover{box-shadow:7px 7px 0 var(--ink)}
+  .editor-footer .btn:active{box-shadow:0 0 0 var(--ink);transform:translate(5px,5px)}
+  .editor-footer .btn-save{width:190px;background:var(--yellow)}
+
+  /* ================= BUZZER ================= */
+  .buzzer-screen{background:var(--paper)}
+  .buzzer-inner{height:calc(844px - 18px);padding:14px 16px 18px;display:flex;flex-direction:column;gap:13px}
+  .buzzer-bulbs .bulb{width:17px;height:17px;border-width:3px}
+  .buzzer-status{
+    background:var(--cream);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);
+    padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  }
+  .conn{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px}
+  .conn-dot{width:16px;height:16px;border-radius:50%;background:var(--mint);border:3px solid var(--ink);flex:0 0 auto}
+  .buzzer-session{font-weight:700;font-size:15px;text-align:right;line-height:1.2}
+  .buzzer-hint{text-align:center;font-weight:700;font-size:16px}
+  .buzz-btn{
+    flex:1;background:var(--coral);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--ink);
+    color:var(--ink);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
+    font-family:'Space Grotesk',Arial,sans-serif;padding:24px;
+    transition:transform 100ms ease, box-shadow 100ms ease;
+  }
+  .buzz-btn:hover{transform:translate(-2px,-2px);box-shadow:10px 10px 0 var(--ink)}
+  .buzz-btn:active{transform:translate(8px,8px);box-shadow:0 0 0 var(--ink)}
+  .buzz-word{font-family:'Press Start 2P',monospace;font-size:74px;line-height:1;letter-spacing:2px}
+  .buzz-sub{font-weight:700;font-size:18px;letter-spacing:4px;text-transform:uppercase;
+    background:var(--cream);border:3px solid var(--ink);padding:7px 16px;box-shadow:3px 3px 0 var(--ink)}
+  .buzz-btn:active .buzz-sub{box-shadow:0 0 0 var(--ink)}
+  .buzzer-footer{
+    background:var(--yellow);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);
+    display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;
+  }
+  .buzzer-team{font-weight:700;font-size:23px;line-height:1.1}
+  .captain-badge{
+    background:var(--ink);color:#fff;border:3px solid var(--ink);font-weight:700;font-size:15px;
+    padding:7px 13px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{transition:none !important;animation:none !important}
+    .btn:hover,.tile:hover,.mini-tile:hover,.buzz-btn:hover,.edit-cell:hover,
+    .edit-cat:hover,.board-list-item:hover,.editor-tab:hover{transform:none !important}
+    .btn:active,.buzz-btn:active,.edit-cell:active{transform:none !important}
+  }
+</style>
+</head>
+<body>
+
+<!-- shared pixel motifs -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <g id="px-star">
+      <polygon points="24,3 29.6,16.8 44,17.2 32.8,26.2 36.4,40.5 24,32.2 11.6,40.5 15.2,26.2 4,17.2 18.4,16.8" fill="#FFD23F" stroke="#101014" stroke-width="3" stroke-linejoin="miter"/>
+    </g>
+    <g id="px-star-white">
+      <polygon points="24,3 29.6,16.8 44,17.2 32.8,26.2 36.4,40.5 24,32.2 11.6,40.5 15.2,26.2 4,17.2 18.4,16.8" fill="#FFFBEB" stroke="#101014" stroke-width="3" stroke-linejoin="miter"/>
+    </g>
+    <g id="px-star-coral">
+      <polygon points="24,3 29.6,16.8 44,17.2 32.8,26.2 36.4,40.5 24,32.2 11.6,40.5 15.2,26.2 4,17.2 18.4,16.8" fill="#FF5252" stroke="#101014" stroke-width="3" stroke-linejoin="miter"/>
+    </g>
+    <g id="px-coin">
+      <circle cx="24" cy="24" r="21" fill="#FFD23F" stroke="#101014" stroke-width="3"/>
+      <circle cx="24" cy="24" r="13" fill="none" stroke="#101014" stroke-width="2.5" stroke-dasharray="5 4"/>
+      <path d="M24 17l1.8 4.6L30.5 23l-4.7 1.4L24 29l-1.8-4.6L17.5 23l4.7-1.4Z" fill="#101014"/>
+    </g>
+    <g id="px-heart">
+      <polygon points="12,16 18,8 24,14 30,8 36,16 36,24 24,38 12,24" fill="#FF5252" stroke="#101014" stroke-width="2.5" stroke-linejoin="miter"/>
+    </g>
+  </defs>
+</svg>
+
+<!-- ==================== WELCOME ==================== -->
+<section class="screen" data-screen="welcome" aria-label="Welcome lobby">
+  <div class="checker" aria-hidden="true"></div>
+  <div class="welcome-inner halftone">
+    <header class="marquee">
+      <div class="marquee-top">
+        <h1>NoParty</h1>
+        <span class="tag session-tag">Sample Game Night</span>
+      </div>
+      <div class="bulbs marquee-rule" aria-hidden="true"><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span></div>
+    </header>
+
+    <div class="welcome-mid">
+      <div class="ticket">
+        <div class="ticket-text">
+          <div><span class="tag room-label">Room Code</span></div>
+          <div class="room-code">PARTY</div>
+          <div class="ticket-perf" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 48 48" style="position:absolute;left:26px;top:-19px"><use href="#px-star-coral"/></svg></div>
+          <p class="join-url">https://noparty.example.com/?room=PARTY</p>
+          <p class="join-fallback">Local fallback: http://192.168.1.20:8080/?room=PARTY</p>
+          <p class="join-cue">
+            <svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star"/></svg>
+            <span>Scan to join - or open the link on your phone.</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="qr-card">
+        <span class="qr-tag">SCAN TO JOIN</span>
+        <div class="qr-frame">
+          <svg width="344" height="344" viewBox="0 0 300 300" role="img" aria-label="QR code to join the game">
+            <rect x="0" y="0" width="300" height="300" fill="#FFFFFF"/>
+            <g fill="#101014">
+              <!-- finder squares -->
+              <rect x="12" y="12" width="84" height="84"/><rect x="204" y="12" width="84" height="84"/><rect x="12" y="204" width="84" height="84"/>
+              <rect x="108" y="12" width="12" height="12"/><rect x="132" y="12" width="24" height="12"/><rect x="168" y="12" width="12" height="24"/>
+              <rect x="108" y="36" width="24" height="12"/><rect x="156" y="36" width="12" height="12"/><rect x="180" y="48" width="12" height="12"/>
+              <rect x="240" y="108" width="12" height="24"/><rect x="276" y="108" width="12" height="12"/><rect x="264" y="132" width="24" height="12"/>
+              <rect x="108" y="84" width="12" height="24"/><rect x="132" y="96" width="24" height="12"/><rect x="168" y="84" width="12" height="36"/>
+              <rect x="108" y="120" width="36" height="12"/><rect x="156" y="120" width="12" height="24"/><rect x="180" y="120" width="24" height="12"/>
+              <rect x="216" y="84" width="12" height="12"/><rect x="228" y="96" width="24" height="12"/><rect x="204" y="156" width="24" height="12"/>
+              <rect x="240" y="156" width="12" height="24"/><rect x="264" y="168" width="24" height="12"/><rect x="276" y="192" width="12" height="12"/>
+              <rect x="108" y="156" width="12" height="36"/><rect x="132" y="168" width="36" height="12"/><rect x="180" y="156" width="12" height="12"/>
+              <rect x="108" y="204" width="24" height="12"/><rect x="144" y="204" width="12" height="24"/><rect x="168" y="204" width="36" height="12"/>
+              <rect x="216" y="204" width="12" height="12"/><rect x="240" y="216" width="24" height="12"/><rect x="276" y="204" width="12" height="24"/>
+              <rect x="108" y="240" width="36" height="12"/><rect x="156" y="228" width="12" height="12"/><rect x="180" y="240" width="24" height="12"/>
+              <rect x="216" y="240" width="12" height="24"/><rect x="240" y="252" width="36" height="12"/><rect x="264" y="276" width="24" height="12"/>
+              <rect x="108" y="264" width="12" height="24"/><rect x="132" y="252" width="24" height="12"/><rect x="168" y="264" width="12" height="12"/>
+              <rect x="192" y="252" width="12" height="12"/><rect x="204" y="276" width="12" height="12"/><rect x="228" y="276" width="12" height="12"/>
+              <rect x="252" y="276" width="12" height="12"/><rect x="120" y="144" width="12" height="12"/><rect x="192" y="132" width="12" height="12"/>
+            </g>
+            <g fill="#FFFFFF">
+              <rect x="24" y="24" width="60" height="60"/><rect x="216" y="24" width="60" height="60"/><rect x="24" y="216" width="60" height="60"/>
+            </g>
+            <g fill="#101014">
+              <rect x="36" y="36" width="36" height="36"/><rect x="228" y="36" width="36" height="36"/><rect x="36" y="228" width="36" height="36"/>
+              <rect x="144" y="24" width="12" height="12"/><rect x="120" y="48" width="12" height="12"/><rect x="192" y="36" width="12" height="12"/>
+              <rect x="96" y="48" width="12" height="12"/><rect x="96" y="72" width="12" height="12"/><rect x="192" y="72" width="12" height="12"/>
+              <rect x="252" y="96" width="12" height="12"/><rect x="228" y="120" width="12" height="12"/><rect x="96" y="120" width="12" height="12"/>
+              <rect x="96" y="180" width="12" height="12"/><rect x="252" y="240" width="12" height="12"/><rect x="96" y="240" width="12" height="12"/>
+              <rect x="96" y="276" width="12" height="12"/><rect x="288" y="144" width="12" height="12"/><rect x="96" y="156" width="12" height="12"/>
+            </g>
+          </svg>
+        </div>
+        <p class="qr-caption">Point your phone camera<br>at the code to join</p>
+      </div>
+    </div>
+
+    <div class="welcome-teams">
+      <article class="ticket-team">
+        <div class="ticket-tab" style="background:var(--yellow)"></div>
+        <div class="ticket-team-body">
+          <div class="ticket-team-name">Quizzy Quokkas</div>
+          <div class="ticket-team-players"><b>Alice</b> · Ava</div>
+        </div>
+      </article>
+      <article class="ticket-team">
+        <div class="ticket-tab" style="background:var(--coral)"></div>
+        <div class="ticket-team-body">
+          <div class="ticket-team-name">The Snack Pack</div>
+          <div class="ticket-team-players"><b>Bob</b></div>
+        </div>
+      </article>
+      <article class="ticket-team">
+        <div class="ticket-tab" style="background:var(--blue)"></div>
+        <div class="ticket-team-body">
+          <div class="ticket-team-name">Neon Narwhals</div>
+          <div class="ticket-team-players"><b>Cara</b></div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== BOARD ==================== -->
+<section class="screen" data-screen="board" aria-label="Game board">
+  <div class="checker" aria-hidden="true"></div>
+  <div class="board-wrap halftone">
+    <div class="bezel bezel-blue" style="flex:1">
+    <div class="cat-row">
+      <div class="cat-head cat-coral">Snack Attack</div>
+      <div class="cat-head cat-mint">Animal Antics</div>
+      <div class="cat-head cat-blue">Cartoon Chaos</div>
+      <div class="cat-head cat-orange">Everyday Objects</div>
+      <div class="cat-head cat-yellow">Silly Science</div>
+    </div>
+    <div class="board-grid">
+      <button type="button" class="tile" aria-label="Snack Attack, 100">100</button>
+      <button type="button" class="tile is-hover" aria-label="Animal Antics, 100, selected" aria-current="true">100<svg class="tile-star" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg></button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 100">100</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 100">100</button>
+      <button type="button" class="tile" aria-label="Silly Science, 100">100</button>
+
+      <button type="button" class="tile" aria-label="Snack Attack, 200">200</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 200">200</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 200">200</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 200">200</button>
+      <button type="button" class="tile" aria-label="Silly Science, 200">200</button>
+
+      <button type="button" class="tile" aria-label="Snack Attack, 300">300</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 300">300</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 300">300</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 300">300</button>
+      <button type="button" class="tile" aria-label="Silly Science, 300">300</button>
+
+      <button type="button" class="tile" aria-label="Snack Attack, 400">400</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 400">400</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 400">400</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 400">400</button>
+      <button type="button" class="tile" aria-label="Silly Science, 400">400</button>
+
+      <button type="button" class="tile" aria-label="Snack Attack, 500">500</button>
+      <button type="button" class="tile" aria-label="Animal Antics, 500">500</button>
+      <button type="button" class="tile" aria-label="Cartoon Chaos, 500">500</button>
+      <button type="button" class="tile" aria-label="Everyday Objects, 500">500</button>
+      <button type="button" class="tile" aria-label="Silly Science, 500">500</button>
+    </div>
+    </div>
+    <div class="score-strip board-scores">
+      <article class="score-card"><span class="score-tab" style="background:var(--yellow)"></span><div class="score-main"><div class="score-name">Quizzy Quokkas</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--coral)"></span><div class="score-main"><div class="score-name">The Snack Pack</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--blue)"></span><div class="score-main"><div class="score-name">Neon Narwhals</div></div><span class="score-box">0</span></article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== QUESTION ==================== -->
+<section class="screen" data-screen="question" aria-label="Question">
+  <div class="checker" aria-hidden="true"></div>
+  <div class="stage-wrap halftone">
+    <div class="active-line-row">
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <div class="active-line" style="background:var(--blue)"><span>ANIMAL ANTICS ·</span><span class="active-value">100</span></div>
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-coin"/></svg>
+    </div>
+    <div class="bezel" style="flex:1"><div class="marquee-card question-card">
+      <div class="bulbs" aria-hidden="true"><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span></div>
+      <svg class="corner-star tl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <svg class="corner-star tr" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <svg class="corner-star bl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <svg class="corner-star br" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <p class="stage-question">How many hearts does an octopus have?</p>
+    </div></div>
+    <div class="score-strip stage-scores">
+      <article class="score-card"><span class="score-tab" style="background:var(--yellow)"></span><div class="score-main"><div class="score-name">Quizzy Quokkas</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--coral)"></span><div class="score-main"><div class="score-name">The Snack Pack</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--blue)"></span><div class="score-main"><div class="score-name">Neon Narwhals</div></div><span class="score-box">0</span></article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== BUZZED ==================== -->
+<section class="screen" data-screen="buzzed" aria-label="buzzed">
+  <div class="checker" aria-hidden="true"></div>
+  <div class="stage-wrap halftone">
+    <div class="active-line-row">
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <div class="active-line" style="background:var(--blue)"><span>ANIMAL ANTICS ·</span><span class="active-value">100</span></div>
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-coin"/></svg>
+    </div>
+    <div class="bezel bezel-coral" style="flex:1"><div class="marquee-card question-card">
+      <div class="bulbs" aria-hidden="true"><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span></div>
+      <svg class="corner-star tl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <svg class="corner-star tr" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <svg class="corner-star bl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <svg class="corner-star br" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <p class="stage-question">How many hearts does an octopus have?</p>
+    </div></div>
+    <div class="score-strip stage-scores">
+      <article class="score-card"><span class="score-tab" style="background:var(--yellow)"></span><div class="score-main"><div class="score-name">Quizzy Quokkas</div></div><span class="score-box">0</span></article>
+      <article class="score-card is-buzzed"><span class="score-tab" style="background:var(--coral)"></span><div class="score-main"><div class="score-name">The Snack Pack</div><span class="buzzed-pill">★ BUZZED IN</span></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--blue)"></span><div class="score-main"><div class="score-name">Neon Narwhals</div></div><span class="score-box">0</span></article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== REVEAL ==================== -->
+<section class="screen" data-screen="reveal" aria-label="reveal">
+  <div class="checker" aria-hidden="true"></div>
+  <div class="stage-wrap halftone">
+    <div class="active-line-row">
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <div class="active-line" style="background:var(--blue)"><span>ANIMAL ANTICS ·</span><span class="active-value">100</span></div>
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-coin"/></svg>
+    </div>
+    <div class="bezel bezel-mint" style="flex:1"><div class="marquee-card reveal-card">
+      <div class="bulbs" aria-hidden="true"><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span></div>
+      <svg class="corner-star tl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <svg class="corner-star tr" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <svg class="corner-star bl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg>
+      <svg class="corner-star br" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <p class="stage-question">Three - two for the gills, one for the body.</p>
+    </div></div>
+    <div class="score-strip stage-scores">
+      <article class="score-card"><span class="score-tab" style="background:var(--yellow)"></span><div class="score-main"><div class="score-name">Quizzy Quokkas</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--coral)"></span><div class="score-main"><div class="score-name">The Snack Pack</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--blue)"></span><div class="score-main"><div class="score-name">Neon Narwhals</div></div><span class="score-box">0</span></article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== FINAL ==================== -->
+<section class="screen" data-screen="final" aria-label="Final Question">
+  <div class="checker" aria-hidden="true"></div>
+  <div class="stage-wrap halftone">
+    <div class="active-line-row">
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-coin"/></svg>
+      <div class="active-line" style="background:var(--coral)"><span>PARTY LEGEND · FINAL QUESTION</span></div>
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star"/></svg>
+    </div>
+    <div class="bezel bezel-violet" style="flex:1"><div class="marquee-card final-card">
+      <div class="bulbs" aria-hidden="true"><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span></div>
+      <svg class="corner-star tl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star"/></svg>
+      <svg class="corner-star tr" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <svg class="corner-star bl" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <svg class="corner-star br" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star"/></svg>
+      <p class="stage-question">According to party legend, what do you call a session that loads without a single error?</p>
+      <div class="submitted-stamp">0 / 3 submitted</div>
+    </div></div>
+    <div class="score-strip stage-scores">
+      <article class="score-card"><span class="score-tab" style="background:var(--yellow)"></span><div class="score-main"><div class="score-name">Quizzy Quokkas</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--coral)"></span><div class="score-main"><div class="score-name">The Snack Pack</div></div><span class="score-box">0</span></article>
+      <article class="score-card"><span class="score-tab" style="background:var(--blue)"></span><div class="score-main"><div class="score-name">Neon Narwhals</div></div><span class="score-box">0</span></article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== HOST ==================== -->
+<section class="screen host-screen" data-screen="host" aria-label="Host view">
+  <div class="host-layout halftone">
+    <div class="host-left">
+      <div class="bezel bezel-blue" style="flex:1;padding:12px">
+      <div class="host-cat-row">
+        <div class="host-cat cat-coral">Snack Attack</div>
+        <div class="host-cat cat-mint">Animal Antics</div>
+        <div class="host-cat cat-blue">Cartoon Chaos</div>
+        <div class="host-cat cat-orange">Everyday Objects</div>
+        <div class="host-cat cat-yellow">Silly Science</div>
+      </div>
+      <div class="host-grid">
+        <button type="button" class="mini-tile" aria-label="Snack Attack, 100">100</button>
+        <button type="button" class="mini-tile is-active" aria-label="Animal Antics, 100, active question" aria-current="true">100<svg class="tile-star" style="width:22px;height:22px;top:6px;right:7px" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-coral"/></svg></button>
+        <button type="button" class="mini-tile" aria-label="Cartoon Chaos, 100">100</button>
+        <button type="button" class="mini-tile" aria-label="Everyday Objects, 100">100</button>
+        <button type="button" class="mini-tile" aria-label="Silly Science, 100">100</button>
+        <button type="button" class="mini-tile" aria-label="Snack Attack, 200">200</button><button type="button" class="mini-tile" aria-label="Animal Antics, 200">200</button><button type="button" class="mini-tile" aria-label="Cartoon Chaos, 200">200</button><button type="button" class="mini-tile" aria-label="Everyday Objects, 200">200</button><button type="button" class="mini-tile" aria-label="Silly Science, 200">200</button>
+        <button type="button" class="mini-tile" aria-label="Snack Attack, 300">300</button><button type="button" class="mini-tile" aria-label="Animal Antics, 300">300</button><button type="button" class="mini-tile" aria-label="Cartoon Chaos, 300">300</button><button type="button" class="mini-tile" aria-label="Everyday Objects, 300">300</button><button type="button" class="mini-tile" aria-label="Silly Science, 300">300</button>
+        <button type="button" class="mini-tile" aria-label="Snack Attack, 400">400</button><button type="button" class="mini-tile" aria-label="Animal Antics, 400">400</button><button type="button" class="mini-tile" aria-label="Cartoon Chaos, 400">400</button><button type="button" class="mini-tile" aria-label="Everyday Objects, 400">400</button><button type="button" class="mini-tile" aria-label="Silly Science, 400">400</button>
+        <button type="button" class="mini-tile" aria-label="Snack Attack, 500">500</button><button type="button" class="mini-tile" aria-label="Animal Antics, 500">500</button><button type="button" class="mini-tile" aria-label="Cartoon Chaos, 500">500</button><button type="button" class="mini-tile" aria-label="Everyday Objects, 500">500</button><button type="button" class="mini-tile" aria-label="Silly Science, 500">500</button>
+      </div>
+      </div>
+      <div class="score-strip host-scores">
+        <article class="score-card"><span class="score-tab" style="background:var(--yellow)"></span><div class="score-main"><div class="score-name">Quizzy Quokkas</div></div><span class="score-box">0</span></article>
+        <article class="score-card"><span class="score-tab" style="background:var(--coral)"></span><div class="score-main"><div class="score-name">The Snack Pack</div></div><span class="score-box">0</span></article>
+        <article class="score-card"><span class="score-tab" style="background:var(--blue)"></span><div class="score-main"><div class="score-name">Neon Narwhals</div></div><span class="score-box">0</span></article>
+      </div>
+    </div>
+
+    <aside class="host-panel" aria-label="Host controls">
+      <div class="stage-nav">
+        <button type="button" class="btn">← Previous</button>
+        <button type="button" class="stage-select" aria-label="Stage selector, Board 1 of 3, Warm-Up Round"><span>Board 1 of 3 · Warm-Up Round</span><span class="chev" aria-hidden="true">▾</span></button>
+        <button type="button" class="btn btn-yellow">Next stage →</button>
+      </div>
+
+      <div class="host-head">
+        <h2>Host - Sample Game Night</h2>
+        <span class="room-tag">Room: PARTY</span>
+      </div>
+      <div class="host-banner">Board 1/3: Warm-Up Round - pick a question.</div>
+
+      <div class="util-row">
+        <button type="button" class="btn">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="#101014"/><rect x="4.5" y="4.5" width="3" height="3" fill="#FFFBEB"/><rect x="14" y="2" width="8" height="8" fill="#101014"/><rect x="16.5" y="4.5" width="3" height="3" fill="#FFFBEB"/><rect x="2" y="14" width="8" height="8" fill="#101014"/><rect x="4.5" y="16.5" width="3" height="3" fill="#FFFBEB"/><rect x="14" y="14" width="4" height="4" fill="#101014"/><rect x="19" y="19" width="3" height="3" fill="#101014"/></svg>
+          Show join QR
+        </button>
+        <button type="button" class="btn btn-blue">
+          <svg class="ico" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l16 9-16 9Z" fill="#101014"/></svg>
+          Start tunnel
+        </button>
+        <button type="button" class="btn">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="#FF5252" stroke="#101014" stroke-width="2"/><circle cx="12" cy="12" r="9" fill="none" stroke="#101014" stroke-width="2"/></svg>
+          Test buzzers
+        </button>
+      </div>
+
+      <section class="current-panel" aria-label="Current question">
+        <div class="current-top">
+          <span class="section-tag">Current question</span>
+          <span class="current-eyebrow">Animal Antics · 100 · text</span>
+        </div>
+        <p class="current-q">How many hearts does an octopus have?</p>
+        <p class="current-a">Three - two for the gills, one for the body.</p>
+        <span class="buzz-status"><span class="status-dot" aria-hidden="true"></span>Buzzers open.</span>
+        <div class="current-actions">
+          <button type="button" class="btn">← Close question</button>
+          <button type="button" class="btn btn-outline-blue">
+            <svg class="ico" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" fill="none" stroke="#101014" stroke-width="2.2"/><circle cx="12" cy="12" r="3" fill="#101014"/></svg>
+            Show answer
+          </button>
+          <button type="button" class="btn btn-mint btn-primary">✓ Correct</button>
+          <button type="button" class="btn btn-outline-coral">✕ Wrong</button>
+        </div>
+      </section>
+
+      <div class="ctl-row">
+        <button type="button" class="btn btn-yellow">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#FF5252" stroke="#101014" stroke-width="2"/></svg>
+          Close buzzers
+        </button>
+        <button type="button" class="btn">
+          <svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="5" height="16" fill="#101014"/><rect x="14" y="4" width="5" height="16" fill="#101014"/></svg>
+          Pause
+        </button>
+        <button type="button" class="btn">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 2.3 5.6" fill="none" stroke="#101014" stroke-width="2.4"/><path d="M4 17v-5h5" fill="none" stroke="#101014" stroke-width="2.4"/></svg>
+          Replay
+        </button>
+      </div>
+      <div class="ctl-row">
+        <button type="button" class="btn">
+          <svg class="ico" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" fill="#101014"/></svg>
+          Stop
+        </button>
+        <button type="button" class="btn">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="#101014" stroke-width="2.2"/><path d="M7 10.2c3.2-1 6.8-.7 9.8 1M7.3 13.4c2.7-.8 5.7-.5 8.2.9M7.7 16.4c2.2-.6 4.6-.3 6.6.8" fill="none" stroke="#101014" stroke-width="2"/></svg>
+          Spotify
+        </button>
+      </div>
+
+      <div class="adjust-row">
+        <label for="host-adjust-value">Adjust points:</label>
+        <div class="stepper">
+          <button type="button" aria-label="Decrease points by 100">−</button>
+          <span class="step-val" id="host-adjust-value">100</span>
+          <button type="button" aria-label="Increase points by 100">+</button>
+        </div>
+        <span class="adjust-hint">per correct answer</span>
+      </div>
+
+      <article class="team-card">
+        <div class="team-head"><h3><span class="team-tab" style="background:var(--yellow)"></span>Quizzy Quokkas</h3><span class="t-score">0</span></div>
+        <div class="team-btns">
+          <button type="button" class="btn btn-step" aria-label="Subtract points from Quizzy Quokkas">−</button>
+          <button type="button" class="btn btn-step" aria-label="Add points to Quizzy Quokkas">+</button>
+          <button type="button" class="btn">Rename</button>
+          <button type="button" class="btn btn-coral">Remove</button>
+        </div>
+        <div class="player-row"><span class="pname"><span class="pdot"></span>Alice</span><span class="pbtns"><button type="button" class="btn">★ Make captain</button><button type="button" class="btn">Kick</button></span></div>
+        <div class="player-row"><span class="pname"><span class="pdot"></span>Ava</span><span class="pbtns"><button type="button" class="btn">★ Make captain</button><button type="button" class="btn">Kick</button></span></div>
+      </article>
+
+      <article class="team-card">
+        <div class="team-head"><h3><span class="team-tab" style="background:var(--coral)"></span>The Snack Pack</h3><span class="t-score">0</span></div>
+        <div class="team-btns">
+          <button type="button" class="btn btn-step" aria-label="Subtract points from The Snack Pack">−</button>
+          <button type="button" class="btn btn-step" aria-label="Add points to The Snack Pack">+</button>
+          <button type="button" class="btn">Rename</button>
+          <button type="button" class="btn btn-coral">Remove</button>
+        </div>
+        <div class="player-row"><span class="pname"><span class="pdot"></span>Bob</span><span class="pbtns"><button type="button" class="btn">★ Make captain</button><button type="button" class="btn">Kick</button></span></div>
+      </article>
+
+      <article class="team-card">
+        <div class="team-head"><h3><span class="team-tab" style="background:var(--blue)"></span>Neon Narwhals</h3><span class="t-score">0</span></div>
+        <div class="team-btns">
+          <button type="button" class="btn btn-step" aria-label="Subtract points from Neon Narwhals">−</button>
+          <button type="button" class="btn btn-step" aria-label="Add points to Neon Narwhals">+</button>
+          <button type="button" class="btn">Rename</button>
+          <button type="button" class="btn btn-coral">Remove</button>
+        </div>
+        <div class="player-row"><span class="pname"><span class="pdot"></span>Cara</span><span class="pbtns"><button type="button" class="btn">★ Make captain</button><button type="button" class="btn">Kick</button></span></div>
+      </article>
+
+      <div class="add-team-row">
+        <input type="text" placeholder="New team name" aria-label="New team name">
+        <button type="button" class="btn btn-blue">+ Add team</button>
+      </div>
+
+      <div class="host-footer">
+        <button type="button" class="btn">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5A3.5 3.5 0 1 0 12 15.5 3.5 3.5 0 0 0 12 8.5Z" fill="none" stroke="#101014" stroke-width="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" stroke="#101014" stroke-width="2.2"/></svg>
+          Settings…
+        </button>
+        <button type="button" class="btn btn-danger">Reset to lobby…</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ==================== EDITOR ==================== -->
+<section class="screen editor-screen" data-screen="editor" aria-label="Session editor">
+  <div class="editor-backdrop" aria-hidden="true">
+    <div class="backdrop-board">
+      <div class="backdrop-tile" style="background:var(--coral)"></div><div class="backdrop-tile" style="background:var(--mint)"></div><div class="backdrop-tile" style="background:var(--blue)"></div><div class="backdrop-tile" style="background:var(--orange)"></div><div class="backdrop-tile" style="background:var(--yellow)"></div>
+      <div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div>
+      <div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div>
+      <div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div>
+      <div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div>
+      <div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div><div class="backdrop-tile"></div>
+    </div>
+  </div>
+  <div class="editor-dim" aria-hidden="true"></div>
+
+  <div class="editor-dialog" role="dialog" aria-label="Edit session - Sample Game Night">
+    <div class="editor-titlebar">
+      <h2>Edit session - Sample Game Night</h2>
+      
+      <div class="win-controls">
+        <button type="button" class="win-btn" aria-label="Minimize editor">−</button>
+        <button type="button" class="win-btn" aria-label="Maximize editor"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" fill="none" stroke="#FFFBEB" stroke-width="2.5"/></svg></button>
+      </div>
+      <button type="button" class="titlebar-close on-black" aria-label="Close editor">✕</button>
+    </div>
+
+    <div class="editor-body">
+      <div>
+        <label class="field-label" for="session-name-input">Session name</label>
+        <input class="editor-input" id="session-name-input" type="text" value="Sample Game Night">
+      </div>
+
+      <div class="editor-tabs" role="tablist" aria-label="Session sections">
+        <button type="button" class="editor-tab" role="tab" aria-selected="false">Teams</button>
+        <button type="button" class="editor-tab is-active" role="tab" aria-selected="true">Boards</button>
+        <button type="button" class="editor-tab" role="tab" aria-selected="false">Final Question</button>
+      </div>
+
+      <div class="editor-main">
+        <div class="editor-left">
+          <button type="button" class="board-list-item is-selected" aria-current="true"><span>Warm-Up Round</span><span class="mult">(×1)</span></button>
+          <button type="button" class="board-list-item"><span>Main Event</span><span class="mult">(×2)</span></button>
+          <button type="button" class="board-list-item"><span>Last Call</span><span class="mult">(×3)</span></button>
+          <button type="button" class="btn btn-blue">+ Add board</button>
+          <button type="button" class="btn btn-coral">Remove</button>
+          <div class="editor-legend">
+            <h3>Legend</h3>
+            <div class="legend-row">
+              <span class="legend-swatch"><span class="bars"><i></i><i></i></span><span class="boost">★</span></span>
+              <span>★ Boosted cell</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-swatch is-selected"></span>
+              <span>Selected board</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="editor-right">
+          <div class="editor-fields">
+            <div class="f-name">
+              <label class="field-label" for="board-name-input">Board name</label>
+              <input class="editor-input" id="board-name-input" type="text" value="Warm-Up Round">
+            </div>
+            <div class="f-mult">
+              <label class="field-label" for="board-mult-input">Multiplier</label>
+              <input class="editor-input" id="board-mult-input" type="text" value="1.00" inputmode="decimal">
+            </div>
+          </div>
+          <p class="editor-hint">Click a category name to rename it, or a question to edit it.</p>
+
+          <div class="editor-grid">
+            <button type="button" class="edit-cat cat-coral">Snack Attack</button>
+            <button type="button" class="edit-cat cat-mint">Animal Antics</button>
+            <button type="button" class="edit-cat cat-blue">Cartoon Chaos</button>
+            <button type="button" class="edit-cat cat-orange">Everyday Objects</button>
+            <button type="button" class="edit-cat cat-yellow">Silly Science</button>
+
+            <button type="button" class="edit-cell"><span class="cell-val">100</span><span class="cell-txt">Which cheese has holes?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">100</span><span class="cell-txt">How many hearts does…</span><span class="boost" aria-label="Boost">★</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">100</span><span class="cell-txt">Which sponge lives in a pineapple?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">100</span><span class="cell-txt">What is a shoelace tip called?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">100</span><span class="cell-txt">Can you sneeze with eyes open?</span></button>
+
+            <button type="button" class="edit-cell"><span class="cell-val">200</span><span class="cell-txt">New question</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">200</span><span class="cell-txt">What is a baby frog called?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">200</span><span class="cell-txt">Which rabbit loves carrots?</span><span class="boost" aria-label="Boost">★</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">200</span><span class="cell-txt">Which way does toast land?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">200</span><span class="cell-txt">How many senses do we have?</span></button>
+
+            <button type="button" class="edit-cell"><span class="cell-val">300</span><span class="cell-txt">What spice turns curry yellow?</span><span class="boost" aria-label="Boost">★</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">300</span><span class="cell-txt">Which flightless bird swims?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">300</span><span class="cell-txt">New question</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">300</span><span class="cell-txt">What do you open but never enter?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">300</span><span class="cell-txt">What gas do plants breathe in?</span></button>
+
+            <button type="button" class="edit-cell"><span class="cell-val">400</span><span class="cell-txt">What veggie makes eyes water?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">400</span><span class="cell-txt">How many legs has a spider?</span><span class="boost" aria-label="Boost">★</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">400</span><span class="cell-txt">Which mouse wears red shorts?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">400</span><span class="cell-txt">New question</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">400</span><span class="cell-txt">What force pulls you down?</span></button>
+
+            <button type="button" class="edit-cell"><span class="cell-val">500</span><span class="cell-txt">King of fruits is which berry?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">500</span><span class="cell-txt">What is a group of owls?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">500</span><span class="cell-txt">Who grouches in a trash can?</span><span class="boost" aria-label="Boost">★</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">500</span><span class="cell-txt">How many minutes in a day?</span></button>
+            <button type="button" class="edit-cell"><span class="cell-val">500</span><span class="cell-txt">Who studies the stars?</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="editor-footer">
+      <button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn-save">Save</button>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== BUZZER ==================== -->
+<section class="screen buzzer-screen" data-screen="buzzer" aria-label="Phone buzzer">
+  <div class="checker checker-thin" aria-hidden="true"></div>
+  <div class="buzzer-inner halftone">
+
+    <div class="buzzer-status">
+      <span class="conn"><span class="conn-dot" aria-hidden="true"></span>Connected</span>
+      <span class="buzzer-session">Sample Game Night</span>
+    </div>
+
+    <p class="buzzer-hint">Tap BUZZ when you know it</p>
+
+    <button type="button" class="buzz-btn" aria-label="Buzz in">
+      <svg width="84" height="84" viewBox="0 0 48 48" aria-hidden="true"><use href="#px-star-white"/></svg>
+      <span class="buzz-word">BUZZ</span>
+      <span class="buzz-sub">Tap to buzz</span>
+    </button>
+
+    <div class="buzzer-footer">
+      <span class="buzzer-team">The Snack Pack</span>
+      <span class="captain-badge"><span aria-hidden="true">★</span>Captain</span>
+    </div>
+  </div>
+</section>
+
+<script>
+  (function () {
+    const want = new URLSearchParams(location.search).get('screen') || 'welcome';
+    document.querySelectorAll('.screen').forEach(function (el) {
+      const on = el.getAttribute('data-screen') === want;
+      el.classList.toggle('is-active', on);
+      el.hidden = !on;
+    });
+    document.body.dataset.view = want;
+    document.documentElement.dataset.view = want;
+  })();
+</script>
+</body>
+</html>

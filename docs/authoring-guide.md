@@ -28,7 +28,7 @@ Rules:
 
 - `session.json` must sit directly inside the session folder.
 - Media paths in the JSON are **relative to the session folder** (for
-  example `"media/space.png"`) and **may not escape it** — no absolute paths
+  example `"media/space.png"`) and **may not escape it** - no absolute paths
   and no `..` segments. The validator rejects those even if the file exists.
 - `media/` is the conventional place for referenced files, but any path
   inside the session folder works as long as it stays inside it.
@@ -50,7 +50,7 @@ Team `id`s are stable identifiers players' devices bind to when they join;
 pick short, memorable strings (`"alpha"`, `"quokkas"`, ...) and keep them
 unique. Team `name`s are the display labels.
 
-Skeleton (boards abbreviated — see the next section for the full shape):
+Skeleton (boards abbreviated - see the next section for the full shape):
 
 ```json
 {
@@ -81,7 +81,7 @@ Skeleton (boards abbreviated — see the next section for the full shape):
 Each entry in `boards` has `id` (non-empty string, **unique** across
 boards), `name` (non-empty string) and `multiplier` (a finite number > 0;
 if omitted it defaults to `1.0`). Every board has **exactly 5 categories**,
-and every category has **exactly 5 questions** — a 5x5 board, 25 questions.
+and every category has **exactly 5 questions** - a 5x5 board, 25 questions.
 Category names must be non-empty strings.
 
 ```json
@@ -109,7 +109,7 @@ Category names must be non-empty strings.
 
 ### Question values are computed, not stored
 
-Do **not** write a `value` (or `points`) field in the JSON — the validator
+Do **not** write a `value` (or `points`) field in the JSON - the validator
 rejects unknown question fields. A question's value is computed at load time
 from its row and the board `multiplier`:
 
@@ -158,10 +158,10 @@ validator**, so don't add fields a type doesn't use (for example, an
 
 | Type                 | Extra fields                                                                 |
 | -------------------- | ---------------------------------------------------------------------------- |
-| `text`               | — none.                                                                      |
+| `text`               | - none.                                                                      |
 | `image`              | `image` (required): path to the picture shown with the question.                 |
-| `pixel_image`        | `image` (required); optional `pixel_size` (int >= 2, default `40`) and `duration` (seconds > 0, default `12`) — the picture starts as large blocks and resolves over `duration` seconds. |
-| `zoom_image`         | `image` (required); optional `start_zoom` (default `6`), `end_zoom` (default `1`) and `duration` (default `12`), with `start_zoom > end_zoom >= 1` — the picture slowly zooms in over `duration` seconds. |
+| `pixel_image`        | `image` (required); optional `pixel_size` (int >= 2, default `40`) and `duration` (seconds > 0, default `12`) - the picture starts as large blocks and resolves over `duration` seconds. |
+| `zoom_image`         | `image` (required); optional `start_zoom` (default `6`), `end_zoom` (default `1`) and `duration` (default `12`), with `start_zoom > end_zoom >= 1` - the picture slowly zooms in over `duration` seconds. |
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
 | `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
@@ -173,7 +173,7 @@ A few examples:
 {
   "id": "b1c2q5",
   "type": "pixel_image",
-  "question": "This animal's stripes are as unique as a fingerprint — no two are alike. Which big cat is being revealed?",
+  "question": "This animal's stripes are as unique as a fingerprint - no two are alike. Which big cat is being revealed?",
   "answer": "The tiger.",
   "image": "media/pixel.png",
   "pixel_size": 24,
@@ -243,7 +243,7 @@ one `OK` line and exits with status 0:
 OK   sessions/sample: 'Sample Game Night', 3 teams, 3 boards x 5x5 (75 questions), 1 final question
 ```
 
-On failure it prints `FAIL <folder>` followed by **every** problem found —
+On failure it prints `FAIL <folder>` followed by **every** problem found -
 the validator reports all errors together in a single run, so you can fix
 them all at once instead of one run per error. Typical problems include a
 wrong `schema_version`, duplicate team/board/question ids, a board that is
@@ -277,7 +277,7 @@ sessions/sample/
 - **Question mix:** mostly `text`, plus a `pixel_image` (tiger) and a
   `zoom_image` (Stonehenge) with custom effect settings, `image` questions
   (space view, checkerboard) and an `audio` question (a short two-note tone).
-- **Boost questions:** three `boost: true` questions — the bowling-pins question
+- **Boost questions:** three `boost: true` questions - the bowling-pins question
   in Double Trouble, the Hamlet question in Champion Round, and a "Would You
   Rather" question in Champion Round.
 - **Final Question:** category "Party Legend".
@@ -304,7 +304,7 @@ no longer reference.
 
 ## 8. Editing in the app
 
-The host lobby also has a built-in GUI editor — no JSON needed:
+The host lobby also has a built-in GUI editor - no JSON needed:
 
 - **New session…** asks for a name and a parent folder, then opens the
   editor with a valid 5×5 skeleton session (two placeholder teams, one
@@ -313,15 +313,15 @@ The host lobby also has a built-in GUI editor — no JSON needed:
 
 The editor has three tabs:
 
-- **Teams** — add, rename and remove teams (ids are generated from names).
-- **Boards** — add/remove boards, set the board name and multiplier, click a
+- **Teams** - add, rename and remove teams (ids are generated from names).
+- **Boards** - add/remove boards, set the board name and multiplier, click a
   category header to rename it, and click any question cell to edit the
   question. The question editor exposes the type picker, question/answer, the
   boost flag, media pickers (chosen files are copied into the session's
   `media/` folder), the Spotify link field, and the pixelation/zoom
   parameters. The grid always previews the computed question values for the
   current multiplier.
-- **Final Question** — category, question and answer.
+- **Final Question** - category, question and answer.
 
 Saving validates everything with the same rules as the CLI validator and
 refuses to write if any required field or non-audio media file is missing.
@@ -336,7 +336,7 @@ After a successful save the lobby reloads the session automatically.
    `final_jeopardy` category/question/answer.
 3. **Edit the boards:** each board needs an `id`, `name` and `multiplier`,
    exactly 5 categories with exactly 5 questions each. Remember question
-   values come from the multiplier — never store them. Mark any boost
+   values come from the multiplier - never store them. Mark any boost
    questions with `"boost": true`.
 4. **Add media files** to `media/` and reference them with relative paths
    such as `"media/space.png"`. Only add fields the question type allows.

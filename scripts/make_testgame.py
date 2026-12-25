@@ -1,4 +1,4 @@
-r"""Generate ``sessions/testgame`` — a full demo session covering every feature.
+r"""Generate ``sessions/testgame`` - a full demo session covering every feature.
 
 Creates:
   * PNG images drawn with Qt (rainbow, sunset, bullseye, video/reveal cards)
@@ -331,7 +331,7 @@ def make_boards():
             ),
             text(
                 "Wrong answers lose the clue's value. A team on 0 misses this "
-                "200-point clue — what is their score now?",
+                "200-point clue - what is their score now?",
                 "-200",
             ),
             text(
@@ -456,7 +456,7 @@ def make_boards():
                 "Red and violet",
             ),
             text(
-                "Wrong answer test: buzz, answer wrong — the answer stays "
+                "Wrong answer test: buzz, answer wrong - the answer stays "
                 "hidden and the other teams can buzz again. Use 'Show answer' "
                 "or Close clue to end it.",
                 "No score change on close",
@@ -635,7 +635,7 @@ def make_boards():
 def make_session():
     data = {
         "schema_version": 1,
-        "name": "NoParty Testgame — All Features",
+        "name": "NoParty Testgame - All Features",
         "teams": [
             {"id": "alpha", "name": "Alpha Testers"},
             {"id": "beta", "name": "Beta Buzzers"},

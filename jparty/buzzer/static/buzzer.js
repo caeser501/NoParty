@@ -1,4 +1,4 @@
-/* NoParty! buzzer client — pure vanilla JS.
+/* NoParty! buzzer client - pure vanilla JS.
  * Protocol: docs/buzzer-protocol.md (v2). All messages are JSON over
  * ws(s)://host/buzzersocket. */
 (function () {
@@ -120,7 +120,7 @@
         var label;
         if (status === "connected") label = "Connected";
         else if (status === "connecting") label = "Connecting…";
-        else if (status === "lost") label = "Connection lost — reconnecting…";
+        else if (status === "lost") label = "Connection lost - reconnecting…";
         else label = "Disconnected";
         [els.connDot, els.connDot2].forEach(function (d) { d.className = dotCls; });
         [els.connLabel, els.connLabel2].forEach(function (l) { l.textContent = label; });
@@ -370,7 +370,7 @@
                 }
                 requestWakeLock();
                 if (msg.game_started) {
-                    els.sessionLabel.textContent = "— " + msg.game_started;
+                    els.sessionLabel.textContent = "- " + msg.game_started;
                     showPage("buzz");
                 } else {
                     showPage("waiting");
@@ -383,7 +383,7 @@
                 break;
 
             case "game_started":
-                els.sessionLabel.textContent = msg.session ? ("— " + msg.session) : "";
+                els.sessionLabel.textContent = msg.session ? ("- " + msg.session) : "";
                 if (state.joined) showPage("buzz");
                 break;
 
@@ -434,7 +434,7 @@
                 if (msg.correct) {
                     showToast("Correct! " + (msg.answer || ""), "success");
                 } else {
-                    // Never reveal the answer after a wrong attempt — other
+                    // Never reveal the answer after a wrong attempt - other
                     // teams may still buzz.
                     showToast("Not quite", "error");
                 }
@@ -530,7 +530,7 @@
             }
             showJoinError(message);
             if (code === "bad_team") {
-                // The room is still valid — refresh teams (e.g. host added one).
+                // The room is still valid - refresh teams (e.g. host added one).
                 var room = currentRoom();
                 if (room) requestTeams(room);
             }
@@ -623,7 +623,7 @@
         });
         if (!ok) {
             state.joining = false;
-            showJoinError("Not connected to the server yet — try again.");
+            showJoinError("Not connected to the server yet - try again.");
             return false;
         }
         state.lastJoin = {
@@ -662,9 +662,9 @@
         if (!state.teamsLoaded || state.teamsRoom !== room) {
             // Fetch the team list first; the player still confirms with Join.
             if (!requestTeams(room)) {
-                showJoinError("Not connected to the server yet — try again.");
+                showJoinError("Not connected to the server yet - try again.");
             } else if (name) {
-                showJoinError("Loading teams — pick a team, then press Join.");
+                showJoinError("Loading teams - pick a team, then press Join.");
             }
             return;
         }
@@ -688,7 +688,7 @@
         var now = Date.now();
         if (now - lastBuzzAt < BUZZ_DEBOUNCE_MS) return;
         if (!send({ type: "buzz" })) {
-            showToast("Not connected — try again", "error");
+            showToast("Not connected - try again", "error");
             return;
         }
         lastBuzzAt = now;
@@ -752,7 +752,7 @@
         }
         hideInlineError(els.wagerError);
         if (!send({ type: "wager", amount: value })) {
-            showInlineError(els.wagerError, "Not connected — try again.");
+            showInlineError(els.wagerError, "Not connected - try again.");
             return;
         }
         // Stay on the form until the server replies wager_accepted.
@@ -810,7 +810,7 @@
         }
         hideInlineError(els.fjError);
         if (!send({ type: "fj_answer", wager: value, answer: answer })) {
-            showInlineError(els.fjError, "Not connected — try again.");
+            showInlineError(els.fjError, "Not connected - try again.");
             return;
         }
         // Stay on the form until the server replies fj_accepted.

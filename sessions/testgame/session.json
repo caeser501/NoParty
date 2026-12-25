@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "NoParty Testgame — All Features",
+  "name": "NoParty Testgame - All Features",
   "teams": [
     {
       "id": "alpha",
@@ -34,7 +34,7 @@
             {
               "id": "b1c1q2",
               "type": "text",
-              "question": "Wrong answers lose the clue's value. A team on 0 misses this 200-point clue — what is their score now?",
+              "question": "Wrong answers lose the clue's value. A team on 0 misses this 200-point clue - what is their score now?",
               "answer": "-200",
               "boost": false
             },
@@ -249,7 +249,7 @@
             {
               "id": "b1c5q5",
               "type": "text",
-              "question": "Wrong answer test: buzz, answer wrong — the answer stays hidden and the other teams can buzz again. Use 'Show answer' or Close clue to end it.",
+              "question": "Wrong answer test: buzz, answer wrong - the answer stays hidden and the other teams can buzz again. Use 'Show answer' or Close clue to end it.",
               "answer": "No score change on close",
               "boost": false
             }

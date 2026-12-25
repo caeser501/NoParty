@@ -46,8 +46,10 @@ cmd /c build_windows.bat
 ```
 
 `config.json` provides launch defaults (`session`, `port`, `public_url`,
-`single_screen`, `no_audio_check`, `auto_start_tunnel`); explicit CLI flags
-override it. Frozen builds read `config.json` next to `NoParty.exe`; source
+`single_screen`, `no_audio_check`, `auto_start_tunnel`, `theme`); explicit CLI flags
+override the non-theme ones. `theme` is `"fusion"` (default; neobrutalist
+arcade, proposal 06) or `"classic"` (original purple/gold); selection is
+startup-time and applies to the desktop UI and buzzer web app. Frozen builds read `config.json` next to `NoParty.exe`; source
 runs read it from the working directory.
 
 ## Working behaviour
@@ -71,6 +73,9 @@ runs read it from the working directory.
   validate session/media paths, and avoid exposing local details in logs or
   crash reports. Never commit secrets, personal paths, logs, `.venv/`, or
   build outputs.
+- Never use em dashes (U+2014) anywhere in code, comments, UI copy, docs,
+  session data, or replies. Use a hyphen, comma, colon, or parentheses
+  instead.
 - Verify behaviour with focused tests and run the full suite after code
   changes. For UI/audio/media changes, validate with the real Windows Qt
   backend where possible (offscreen screenshots show tofu fonts). Rebuild
@@ -78,14 +83,14 @@ runs read it from the working directory.
 - Keep durable project facts in repo docs. Do not alter the external plan or
   treat prior audit findings as current without rechecking the code.
 - Use installed skills when their trigger matches:
-  - `performance-engineer` — latency, hot paths, rendering, scalability.
-  - `qa-expert` — risk-based test strategy, playtesting, release gating.
-  - `security-auditor` — security review and hardening.
-  - `creative-director` — visual quality, composition, motion/game feel, and
+  - `performance-engineer` - latency, hot paths, rendering, scalability.
+  - `qa-expert` - risk-based test strategy, playtesting, release gating.
+  - `security-auditor` - security review and hardening.
+  - `creative-director` - visual quality, composition, motion/game feel, and
     real rendered screenshot/animation-frame review.
-  - `ponytail` — lazy-senior minimal-change implementation.
-  - `browser` — in-app browser automation and inspection.
-  - `report` — filing OpenCode issues.
+  - `ponytail` - lazy-senior minimal-change implementation.
+  - `browser` - in-app browser automation and inspection.
+  - `report` - filing OpenCode issues.
 
 When a change touches visible UI, motion, or layout, run a
 `creative-director` review on real rendered captures (including peak animation

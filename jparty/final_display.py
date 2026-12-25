@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import html
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
@@ -22,7 +24,38 @@ from PyQt6.QtWidgets import (
 
 from jparty import theme
 from jparty.game import Phase
-from jparty.question_widget import FlipCard
+from jparty.question_widget import FlipCard, StagePill
+
+
+class _FusionSubmittedPill(QFrame):
+    """Final Question progress pill: text only, hard ink shadow."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._scale = 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(24, 12, 24, 12)
+        lay.setSpacing(0)
+
+    def set_scale(self, scale: float) -> None:
+        self._scale = scale
+        self.layout().setContentsMargins(
+            int(round(24 * scale)), int(round(12 * scale)),
+            int(round(24 * scale)), int(round(12 * scale)),
+        )
+        self.update()
+
+    def set_progress(self, got: int, total: int) -> None:
+        # Text ("1 / 3 submitted") carries the progress; no decorative dots.
+        pass
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        theme.hard_shadow_draw(
+            painter, self.rect(), theme.CREAM, offset=6, border=4
+        )
+        painter.end()
 
 
 class FinalDisplay(QWidget):
@@ -34,6 +67,8 @@ class FinalDisplay(QWidget):
         self._verdict: bool | None = None
         self._finished_payload: dict | None = None
         self._scale = 1.0
+        self._stage_pills: list[StagePill] = []
+        self._submit_pill: _FusionSubmittedPill | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -53,7 +88,16 @@ class FinalDisplay(QWidget):
         self.submissions_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.submissions_label.setWordWrap(True)
         self.submissions_label.setTextFormat(Qt.TextFormat.PlainText)
-        submit_footer.addWidget(self.submissions_label)
+        if theme.is_fusion():
+            self._submit_pill = _FusionSubmittedPill(self.page_submit)
+            self._submit_pill.layout().addWidget(
+                self.submissions_label, 1, Qt.AlignmentFlag.AlignVCenter
+            )
+            submit_footer.addWidget(
+                self._submit_pill, 0, Qt.AlignmentFlag.AlignHCenter
+            )
+        else:
+            submit_footer.addWidget(self.submissions_label)
         self.stack.addWidget(self.page_submit)
 
         # ---- review: same card stage, answer on the card, team footer ------
@@ -116,6 +160,15 @@ class FinalDisplay(QWidget):
         self.stack.addWidget(self.page_finished)
 
         self.finish_winners.setTextFormat(Qt.TextFormat.PlainText)
+        if theme.is_fusion():
+            self.submit_card.set_front_color(theme.BLUE)
+            self.submit_card.set_back_color(theme.MINT)
+            self.review_card.set_front_color(theme.MINT)
+            self.review_card.set_back_color(theme.MINT)
+            self.submit_card.set_max_fonts(108, 108)
+            self.review_card.set_max_fonts(108, 108)
+            self.submit_card.set_sticker("FINAL!", theme.YELLOW)
+            self.review_card.set_sticker("ANSWER!", theme.YELLOW)
 
         game.phase_changed.connect(lambda *_: self.refresh())
         game.session_changed.connect(lambda *_: self.refresh())
@@ -131,7 +184,10 @@ class FinalDisplay(QWidget):
 
     def _build_card_stage(self, page: QWidget):
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(30, 18, 30, 20)
+        if theme.is_fusion():
+            layout.setContentsMargins(48, 24, 48, 22)
+        else:
+            layout.setContentsMargins(30, 18, 30, 20)
         layout.setSpacing(0)
 
         header = QWidget(page)
@@ -139,31 +195,48 @@ class FinalDisplay(QWidget):
         header_lay = QVBoxLayout(header)
         header_lay.setContentsMargins(0, 0, 0, 0)
         header_lay.setSpacing(0)
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        row.addStretch(1)
+        header_lay.addStretch(1)
         category = QLabel("")
         category.setObjectName("questionCategory")
         category.setFont(theme.display_font(24))
         category.setAlignment(Qt.AlignmentFlag.AlignCenter)
         category.setTextFormat(Qt.TextFormat.PlainText)
-        row.addWidget(category, 0, Qt.AlignmentFlag.AlignVCenter)
         tag = QLabel("FINAL QUESTION")
         tag.setObjectName("questionValue")
         tag.setFont(theme.display_font(24))
         tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tag.setTextFormat(Qt.TextFormat.PlainText)
-        row.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addStretch(1)
-        header_lay.addStretch(1)
-        header_lay.addLayout(row)
+        if theme.is_fusion():
+            pill = StagePill(theme.BLUE)
+            self._stage_pills.append(pill)
+            pill_lay = QHBoxLayout(pill)
+            pill_lay.setContentsMargins(22, 12, 22, 12)
+            pill_lay.setSpacing(16)
+            pill_lay.addWidget(category, 0, Qt.AlignmentFlag.AlignVCenter)
+            dot = QLabel("·")
+            dot.setStyleSheet("color: #FFFFFF; font-size: 33px; font-weight: 700; background: transparent; border: none;")
+            pill_lay.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+            pill_lay.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
+            header_lay.addWidget(pill, 0, Qt.AlignmentFlag.AlignHCenter)
+        else:
+            row = QHBoxLayout()
+            row.setSpacing(14)
+            row.addStretch(1)
+            row.addWidget(category, 0, Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
+            row.addStretch(1)
+            header_lay.addLayout(row)
         header_lay.addStretch(1)
         layout.addWidget(header)
 
         layout.addSpacing(8)
         divider = QWidget(page)
-        divider.setFixedHeight(2)
-        divider.setStyleSheet("background: rgba(247, 199, 126, 150); border: none;")
+        divider.setFixedHeight(0 if theme.is_fusion() else 2)
+        divider.setStyleSheet(
+            "background: transparent; border: none;"
+            if theme.is_fusion()
+            else "background: rgba(247, 199, 126, 150); border: none;"
+        )
         layout.addWidget(divider)
         layout.addSpacing(8)
 
@@ -184,38 +257,82 @@ class FinalDisplay(QWidget):
     def set_scale(self, scale: float):
         self._scale = scale
         for page in (self.page_submit, self.page_review):
-            page.layout().setContentsMargins(
-                int(round(30 * scale)),
-                int(round(18 * scale)),
-                int(round(30 * scale)),
-                int(round(20 * scale)),
-            )
+            if theme.is_fusion():
+                page.layout().setContentsMargins(
+                    int(round(48 * scale)), int(round(24 * scale)),
+                    int(round(48 * scale)), int(round(22 * scale)),
+                )
+            else:
+                page.layout().setContentsMargins(
+                    int(round(30 * scale)),
+                    int(round(18 * scale)),
+                    int(round(30 * scale)),
+                    int(round(20 * scale)),
+                )
         meta_px = int(round(24 * scale))
-        meta_qss = (
-            f"color: {theme.ACCENT}; font-size: {meta_px}px; font-weight: 900;"
-        )
-        for label in (
-            self.category_label,
-            self.tag_label,
-            self.review_category_label,
-            self.review_tag_label,
-        ):
-            label.setStyleSheet(meta_qss)
-        self.submissions_label.setStyleSheet(
-            f"font-size: {int(round(22 * scale))}px; font-weight: 800;"
-        )
-        self.review_team_label.setStyleSheet(
-            f"font-size: {int(round(26 * scale))}px; color: {theme.ACCENT};"
-        )
-        self.review_progress.setStyleSheet(
-            f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
-        )
-        self.review_wager_label.setStyleSheet(
-            f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
-        )
-        self.verdict_label.setStyleSheet(
-            f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
-        )
+        if theme.is_fusion():
+            meta_px = int(round(33 * scale))
+            for pill in self._stage_pills:
+                lay = pill.layout()
+                lay.setContentsMargins(
+                    int(round(22 * scale)), int(round(12 * scale)),
+                    int(round(22 * scale)), int(round(12 * scale)),
+                )
+                lay.setSpacing(int(round(16 * scale)))
+            for label in (self.category_label, self.review_category_label):
+                label.setStyleSheet(
+                    f"background: transparent; color: #FFFFFF; border: none;"
+                    f" padding: 0; font-size: {meta_px}px; font-weight: 700; letter-spacing: 2px;"
+                )
+            for label in (self.tag_label, self.review_tag_label):
+                label.setStyleSheet(
+                    f"background: transparent; color: #FFFFFF; border: none;"
+                    f" padding: 0; font-size: {meta_px}px; font-weight: 700; letter-spacing: 2px;"
+                )
+            self.submissions_label.setStyleSheet(
+                f"background: transparent; color: {theme.INK}; border: none; padding: 0;"
+                f" font-size: {int(round(28 * scale))}px; font-weight: 700;"
+            )
+            if self._submit_pill is not None:
+                self._submit_pill.set_scale(scale)
+            self.review_team_label.setStyleSheet(
+                f"font-size: {int(round(26 * scale))}px; color: {theme.INK}; font-weight: 700;"
+            )
+            self.review_progress.setStyleSheet(
+                f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
+            )
+            self.review_wager_label.setStyleSheet(
+                f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED}; font-weight: 700;"
+            )
+            self.verdict_label.setStyleSheet(
+                f"font-size: {int(round(28 * scale))}px; font-weight: 700;"
+            )
+        else:
+            meta_qss = (
+                f"color: {theme.ACCENT}; font-size: {meta_px}px; font-weight: 900;"
+            )
+            for label in (
+                self.category_label,
+                self.tag_label,
+                self.review_category_label,
+                self.review_tag_label,
+            ):
+                label.setStyleSheet(meta_qss)
+            self.submissions_label.setStyleSheet(
+                f"font-size: {int(round(22 * scale))}px; font-weight: 800;"
+            )
+            self.review_team_label.setStyleSheet(
+                f"font-size: {int(round(26 * scale))}px; color: {theme.ACCENT};"
+            )
+            self.review_progress.setStyleSheet(
+                f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
+            )
+            self.review_wager_label.setStyleSheet(
+                f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
+            )
+            self.verdict_label.setStyleSheet(
+                f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
+            )
         self.setStyleSheet(
             f"""
 QLabel#finalTitle {{ font-size: {int(round(44 * scale))}px; }}
@@ -282,6 +399,8 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         total = len(getattr(self.game.session, "teams", []))
         got = len(self.game.fj_submissions)
         self.submissions_label.setText(f"{got} / {total} submitted")
+        if self._submit_pill is not None:
+            self._submit_pill.set_progress(got, total)
 
     def _render_review(self):
         g = self.game

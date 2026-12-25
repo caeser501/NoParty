@@ -1,8 +1,8 @@
 """Welcome / lobby widgets.
 
-* :class:`WelcomeScreen` — the player-facing lobby screen (room code, QR,
+* :class:`WelcomeScreen` - the player-facing lobby screen (room code, QR,
   join URLs and team names).
-* :class:`SessionSetupWidget` — the host-side lobby panel: pick a session
+* :class:`SessionSetupWidget` - the host-side lobby panel: pick a session
   folder, review its teams, check/reorder/skip boards and start the game.
 """
 
@@ -11,12 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import segno
-from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -26,6 +27,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -60,10 +62,10 @@ def make_qr_pixmap(data: str, size: int = 300) -> QPixmap:
     border = 3
     n = len(matrix) + 2 * border
     img = QImage(n, n, QImage.Format.Format_RGB32)
-    img.fill(QColor("#fbf6e9"))
+    img.fill(QColor(theme.CREAM if theme.is_fusion() else "#fbf6e9"))
     painter = QPainter(img)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#150f2b"))
+    painter.setBrush(QColor(theme.INK if theme.is_fusion() else "#150f2b"))
     for r, row in enumerate(matrix):
         for c, val in enumerate(row):
             if val:
@@ -78,6 +80,66 @@ def make_qr_pixmap(data: str, size: int = 300) -> QPixmap:
     return QPixmap.fromImage(img)
 
 
+class _FusionPanel(QFrame):
+    """Flat paper card with a hard ink shadow (fusion theme)."""
+
+    def __init__(self, fill: str, offset: int = 7, border: int = 4, parent=None):
+        super().__init__(parent)
+        self._fill = fill
+        self._offset = offset
+        self._border = border
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        theme.hard_shadow_draw(
+            painter, QRectF(self.rect()), self._fill, offset=self._offset, border=self._border
+        )
+
+
+class _FusionChip(QFrame):
+    """Small painted chip with hard shadow; holds a QLabel child."""
+
+    def __init__(self, fill: str, offset: int = 4, border: int = 3, parent=None):
+        super().__init__(parent)
+        self._fill = fill
+        self._offset = offset
+        self._border = border
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self._lay = QHBoxLayout(self)
+        self._lay.setContentsMargins(16, 9, 16, 9)
+        self._lay.setSpacing(0)
+
+    def set_margins(self, l: int, t: int, r: int, b: int) -> None:
+        self._lay.setContentsMargins(l, t, r, b)
+
+    def layout(self):
+        return self._lay
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        theme.hard_shadow_draw(
+            painter, QRectF(self.rect()), self._fill,
+            offset=self._offset, border=self._border,
+        )
+        painter.end()
+
+
+class _DashLine(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(6)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        pen = QPen(QColor(theme.INK), 4)
+        pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(pen)
+        y = self.height() // 2
+        painter.drawLine(0, y, self.width(), y)
+
+
 class WelcomeScreen(QWidget):
     """Passive lobby/waiting screen shown on the player display."""
 
@@ -86,12 +148,34 @@ class WelcomeScreen(QWidget):
         self.game = game
         self.setObjectName("welcomePage")
         self._qr_url = None
-        self._qr_size = 300
+        self._qr_size = 350 if theme.is_fusion() else 300
         self._qr_px_size = None
         self._scale = 1.0
 
+        if theme.is_fusion():
+            self._build_fusion()
+        else:
+            self._build_classic(32, 18)
+
+        from jparty.onboarding import TeamRosterWidget
+
+        if not theme.is_fusion():
+            root = self.layout()
+            root.addSpacing(18)
+            self.roster = TeamRosterWidget(self.game)
+            root.addWidget(self.roster, 0)
+            root.addStretch(1)
+
+        game.session_changed.connect(lambda *_: self.refresh())
+        game.teams_changed.connect(self.refresh)
+        game.phase_changed.connect(lambda *_: self.refresh())
+        self.refresh()
+
+    # ---- layout builders ------------------------------------------------
+
+    def _build_classic(self, margin_x: int, margin_y: int):
         root = QVBoxLayout(self)
-        root.setContentsMargins(32, 18, 32, 18)
+        root.setContentsMargins(margin_x, margin_y, margin_x, margin_y)
         root.setSpacing(4)
         root.addStretch(1)
 
@@ -144,37 +228,186 @@ class WelcomeScreen(QWidget):
         )
         root.addWidget(self.fallback_label)
 
+    def _build_fusion(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(48, 36, 48, 34)
+        root.setSpacing(26)
+
+        self.header_panel = _FusionPanel(theme.YELLOW, offset=8, border=4)
+        header_lay = QHBoxLayout(self.header_panel)
+        header_lay.setContentsMargins(34, 26, 34, 26)
+        header_lay.setSpacing(28)
+        self.title_label = QLabel("NoParty")
+        self.title_label.setObjectName("welcomeTitle")
+        self.title_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        header_lay.addWidget(self.title_label)
+        header_lay.addStretch(1)
+        self.session_chip = _FusionChip(theme.CREAM, offset=4, border=3)
+        self.session_chip.set_margins(21, 13, 25, 17)
+        self.session_label = QLabel("")
+        self.session_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.session_label.setObjectName("welcomeSessionTag")
+        self.session_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.session_chip.layout().addWidget(self.session_label)
+        header_lay.addWidget(self.session_chip)
+        root.addWidget(self.header_panel, 0)
+
+        mid = QHBoxLayout()
+        mid.setSpacing(28)
+        self.ticket_panel = _FusionPanel(theme.CREAM, offset=8, border=4)
+        ticket_lay = QVBoxLayout(self.ticket_panel)
+        ticket_lay.setContentsMargins(78, 34, 78, 34)
+        ticket_lay.setSpacing(0)
+        ticket_lay.addStretch(1)
+        self.room_chip = _FusionChip(theme.MINT, offset=4, border=3)
+        self.room_chip.set_margins(19, 12, 23, 16)
+        self.room_label = QLabel("ROOM CODE")
+        self.room_label.setObjectName("roomChip")
+        self.room_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.room_chip.layout().addWidget(self.room_label)
+        ticket_lay.addWidget(self.room_chip, 0, Qt.AlignmentFlag.AlignLeft)
+        self._sp_code = QSpacerItem(0, 30, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        ticket_lay.addItem(self._sp_code)
+        self.code_label = QLabel("----")
+        self.code_label.setObjectName("roomCode")
+        self.code_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        ticket_lay.addWidget(self.code_label)
+        self._sp_perf_top = QSpacerItem(0, 30, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        ticket_lay.addItem(self._sp_perf_top)
+        ticket_lay.addWidget(_DashLine(self.ticket_panel))
+        self._sp_perf_bottom = QSpacerItem(0, 28, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        ticket_lay.addItem(self._sp_perf_bottom)
+        self.url_label = QLabel("")
+        self.url_label.setObjectName("welcomeUrl")
+        self.url_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.url_label.setWordWrap(True)
+        self.url_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        ticket_lay.addWidget(self.url_label)
+        self._sp_fallback = QSpacerItem(0, 13, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        ticket_lay.addItem(self._sp_fallback)
+        self.fallback_label = QLabel("")
+        self.fallback_label.setObjectName("welcomeFallback")
+        self.fallback_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.fallback_label.setWordWrap(True)
+        self.fallback_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        ticket_lay.addWidget(self.fallback_label)
+        ticket_lay.addStretch(2)
+        mid.addWidget(self.ticket_panel, 1)
+
+        self.qr_panel = _FusionPanel(theme.CREAM, offset=8, border=4)
+        self.qr_panel.setFixedWidth(500)
+        qr_lay = QVBoxLayout(self.qr_panel)
+        qr_lay.setContentsMargins(24, 24, 24, 24)
+        qr_lay.addStretch(1)
+        self.qr_figure = _FusionPanel("#FFFFFF", offset=5, border=4)
+        fig_lay = QVBoxLayout(self.qr_figure)
+        fig_lay.setContentsMargins(14, 14, 14, 14)
+        self.qr_label = QLabel()
+        self.qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr_label.setFixedSize(self._qr_size, self._qr_size)
+        fig_lay.addWidget(self.qr_label, 0, Qt.AlignmentFlag.AlignCenter)
+        qr_lay.addWidget(self.qr_figure, 0, Qt.AlignmentFlag.AlignHCenter)
+        qr_lay.addStretch(1)
+        mid.addWidget(self.qr_panel, 0)
+        root.addLayout(mid, 1)
+
         from jparty.onboarding import TeamRosterWidget
 
-        root.addSpacing(18)
         self.roster = TeamRosterWidget(self.game)
         root.addWidget(self.roster, 0)
-        root.addStretch(1)
 
-        game.session_changed.connect(lambda *_: self.refresh())
-        game.teams_changed.connect(self.refresh)
-        game.phase_changed.connect(lambda *_: self.refresh())
-        self.refresh()
+    def _apply_fusion_scale(self, scale: float):
+        root = self.layout()
+        root.setContentsMargins(
+            int(round(48 * scale)), int(round(36 * scale)),
+            int(round(48 * scale)), int(round(34 * scale)),
+        )
+        root.setSpacing(int(round(26 * scale)))
+        self.header_panel.layout().setContentsMargins(
+            int(round(34 * scale)), int(round(26 * scale)),
+            int(round(34 * scale)), int(round(26 * scale)),
+        )
+        self.session_chip.set_margins(
+            int(round(21 * scale)), int(round(13 * scale)),
+            int(round(25 * scale)), int(round(17 * scale)),
+        )
+        self.ticket_panel.layout().setContentsMargins(
+            int(round(78 * scale)), int(round(34 * scale)),
+            int(round(78 * scale)), int(round(34 * scale)),
+        )
+        self.room_chip.set_margins(
+            int(round(19 * scale)), int(round(12 * scale)),
+            int(round(23 * scale)), int(round(16 * scale)),
+        )
+        for spacer, px in (
+            (self._sp_code, 30), (self._sp_perf_top, 30),
+            (self._sp_perf_bottom, 28), (self._sp_fallback, 13),
+        ):
+            spacer.changeSize(
+                0, int(round(px * scale)),
+                QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed,
+            )
+        self.qr_panel.setFixedWidth(int(round(500 * scale)))
+        self.qr_figure.layout().setContentsMargins(
+            int(round(14 * scale)), int(round(14 * scale)),
+            int(round(14 * scale)), int(round(14 * scale)),
+        )
+        self.title_label.setStyleSheet(
+            f'font-family: "Press Start 2P", monospace;'
+            f" font-size: {int(round(66 * scale))}px; color: {theme.INK};"
+            f" font-weight: 400; letter-spacing: 1px;"
+        )
+        self.session_label.setStyleSheet(
+            f"background: transparent; color: {theme.INK}; border: none;"
+            f" font-size: {int(round(26 * scale))}px; font-weight: 700;"
+        )
+        self.room_label.setStyleSheet(
+            f"background: transparent; color: {theme.INK}; border: none;"
+            f" font-size: {int(round(21 * scale))}px; font-weight: 700;"
+            f" letter-spacing: {int(round(5 * scale))}px;"
+        )
+        self.code_label.setStyleSheet(
+            f'font-family: "Press Start 2P", monospace;'
+            f" font-size: {int(round(166 * scale))}px; color: {theme.INK};"
+            f" font-weight: 400; letter-spacing: 2px;"
+        )
+        self.url_label.setStyleSheet(
+            f"font-size: {int(round(37 * scale))}px; font-weight: 700;"
+            f" color: {theme.INK}; background: transparent;"
+        )
+        self.fallback_label.setStyleSheet(
+            f"font-size: {int(round(26 * scale))}px; color: {theme.INK};"
+            f" font-weight: 400; background: transparent;"
+        )
 
     def paintEvent(self, event):
         theme.paint_page_background(self)
 
     def set_scale(self, scale: float):
         self._scale = scale
-        root = self.layout()
-        margin_x = int(round(32 * scale))
-        margin_y = int(round(18 * scale))
-        root.setContentsMargins(margin_x, margin_y, margin_x, margin_y)
-        root.setSpacing(max(2, int(round(4 * scale))))
-        self.setStyleSheet(
-            f"""
+        if theme.is_fusion():
+            self._apply_fusion_scale(scale)
+        else:
+            root = self.layout()
+            margin_x = int(round(32 * scale))
+            margin_y = int(round(18 * scale))
+            root.setContentsMargins(margin_x, margin_y, margin_x, margin_y)
+            root.setSpacing(max(2, int(round(4 * scale))))
+            self.setStyleSheet(
+                f"""
 QLabel#welcomeTitle {{ font-size: {int(round(40 * scale))}px; color: {theme.ACCENT}; font-weight: 900; }}
 QLabel#roomCode {{ font-size: {int(round(30 * scale))}px; color: {theme.ACCENT}; }}
 QLabel#metaLabel {{ font-size: {int(round(16 * scale))}px; color: {theme.MUTED}; }}
 QLabel#welcomeSubtitle {{ font-size: {int(round(15 * scale))}px; color: {theme.MUTED}; }}
 """
-        )
-        qr_size = max(180, int(round(300 * scale)))
+            )
+        qr_size = max(180, int(round((350 if theme.is_fusion() else 300) * scale)))
         if qr_size != self._qr_size:
             self._qr_size = qr_size
             self.qr_label.setFixedSize(qr_size, qr_size)
@@ -403,7 +636,7 @@ class SessionSetupWidget(QWidget):
             QMessageBox.information(
                 self,
                 "No session file",
-                "This session has no session.json on disk yet — use "
+                "This session has no session.json on disk yet - use "
                 "\u201cNew session\u2026\u201d to create one.",
             )
             return

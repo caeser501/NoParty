@@ -1,7 +1,7 @@
 """Shared Qt helpers.
 
 Note: the old ``simpleaudio``-based ``play_wave``/``SongPlayer`` and the
-Daily-Double wager dialog have been removed (see crash audit — simpleaudio
+Daily-Double wager dialog have been removed (see crash audit - simpleaudio
 was not thread-safe). Sound effects now go through :mod:`jparty.audio`.
 """
 
@@ -36,6 +36,12 @@ def add_balanced_button_row(layout, *buttons, spacing: int = 6):
 
 
 def add_shadow(widget, radius=0.1, offset=3):
+    from jparty import theme
+
+    if theme.is_fusion():
+        # Fusion keeps flat ink/paper surfaces; any depth is a hard offset
+        # shadow painted by the widget itself, never a blurred text shadow.
+        return
     shadow = QGraphicsDropShadowEffect(widget)
     shadow.setBlurRadius(widget.height())
     shadow.setColor(QColor("black"))

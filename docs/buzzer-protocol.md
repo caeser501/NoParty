@@ -1,6 +1,6 @@
 # NoParty buzzer WebSocket protocol (v2)
 
-Endpoint: `ws(s)://host:8080/buzzersocket` — all messages are JSON objects
+Endpoint: `ws(s)://host:8080/buzzersocket` - all messages are JSON objects
 with a `type` field. Tornado `write_message(dict)` (JSON) is used both ways.
 
 ## Device identity
@@ -18,7 +18,7 @@ panel.
    or `{"type": "error", "code": "bad_room", "message": "..."}`
 
    The room code is shown by the host (welcome screen + QR). The join URL may
-   carry it as a query param: `/?room=ABCD` — the page pre-fills the field.
+   carry it as a query param: `/?room=ABCD` - the page pre-fills the field.
 
 2. `{"type": "join", "room_code": "ABCD", "name": "Alice", "team_id": "alpha"}`
    -> `{"type": "joined", "token": "...", "device": {"id": "...", "name": "Alice"},
@@ -41,48 +41,48 @@ panel.
 
 ## Client -> server (after join)
 
-- `{"type": "buzz"}` — attempt to buzz for the device's team.
-- `{"type": "wager", "amount": 250}` — boost wager; **captain devices only**,
+- `{"type": "buzz"}` - attempt to buzz for the device's team.
+- `{"type": "wager", "amount": 250}` - boost wager; **captain devices only**,
   only while the server has an open wager prompt. 0..1000 inclusive.
-- `{"type": "fj_answer", "wager": 500, "answer": "what is ...?"}` — Final
+- `{"type": "fj_answer", "wager": 500, "answer": "what is ...?"}` - Final
   Jeopardy; **captain devices only**, only while FJ submission is open.
   `0 <= wager <= max_wager` announced in the prompt.
-- `{"type": "detach"}` — polite disconnect (device removal).
-- `{"type": "ping"}` — keepalive heartbeats from the browser; server replies
+- `{"type": "detach"}` - polite disconnect (device removal).
+- `{"type": "ping"}` - keepalive heartbeats from the browser; server replies
   `{"type": "pong"}`.
 
 ## Server -> client (unsolicited)
 
-- `{"type": "game_started", "session": "Game Night 2026"}` — game in progress;
+- `{"type": "game_started", "session": "Game Night 2026"}` - game in progress;
   buzzers become active.
-- `{"type": "game_reset"}` — back to lobby (host stopped the game).
-- `{"type": "buzz_open", "open": true|false}` — buzzer open/closed state
+- `{"type": "game_reset"}` - back to lobby (host stopped the game).
+- `{"type": "buzz_open", "open": true|false}` - buzzer open/closed state
   (moderator toggle). While closed, `buzz` messages are ignored with
   `{"type": "buzz_result", "accepted": false, "reason": "closed"}`.
-- `{"type": "buzz_result", "accepted": true}` — sent to the device whose buzz
+- `{"type": "buzz_result", "accepted": true}` - sent to the device whose buzz
   won; rejections carry `{"accepted": false, "reason": ...}` where `reason` is
   one of: `"closed"` (moderator toggled the buzzer off), `"too_late"` (another
   device already won this buzz) or `"locked"` (the live question is a boost
   locked to a different team).
-- `{"type": "prompt_wager", "min": 0, "max": 1000, "question": "BOOST!"}` —
+- `{"type": "prompt_wager", "min": 0, "max": 1000, "question": "BOOST!"}` -
   sent to the **captain** of the boost team; opens the wager form.
-- `{"type": "prompt_fj", "max_wager": 750}` — sent to **all captains**; opens
+- `{"type": "prompt_fj", "max_wager": 750}` - sent to **all captains**; opens
   the Final Question form (wager + answer text).
-- `{"type": "prompt_closed"}` — an open prompt (wager/FJ) was closed by the
+- `{"type": "prompt_closed"}` - an open prompt (wager/FJ) was closed by the
   host without an answer; forms go back to waiting.
-- `{"type": "wager_accepted", "amount": 250}` — echo to the captain.
-- `{"type": "fj_accepted"}` — echo to the submitting captain.
-- `{"type": "answer_result", "correct": true, "answer": "the right answer"}` —
+- `{"type": "wager_accepted", "amount": 250}` - echo to the captain.
+- `{"type": "fj_accepted"}` - echo to the submitting captain.
+- `{"type": "answer_result", "correct": true, "answer": "the right answer"}` -
   sent to the devices of the team that just answered (feedback only; the real
   reveal is on the main display).
 - `{"type": "team_changed", "team": {"id": "...", "name": "..."}, "captain": false}`
-  — host moved this device to another team.
-- `{"type": "captain_changed", "captain": true|false}` — host set/removed
+  - host moved this device to another team.
+- `{"type": "captain_changed", "captain": true|false}` - host set/removed
   captain status for this device.
-- `{"type": "kicked", "reason": "..."}` — host removed this device; the client
+- `{"type": "kicked", "reason": "..."}` - host removed this device; the client
   stops reconnecting, clears its stored token and shows the reason with a
   "Join again" button.
-- `{"type": "error", "code": "...", "message": "..."}` — catch-all for invalid
+- `{"type": "error", "code": "...", "message": "..."}` - catch-all for invalid
   messages (e.g. `wager` from a non-captain: code `not_captain`).
 
 ## Buzz semantics
@@ -92,7 +92,7 @@ panel.
 - Buzzes are only accepted when the moderator has the buzzer open AND a
   question is live AND the team is allowed to buzz (normal board question:
   any team not locked out after a wrong answer; boost question: no buzz is
-  used — after the captain's wager the assigned team has the floor directly).
+  used - after the captain's wager the assigned team has the floor directly).
 - A buzz pauses all question media on the display (host-side rule 2.3);
   the client does not need to do anything. On a wrong answer the answer is
   never sent in `answer_result`; buzzers reopen for the remaining teams.
@@ -102,7 +102,7 @@ panel.
 Exactly one device per team is the captain (host-designated from the moderator
 panel). Captains receive `prompt_wager` / `prompt_fj` and are the only devices
 whose `wager` / `fj_answer` messages are processed. If a captain's device
-detaches or is kicked, captaincy does **not** transfer automatically — the
+detaches or is kicked, captaincy does **not** transfer automatically - the
 host must appoint a new captain from the host panel. Prompts sent to a
 team with no captain are simply not delivered (the host sees this and can
 re-appoint).

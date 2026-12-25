@@ -11,7 +11,7 @@ Everything runs on the GUI thread. Buzzer events arrive from
 marshalled onto the GUI thread by the controller's poll timer) and are handled
 in :meth:`Game.handle_event`.
 
-Clue flow (moderator-driven — there is no "player in control" logic):
+Clue flow (moderator-driven - there is no "player in control" logic):
 
 1. The moderator picks a clue on the board (:meth:`Game.select_clue`).
    Its media loads and starts; the buzzers open for every team; the clue is
@@ -29,7 +29,7 @@ Boost questions (replaces the Daily Double):
 1. The moderator assigns the clue to a team (:meth:`Game.assign_boost`).
 2. That team's captain wagers a flat 0–1000 on their phone
    (:meth:`jparty.controller.BuzzerController.prompt_wager`).
-3. As soon as the wager is accepted that team has the floor — no extra buzz
+3. As soon as the wager is accepted that team has the floor - no extra buzz
    is needed; correct = ``+wager``, wrong = ``-wager``.
 
 Final Jeopardy:
@@ -280,7 +280,7 @@ class Game(QObject):
         self.stage_changed.emit()
         self.moderator_note.emit(
             f"Board {self.board_index + 1}/{len(self.board_order)}: "
-            f"{self.current_board.name} — pick a question."
+            f"{self.current_board.name} - pick a question."
         )
         return True
 
@@ -352,7 +352,7 @@ class Game(QObject):
         if emit:
             self.stage_changed.emit()
             self.moderator_note.emit(
-                f"Onboarding — {ONBOARDING_LABELS[ONBOARDING_PAGES[index]]}."
+                f"Onboarding - {ONBOARDING_LABELS[ONBOARDING_PAGES[index]]}."
             )
         return True
 
@@ -378,7 +378,7 @@ class Game(QObject):
         if self.current_board is not None:
             self.moderator_note.emit(
                 f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                f"{self.current_board.name} — pick a question."
+                f"{self.current_board.name} - pick a question."
             )
 
     def finish_onboarding(self) -> bool:
@@ -413,7 +413,7 @@ class Game(QObject):
         self.controller.open_test_buzzers()
         self.stage_changed.emit()
         self.moderator_note.emit(
-            "Buzzer test active — every phone can buzz repeatedly; press Stop test to return."
+            "Buzzer test active - every phone can buzz repeatedly; press Stop test to return."
         )
         return True
 
@@ -572,13 +572,13 @@ class Game(QObject):
                 self.stage_changed.emit()
                 self.moderator_note.emit(
                     f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                    f"{self.current_board.name} — pick a question."
+                    f"{self.current_board.name} - pick a question."
                 )
                 return True
             if self.phase is Phase.FINAL:
                 if self._review_started:
                     self.moderator_note.emit(
-                        "Review has started — Final Question can no longer be left."
+                        "Review has started - Final Question can no longer be left."
                     )
                     return False
                 self.controller.close_prompts()
@@ -596,7 +596,7 @@ class Game(QObject):
                 self.stage_changed.emit()
                 self.moderator_note.emit(
                     f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                    f"{self.current_board.name} — pick a question."
+                    f"{self.current_board.name} - pick a question."
                 )
                 return True
             return False
@@ -634,7 +634,7 @@ class Game(QObject):
             return False
         if self.board_pending_advance:
             self.moderator_note.emit(
-                "Board complete — advance before picking another question."
+                "Board complete - advance before picking another question."
             )
             return False
         if getattr(question, "_played", False):
@@ -674,7 +674,7 @@ class Game(QObject):
         if question.boost:
             # Buzzers stay closed until the captain wagers (assign_boost).
             self.moderator_note.emit(
-                "BOOST — assign it to a team so the captain can wager."
+                "BOOST - assign it to a team so the captain can wager."
             )
         else:
             self.controller.open_buzzers()
@@ -686,7 +686,7 @@ class Game(QObject):
         if not self.is_boost or self._boost_cancelled:
             return
         if self.buzz_team_id is not None or self.answered:
-            # Someone is already answering on the wager — too late to cancel.
+            # Someone is already answering on the wager - too late to cancel.
             return
         self.controller.close_prompts()
         self.boost_team_id = None
@@ -701,7 +701,7 @@ class Game(QObject):
         self.boost_cancelled.emit()
         self.question_visibility_changed.emit()
         self.media_state_changed.emit()
-        self.moderator_note.emit("Boost cancelled — question plays for everyone.")
+        self.moderator_note.emit("Boost cancelled - question plays for everyone.")
 
     # ------------------------------------------------------------------
     # answering
@@ -743,7 +743,7 @@ class Game(QObject):
             self.scores_changed.emit()
             self.answer_revealed_changed.emit()
         else:
-            # Wrong: never reveal the answer yet — other teams may still buzz.
+            # Wrong: never reveal the answer yet - other teams may still buzz.
             self.controller.send_answer_result(team_id, False, "")
             self._resume_buzz_paused_media()
             play_wave("wrong.wav")
@@ -831,11 +831,11 @@ class Game(QObject):
         self.board_pending_advance = True
         if self.board_index + 1 >= len(self.board_order):
             self.moderator_note.emit(
-                "Board complete — press Start Final Question when ready."
+                "Board complete - press Start Final Question when ready."
             )
         else:
             self.moderator_note.emit(
-                f"{board.name} complete — press Next board when ready."
+                f"{board.name} complete - press Next board when ready."
             )
         self.board_pending_changed.emit()
 
@@ -860,7 +860,7 @@ class Game(QObject):
             if self.board_index < len(self.board_order):
                 self.moderator_note.emit(
                     f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                    f"{self.board_order[self.board_index].name} — pick a question."
+                    f"{self.board_order[self.board_index].name} - pick a question."
                 )
                 self.board_pending_changed.emit()
                 self.stage_changed.emit()
@@ -936,10 +936,10 @@ class Game(QObject):
         if self.board_index < len(self.board_order):
             self.moderator_note.emit(
                 f"Board {self.board_index + 1}/{len(self.board_order)}: "
-                f"{self.board_order[self.board_index].name} — pick a question."
+                f"{self.board_order[self.board_index].name} - pick a question."
             )
         else:
-            self.moderator_note.emit("All boards played — Final Question is ready.")
+            self.moderator_note.emit("All boards played - Final Question is ready.")
         self.board_pending_changed.emit()
         self.stage_changed.emit()
 
@@ -1134,12 +1134,12 @@ class Game(QObject):
             self._reopen_buzzers_for_current_question()
             if was_boost_floor:
                 self.moderator_note.emit(
-                    "Boost answering phone was removed — press Cancel boost "
+                    "Boost answering phone was removed - press Cancel boost "
                     "or Close question."
                 )
             else:
                 self.moderator_note.emit(
-                    "Buzzer released — another team can buzz now."
+                    "Buzzer released - another team can buzz now."
                 )
             self.buzz_released.emit()
 
@@ -1298,7 +1298,7 @@ class Game(QObject):
         if self._boost_cancelled:
             return
         if self.buzz_team_id is not None or self.answered:
-            return  # already answering — too late to wager
+            return  # already answering - too late to wager
         if self.boost_team_id is None or device.team_id != self.boost_team_id:
             logger.warning("stray wager from %s ignored", device.name)
             return
@@ -1322,7 +1322,7 @@ class Game(QObject):
         self._start_answering(device)
         self.moderator_note.emit(
             f"{self.team_name(self.boost_team_id)} wagers "
-            f"{self.active_wager} — they have the floor."
+            f"{self.active_wager} - they have the floor."
         )
 
     def _on_fj_answer(self, device, wager: int, answer: str):
@@ -1338,7 +1338,7 @@ class Game(QObject):
             return
         if team_id in self.fj_submissions:
             self.moderator_note.emit(
-                f"{self.team_name(team_id)} already submitted — duplicate ignored."
+                f"{self.team_name(team_id)} already submitted - duplicate ignored."
             )
             return
         if (
@@ -1384,7 +1384,7 @@ class Game(QObject):
         )
         self.boost_assigned.emit(team_id)
         self.moderator_note.emit(
-            f"Boost assigned to {self.team_name(team_id)} — waiting for wager."
+            f"Boost assigned to {self.team_name(team_id)} - waiting for wager."
         )
         return True
 
@@ -1429,7 +1429,7 @@ class Game(QObject):
         if had_question:
             self.question_closed.emit()
         self.moderator_note.emit(
-            "Final Question — captains submit their wagers and answers."
+            "Final Question - captains submit their wagers and answers."
         )
 
     def start_final_review(self):
@@ -1481,7 +1481,7 @@ class Game(QObject):
             return
         team_id = self.fj_order[self.fj_review_index]
         if team_id in self._fj_judged:
-            return  # already judged — never apply a wager twice
+            return  # already judged - never apply a wager twice
         self._fj_judged.add(team_id)
         sub = self.fj_submissions.get(team_id)
         wager = sub["wager"] if sub else 0
