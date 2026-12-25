@@ -99,6 +99,7 @@ class CategoryCard(CardLabel):
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
         self.accent_color = None
+        self.inset_fusion = False
         pal = self.label.palette()
         pal.setColor(
             QPalette.ColorRole.WindowText,
@@ -124,6 +125,18 @@ class CategoryCard(CardLabel):
         theme.hard_shadow_draw(
             painter, QRectF(self.rect()), fill, offset=offset, border=border
         )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if theme.is_fusion() and self.inset_fusion:
+            off = 5
+            pad_x = max(4, int(round(self.width() * 0.05)))
+            pad_y = max(2, int(round(self.height() * 0.035)))
+            self.label.setGeometry(
+                self.rect().adjusted(
+                    pad_x, pad_y, -off - pad_x, -off - pad_y
+                )
+            )
 
 
 class QuestionCard(CardLabel):
@@ -434,9 +447,10 @@ class BoardWidget(QWidget):
                 card.accent_color = theme.CAT_COLORS[col % len(theme.CAT_COLORS)]
                 if self.host:
                     # Keep wrapping enabled so long category names stay
-                    # readable instead of shrinking to single-digit fonts,
-                    # with extra side clearance from the ink border.
-                    card.label.setAutosizeMargins(0.08, 0.05)
+                    # readable instead of shrinking to single-digit fonts.
+                    # The label is inset inside the border by CategoryCard.
+                    card.inset_fusion = True
+                    card.label.setAutosizeMargins(0.04, 0.05)
             self.category_cards.append(card)
             self.grid_layout.addWidget(card, cat_row, col)
             self.grid_layout.setColumnStretch(col, 1)

@@ -101,26 +101,27 @@ class _FusionCatButton(QPushButton):
         )
         body = QRectF(self.rect()).toAlignedRect()
         body = body.adjusted(3, 3, -4 - 3, -4 - 3)
-        font = self._fit_font(body.width())
+        text_rect = body.adjusted(4, 0, -4, 0)
+        font = self._fit_font(text_rect.width())
         painter.setPen(QColor(theme.INK))
-        if QFontMetrics(font).horizontalAdvance(self.text()) <= body.width():
+        if QFontMetrics(font).horizontalAdvance(self.text()) <= text_rect.width():
             painter.setFont(font)
             painter.drawText(
-                body, int(Qt.AlignmentFlag.AlignCenter), self.text()
+                text_rect, int(Qt.AlignmentFlag.AlignCenter), self.text()
             )
         else:
             # Very long category names wrap (and elide) at the 12px floor.
             metrics = QFontMetrics(font)
             lines = wrapped_elided_lines(
-                self.text(), metrics, body.width(), body.height()
+                self.text(), metrics, text_rect.width(), text_rect.height()
             )
             line_h = max(1, metrics.lineSpacing())
             total_h = len(lines) * line_h
-            y = body.top() + (body.height() - total_h) / 2.0
+            y = text_rect.top() + (text_rect.height() - total_h) / 2.0
             painter.setFont(font)
             for line in lines:
                 line_w = metrics.horizontalAdvance(line)
-                x = body.left() + (body.width() - line_w) / 2.0
+                x = text_rect.left() + (text_rect.width() - line_w) / 2.0
                 baseline = y + metrics.ascent() + max(
                     0.0,
                     (line_h - (metrics.ascent() + metrics.descent())) / 2.0,

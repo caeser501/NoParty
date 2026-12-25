@@ -423,9 +423,19 @@ def test_fusion_host_long_category_names_wrap_readably(fusion_env):
     widget.load_board(session.boards[0])
     qapp.processEvents()
     QTest.qWait(80)
-    label = widget.category_cards[0].label
+    card = widget.category_cards[0]
+    label = card.label
     assert label.wordWrap()
     assert label.font().pixelSize() >= 11
+    assert label.width() <= card.width() - 12
+    from PyQt6.QtCore import Qt
+
+    bounds = label.fontMetrics().boundingRect(
+        label.rect(),
+        int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+        label.text(),
+    )
+    assert label.width() - bounds.width() >= 4
     widget.close()
     widget.deleteLater()
 
@@ -697,10 +707,10 @@ def test_fusion_editor_category_header_shrinks_text_to_fit(fusion_env):
     _game, _controller, _session, _qapp = fusion_env
     btn = _FusionCatButton("Spotify & Controls", theme.YELLOW)
     btn.resize(130, 46)
-    body_w = btn.width() - 10
-    font = btn._fit_font(body_w)
+    text_w = btn.width() - 18
+    font = btn._fit_font(text_w)
     assert font.pixelSize() < 20
-    assert QFontMetrics(font).horizontalAdvance(btn.text()) <= body_w
+    assert QFontMetrics(font).horizontalAdvance(btn.text()) <= text_w
 
 
 def test_fusion_tile_controls_respect_media_availability(fusion_env):
