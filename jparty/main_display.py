@@ -56,6 +56,10 @@ class DisplayWindow(QMainWindow):
         root = QWidget(self)
         root.setObjectName("appRoot")
         self.setCentralWidget(root)
+        # Allow windowed (single-screen) resizing down to 720p even when a
+        # multi-team scorecard wraps. QLayout's automatic minimum-size hint
+        # would otherwise pin the window above screen height.
+        self.setMinimumSize(960, 540)
         outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)

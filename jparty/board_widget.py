@@ -307,8 +307,12 @@ class ClueTileControls(QFrame):
         boost_hidden = bool(
             q.boost and not g._boost_cancelled and not g.boost_question_revealed
         )
-        # Text clues and a hidden boost question have no tile controls.
-        media_controls = q.type != "text" and not boost_hidden
+        ready = getattr(g.media, "controls_available", None)
+        if ready is None:
+            ready = bool(getattr(g.media, "has_media", False))
+        # Text clues, hidden boost faces and unavailable media get no
+        # pause/replay controls; Spotify keeps only its open button.
+        media_controls = q.type != "text" and not boost_hidden and bool(ready)
         show_pause = media_controls
         show_replay = media_controls and q.type != "spotify"
         show_spotify = q.type == "spotify" and not boost_hidden
@@ -430,8 +434,9 @@ class BoardWidget(QWidget):
                 card.accent_color = theme.CAT_COLORS[col % len(theme.CAT_COLORS)]
                 if self.host:
                     # Keep wrapping enabled so long category names stay
-                    # readable instead of shrinking to single-digit fonts.
-                    card.label.setAutosizeMargins(0.04, 0.05)
+                    # readable instead of shrinking to single-digit fonts,
+                    # with extra side clearance from the ink border.
+                    card.label.setAutosizeMargins(0.08, 0.05)
             self.category_cards.append(card)
             self.grid_layout.addWidget(card, cat_row, col)
             self.grid_layout.setColumnStretch(col, 1)

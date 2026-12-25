@@ -23,8 +23,12 @@ def format_score(score: int) -> str:
     value = int(score)
     if abs(value) >= 1_000_000:
         sign = "-" if value < 0 else ""
-        millions = f"{abs(value) / 1_000_000:.1f}".rstrip("0").rstrip(".")
-        return f"{sign}{millions}M"
+        # Round half away from zero to one decimal of a million.
+        tenths = (abs(value) + 50_000) // 100_000
+        whole, frac = divmod(tenths, 10)
+        if frac:
+            return f"{sign}{whole}.{frac}M"
+        return f"{sign}{whole}M"
     if abs(value) >= 1000:
         return f"{value:,}"
     return str(value)
@@ -62,12 +66,50 @@ def wrapped_elided_lines(
         return []
     line_h = max(1, metrics.lineSpacing())
     max_lines = max(1, int(height // line_h))
+    ellipsis = "..."
+    ell_w = metrics.horizontalAdvance(ellipsis)
+
+    def force_ellipsis(line_text: str) -> str:
+        """Fit as much of ``line_text`` as possible, always ending in ..."""
+        if width <= 0:
+            return ""
+        if ell_w > width:
+            return ellipsis
+        avail = width - ell_w
+        words_in = str(line_text).split()
+        while words_in:
+            trial = " ".join(words_in)
+            if metrics.horizontalAdvance(trial) <= avail:
+                return trial + ellipsis
+            words_in.pop()
+        lo, hi = 0, len(line_text)
+        best = 0
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if metrics.horizontalAdvance(line_text[:mid].rstrip()) <= avail:
+                best = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return line_text[:best].rstrip() + ellipsis
+
+    def last_line_with_more(remaining: list[str]) -> str:
+        chosen: list[str] = []
+        for word in remaining:
+            trial = " ".join(chosen + [word])
+            if metrics.horizontalAdvance(trial + " ...") <= width:
+                chosen.append(word)
+            else:
+                break
+        if chosen:
+            return " ".join(chosen) + " ..."
+        return force_ellipsis(remaining[0] if remaining else "")
+
     lines: list[list[str]] = []
     current: list[str] = []
     overlong = None
-    for word in words:
-        word_w = metrics.horizontalAdvance(word)
-        if word_w > width:
+    for index, word in enumerate(words):
+        if metrics.horizontalAdvance(word) > width:
             overlong = word
             break
         if not current:
@@ -82,35 +124,24 @@ def wrapped_elided_lines(
     if current:
         lines.append(current)
 
-    def finish(lines_words: list[list[str]], truncated: bool) -> list[str]:
-        result = [" ".join(ws) for ws in lines_words]
-        if not result:
-            return []
-        if len(result) > max_lines:
-            result = result[:max_lines]
-            truncated = True
-            last = result[-1]
-            candidate = last + " ..."
-            if metrics.horizontalAdvance(candidate) <= width:
-                result[-1] = candidate
-            else:
-                result[-1] = elided_text(last, metrics, width)
-            return result
-        if truncated:
-            last = result[-1]
-            candidate = last + " ..."
-            if metrics.horizontalAdvance(candidate) <= width:
-                result[-1] = candidate
-            else:
-                result[-1] = elided_text(last, metrics, width)
-        return result
-
     if overlong is not None:
         if len(lines) < max_lines:
-            lines.append([elided_text(overlong, metrics, width)])
-            return [" ".join(ws) for ws in lines[:max_lines]]
-        return finish(lines, truncated=True)
-    return finish(lines, truncated=len(lines) > max_lines)
+            result = [" ".join(ws) for ws in lines]
+            result.append(force_ellipsis(overlong))
+            return result[:max_lines]
+        first = [" ".join(ws) for ws in lines[: max_lines - 1]]
+        leftover = [
+            w for ws in lines[max_lines - 1 :] for w in ws
+        ] + [overlong]
+        first.append(last_line_with_more(leftover))
+        return first
+
+    if len(lines) <= max_lines:
+        return [" ".join(ws) for ws in lines]
+    first = [" ".join(ws) for ws in lines[: max_lines - 1]]
+    leftover = [w for ws in lines[max_lines - 1 :] for w in ws]
+    first.append(last_line_with_more(leftover))
+    return first
 
 
 class ElidedLabel(QLabel):

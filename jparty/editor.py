@@ -52,7 +52,7 @@ from PyQt6.QtWidgets import (
 
 from jparty import theme
 from jparty.icons import get_icon
-from jparty.utils import add_balanced_button_row
+from jparty.utils import add_balanced_button_row, wrapped_elided_lines
 from jparty.session import (
     BASE_VALUES,
     BOARD_CATEGORIES,
@@ -86,20 +86,47 @@ class _FusionCatButton(QPushButton):
         )
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
+    def _fit_font(self, width: int):
+        for size in range(20, 11, -1):
+            font = theme.display_font(size)
+            if QFontMetrics(font).horizontalAdvance(self.text()) <= width:
+                return font
+        return theme.display_font(12)
+
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         theme.hard_shadow_draw(
             painter, QRectF(self.rect()), self.fill_color, offset=4, border=3
         )
         body = QRectF(self.rect()).toAlignedRect()
         body = body.adjusted(3, 3, -4 - 3, -4 - 3)
-        painter.setFont(theme.display_font(20))
+        font = self._fit_font(body.width())
         painter.setPen(QColor(theme.INK))
-        painter.drawText(
-            body,
-            int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
-            self.text(),
-        )
+        if QFontMetrics(font).horizontalAdvance(self.text()) <= body.width():
+            painter.setFont(font)
+            painter.drawText(
+                body, int(Qt.AlignmentFlag.AlignCenter), self.text()
+            )
+        else:
+            # Very long category names wrap (and elide) at the 12px floor.
+            metrics = QFontMetrics(font)
+            lines = wrapped_elided_lines(
+                self.text(), metrics, body.width(), body.height()
+            )
+            line_h = max(1, metrics.lineSpacing())
+            total_h = len(lines) * line_h
+            y = body.top() + (body.height() - total_h) / 2.0
+            painter.setFont(font)
+            for line in lines:
+                line_w = metrics.horizontalAdvance(line)
+                x = body.left() + (body.width() - line_w) / 2.0
+                baseline = y + metrics.ascent() + max(
+                    0.0,
+                    (line_h - (metrics.ascent() + metrics.descent())) / 2.0,
+                )
+                painter.drawText(int(round(x)), int(round(baseline)), line)
+                y += line_h
         painter.end()
 
 

@@ -523,10 +523,6 @@ class FlipCard(QWidget):
         # Horizontal flip around the vertical centre line.
         scale_x = abs(math.cos(math.pi * self._flip)) if self._show_back else 1.0
         scale_x = max(0.02, scale_x)
-        painter.translate(width / 2, height / 2)
-        painter.scale(scale_x, 1.0)
-        painter.translate(-width / 2, -height / 2)
-
         card = QRectF(self.rect()).adjusted(4, 4, -4, -4)
         showing_back = self._show_back and self._flip >= 0.5
         text = self._back if showing_back else self._front
@@ -537,16 +533,38 @@ class FlipCard(QWidget):
                 else (self._front_color or theme.YELLOW)
             )
             offset = 10
-            theme.hard_shadow_draw(painter, card, fill, offset=offset, border=4)
-            body = card.adjusted(0, 0, -offset, -offset)
-            if text:
+            full_body = card.adjusted(0, 0, -offset, -offset)
+            body_w = max(1.0, full_body.width() * scale_x)
+            left = width / 2.0 + (full_body.left() - width / 2.0) * scale_x
+            target_body = QRectF(
+                left, full_body.top(), body_w, full_body.height()
+            )
+            outer = QRectF(
+                target_body.left(), card.top(), body_w + offset, card.height()
+            )
+            # Paint the body, hard shadow and ink border unscaled so the
+            # outline stays crisp while the card narrows horizontally.
+            theme.hard_shadow_draw(
+                painter, outer, fill, offset=offset, border=4
+            )
+            if text and target_body.width() > 2:
+                clip = target_body.adjusted(4, 4, -4, -4)
+                painter.save()
+                painter.setClipRect(clip)
+                painter.translate(width / 2, height / 2)
+                painter.scale(scale_x, 1.0)
+                painter.translate(-width / 2, -height / 2)
                 self._draw_fusion_text(
                     painter,
-                    body,
+                    full_body,
                     text,
                     self._back_max if showing_back else self._front_max,
                 )
+                painter.restore()
             return
+        painter.translate(width / 2, height / 2)
+        painter.scale(scale_x, 1.0)
+        painter.translate(-width / 2, -height / 2)
         radius = min(52.0, card.height() * 0.14)
         path = QPainterPath()
         path.addRoundedRect(card, radius, radius)

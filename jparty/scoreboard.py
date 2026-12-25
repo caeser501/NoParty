@@ -563,7 +563,7 @@ class ScoreBoard(QWidget):
         )
         # Keep a readable share of the card for the team name; the name is
         # elided with "..." only when that remaining space is still too small.
-        name_ratio = 0.38 if compact else 0.30
+        name_ratio = (0.44 if count > 3 else 0.38) if compact else 0.30
 
         for team_id, label in self._score_labels.items():
             text = label.text()
@@ -628,7 +628,7 @@ class ScoreBoard(QWidget):
             if name is not None:
                 base_name_px = int(round((21 if compact else 30) * scale))
                 min_name_px = max(
-                    10, int(round((12 if compact else 16) * scale))
+                    10, int(round((10 if compact else 14) * scale))
                 )
                 avail_name = max(24, inner_content - target_w)
                 max_name_h = max(1, name.height())

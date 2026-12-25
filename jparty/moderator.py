@@ -81,6 +81,22 @@ class _WrappedStatusLabel(QLabel):
         super().setText(text)
         self._sync_height()
 
+    def sizeHint(self):
+        # QLabel's word-wrapped sizeHint picks an arbitrary narrow width,
+        # forcing short winner text onto two lines even when the panel has
+        # room. Ask for the natural unwrapped width; the Maximum policy and
+        # layout still cap it to the available panel width when needed.
+        old_min = self.minimumHeight()
+        old_wrap = self.wordWrap()
+        self.setMinimumHeight(0)
+        self.setWordWrap(False)
+        try:
+            hint = super().sizeHint()
+        finally:
+            self.setWordWrap(old_wrap)
+            self.setMinimumHeight(old_min)
+        return hint
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._sync_height()
@@ -89,10 +105,13 @@ class _WrappedStatusLabel(QLabel):
         width = self.width()
         if width <= 0:
             return
+        # Qt clamps heightForWidth() to the current minimumHeight(), so clear
+        # it first or a previous tall tie status can never shrink again.
+        self.setMinimumHeight(0)
         height = self.heightForWidth(width)
-        if height > 0 and self.minimumHeight() != height:
+        if height > 0:
             self.setMinimumHeight(height)
-            self.updateGeometry()
+        self.updateGeometry()
 
 
 class GameSettingsDialog(QDialog):
@@ -1503,23 +1522,28 @@ class ModeratorPanel(QWidget):
                 f" border: 2px solid {theme.INK};"
             )
             row.addWidget(swatch, 0, Qt.AlignmentFlag.AlignVCenter)
-        status_lbl = QLabel(
-            (
-                device.name + (" (captain)" if device.captain else "")
-                if theme.is_fusion()
-                else f"{'●' if online else '○'} {device.name}"
-                + (" (captain)" if device.captain else "")
-            )
-        )
-        status_lbl.setTextFormat(Qt.TextFormat.PlainText)
-        status_lbl.setToolTip("online" if online else "offline")
-        status_lbl.setWordWrap(True)
         if theme.is_fusion():
+            label_text = device.name + (" (captain)" if device.captain else "")
+            status_lbl = ElidedLabel(label_text)
+            status_lbl.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+            status_lbl.setToolTip(
+                f"{label_text} - {'online' if online else 'offline'}"
+            )
             status_lbl.setStyleSheet(
                 f"color: {theme.INK if online else theme.MUTED};"
                 f" font-size: 15px; font-weight: 700;"
             )
         else:
+            label_text = (
+                f"{'\u25cf' if online else '\u25cb'} {device.name}"
+                + (" (captain)" if device.captain else "")
+            )
+            status_lbl = QLabel(label_text)
+            status_lbl.setTextFormat(Qt.TextFormat.PlainText)
+            status_lbl.setToolTip("online" if online else "offline")
+            status_lbl.setWordWrap(True)
             status_lbl.setStyleSheet(
                 "color: #7be08a;" if online else "color: #8f86b8;"
             )

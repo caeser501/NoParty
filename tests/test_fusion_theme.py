@@ -309,6 +309,9 @@ def test_fusion_format_score_compacts_millions():
     assert format_score(1_000_000) == "1M"
     assert format_score(1_300_000) == "1.3M"
     assert format_score(-1_300_000) == "-1.3M"
+    assert format_score(1_050_000) == "1.1M"
+    assert format_score(1_150_000) == "1.2M"
+    assert format_score(1_250_000) == "1.3M"
 
 
 def test_fusion_wrapped_name_truncates_only_when_no_space(fusion_env):
@@ -325,6 +328,20 @@ def test_fusion_wrapped_name_truncates_only_when_no_space(fusion_env):
     assert tight and tight[-1].endswith("...")
     label = ElidedLabel("A very long team name")
     assert label.text() == "A very long team name"
+
+
+def test_fusion_wrapped_truncation_always_ends_with_ellipsis(fusion_env):
+    from PyQt6.QtGui import QFontMetrics
+
+    from jparty.utils import wrapped_elided_lines
+
+    fm = QFontMetrics(theme.display_font(16))
+    full = "Another Very Long Team Name Here"
+    lines = wrapped_elided_lines(full, fm, 98, 76)
+    assert " ".join(lines) != full
+    assert lines[-1].endswith("...")
+    tight = wrapped_elided_lines(full, fm, 80, int(fm.lineSpacing()))
+    assert tight[-1].endswith("...")
 
 
 def test_fusion_five_team_scoreboard_wraps_and_fits(fusion_env):
@@ -585,3 +602,138 @@ def test_fusion_buzzer_css_lifts_toast_above_buzz_footer():
         / "fusion.css"
     ).read_text(encoding="utf-8")
     assert 'body[data-page="buzz"] .toast' in css
+
+
+def test_fusion_finished_status_shrinks_after_tie_to_winner(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    from jparty.game import Phase
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, qapp = fusion_env
+    panel = ModeratorPanel(game, controller)
+    panel.resize(360, 900)
+    panel.show()
+    qapp.processEvents()
+    game.phase = Phase.FINISHED
+    game.game_finished.emit({
+        "winners": [t.id for t in session.teams],
+        "tie": True,
+        "standings": [],
+    })
+    qapp.processEvents()
+    QTest.qWait(50)
+    status = panel._clue_status
+    tie_height = status.height()
+    assert tie_height > 32
+    game.game_finished.emit({
+        "winners": [session.teams[0].id],
+        "tie": False,
+        "standings": [],
+    })
+    qapp.processEvents()
+    QTest.qWait(50)
+    assert status.text() == f"Winner: {session.teams[0].name}"
+    assert status.height() < tie_height
+    assert status.height() >= status.heightForWidth(status.width()) - 1
+    panel.close()
+    panel.deleteLater()
+
+
+def test_fusion_moderator_long_device_name_elides_without_overflow(fusion_env):
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QLabel
+
+    from jparty.controller import Device
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, qapp = fusion_env
+    name = "AVeryLongPlayerNameWithoutAnySpaces123456"
+    dev = Device("longdev", name, "z" * 32, session.teams[0].id)
+    dev.ws = object()
+    controller.devices[dev.token] = dev
+    panel = ModeratorPanel(game, controller)
+    panel.resize(560, 900)
+    panel.show()
+    game.devices_changed.emit()
+    qapp.processEvents()
+    QTest.qWait(80)
+    assert panel.minimumSizeHint().width() <= 560
+    assert any(name in label.toolTip() for label in panel.findChildren(QLabel))
+    panel.close()
+    panel.deleteLater()
+
+
+def test_fusion_display_window_resizes_windowed_with_five_teams(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    from jparty.main_display import DisplayWindow
+    from jparty.session import Team
+
+    game, _controller, session, qapp = fusion_env
+    session.teams.append(Team(id="delta", name="The Extraordinarily Long Team Name"))
+    session.teams.append(Team(id="epsilon", name="Another Very Long Team Name Here"))
+    game.start_game([session.boards[0]])
+    display = DisplayWindow(game)
+    display.show()
+    qapp.processEvents()
+    display.resize(1280, 720)
+    qapp.processEvents()
+    QTest.qWait(80)
+    assert (display.width(), display.height()) == (1280, 720)
+    display.resize(1920, 1080)
+    qapp.processEvents()
+    QTest.qWait(80)
+    assert (display.width(), display.height()) == (1920, 1080)
+    display.close()
+    display.deleteLater()
+
+
+def test_fusion_editor_category_header_shrinks_text_to_fit(fusion_env):
+    from PyQt6.QtGui import QFontMetrics
+
+    from jparty.editor import _FusionCatButton
+
+    _game, _controller, _session, _qapp = fusion_env
+    btn = _FusionCatButton("Spotify & Controls", theme.YELLOW)
+    btn.resize(130, 46)
+    body_w = btn.width() - 10
+    font = btn._fit_font(body_w)
+    assert font.pixelSize() < 20
+    assert QFontMetrics(font).horizontalAdvance(btn.text()) <= body_w
+
+
+def test_fusion_tile_controls_respect_media_availability(fusion_env):
+    from types import SimpleNamespace
+
+    from jparty.board_widget import ClueTileControls
+
+    _game, _controller, _session, _qapp = fusion_env
+    media = SimpleNamespace(paused=False, controls_available=False, has_media=True)
+    question = SimpleNamespace(type="audio", boost=False)
+    fake_game = SimpleNamespace(
+        current_question=question,
+        media=media,
+        _boost_cancelled=False,
+        boost_question_revealed=True,
+        restart_media=lambda: None,
+        open_spotify=lambda: None,
+    )
+    controls = ClueTileControls(fake_game)
+    controls.sync()
+    assert controls.pause_btn.isHidden()
+    assert controls.replay_btn.isHidden()
+    assert controls.spotify_btn.isHidden()
+
+    question.type = "spotify"
+    controls.sync()
+    assert not controls.spotify_btn.isHidden()
+    assert controls.pause_btn.isHidden()
+    assert controls.replay_btn.isHidden()
+
+    media.controls_available = True
+    question.type = "audio"
+    controls.sync()
+    assert not controls.pause_btn.isHidden()
+    assert not controls.replay_btn.isHidden()
+    controls.deleteLater()
