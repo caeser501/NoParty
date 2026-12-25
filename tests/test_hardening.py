@@ -68,3 +68,33 @@ def test_fitted_text_layout_is_cached(qapp):
     second = _fit_text_layout("HELLO WORLD", 400, 240, 80, 14, 0.93)
     assert first is second
     assert len(_FIT_CACHE) == 1
+
+
+def test_app_icon_assets_are_transparent_multi_size_and_wired(qapp):
+    from pathlib import Path
+
+    from PyQt6.QtGui import QIcon, QImage
+
+    from jparty.environ import resource_path
+    from jparty import theme
+
+    root = Path(__file__).resolve().parents[1]
+    png = root / "resources" / "icon.png"
+    ico = root / "resources" / "icon.ico"
+    assert png.is_file() and ico.is_file()
+    assert (root / "jparty" / "data" / "icon.ico").is_file()
+    assert (root / "jparty" / "buzzer" / "static" / "favicon.ico").is_file()
+    assert resource_path("icon.ico").endswith("icon.ico")
+    img = QImage(str(png))
+    assert not img.isNull()
+    assert img.width() == 512 and img.height() == 512
+    assert img.hasAlphaChannel()
+    assert img.pixelColor(0, 0).alpha() == 0  # transparent background
+    assert img.pixelColor(256, 256).alpha() > 0  # opaque tile content
+    icon = QIcon(str(ico))
+    assert not icon.isNull()
+    sizes = {(size.width(), size.height()) for size in icon.availableSizes()}
+    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes
+    assert "setWindowIcon" in (root / "jparty" / "main.py").read_text(
+        encoding="utf-8"
+    )

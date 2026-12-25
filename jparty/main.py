@@ -11,13 +11,14 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QFont, QGuiApplication
+from PyQt6.QtGui import QFont, QGuiApplication, QIcon
 from PyQt6.QtMultimedia import QMediaDevices
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from jparty.audio import sound_engine
 from jparty.constants import PORT
 from jparty.controller import BuzzerController
+from jparty.environ import resource_path
 from jparty.game import Game
 from jparty.logger import qt_exception_hook  # noqa: F401  (installs sys.excepthook)
 from jparty.main_display import DisplayWindow, HostWindow
@@ -305,6 +306,9 @@ def main(argv=None) -> int:
     app = QApplication(sys.argv)
     theme.apply_theme(app, getattr(args, "theme", None))
     app.setFont(QFont(theme.FONT_BODY, 11))
+    icon_path = resource_path("icon.ico")
+    if os.path.isfile(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
 
     if not args.single_screen and not check_second_monitor():
         return 1
