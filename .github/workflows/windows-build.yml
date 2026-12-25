@@ -1,0 +1,31 @@
+name: Windows Build
+
+on:
+  push:
+    tags:
+      - "[0-9]*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Create virtual environment
+        run: python -m venv .venv
+      - name: Install Python dependencies
+        run: .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+      - name: Build Windows bundle
+        run: cmd /c build_windows.bat
+      - name: Upload Windows bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoParty-windows
+          path: dist\NoParty
+          if-no-files-found: error
