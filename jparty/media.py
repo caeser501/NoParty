@@ -168,9 +168,68 @@ def send_media_action(action: str) -> bool:
 _VIZ_BARS = 13
 
 
+class _AdaptiveSpectrum:
+    """Auto-ranging band normalizer for quiet or loud system audio.
+
+    Each frame is scaled so the strongest band fills the display, while the
+    reference peak relaxes toward quieter material and a soft RMS noise gate
+    keeps silent playback from amplifying background noise.
+    """
+
+    def __init__(
+        self,
+        bars: int,
+        *,
+        span_db: float = 40.0,
+        release_sec: float = 0.35,
+        silence_db: float = -78.0,
+        gate_fade_db: float = 6.0,
+    ):
+        self.bars = int(bars)
+        self._span_db = float(span_db)
+        self._release_sec = max(0.01, float(release_sec))
+        self._silence_db = float(silence_db)
+        self._gate_fade_db = max(0.001, float(gate_fade_db))
+        self._peak_db = -120.0
+
+    def reset(self) -> None:
+        self._peak_db = -120.0
+
+    def levels(self, band_values: list[float], rms: float, dt: float) -> list[float]:
+        if not band_values:
+            return []
+        dt = max(0.001, min(float(dt), 0.25))
+        dbs = [
+            20.0 * math.log10(max(0.0, float(value)) + 1e-9)
+            for value in band_values
+        ]
+        target_peak = max(dbs)
+        if target_peak >= self._peak_db:
+            self._peak_db = target_peak
+        else:
+            alpha = 1.0 - math.exp(-dt / self._release_sec)
+            self._peak_db += (target_peak - self._peak_db) * alpha
+        self._peak_db = max(self._peak_db, -120.0)
+
+        rms_db = 20.0 * math.log10(max(0.0, float(rms)) + 1e-12)
+        floor = self._silence_db - self._gate_fade_db
+        if rms_db <= floor:
+            return [0.0] * self.bars
+        gate = 1.0
+        if rms_db < self._silence_db:
+            gate = (rms_db - floor) / self._gate_fade_db
+        low = self._peak_db - self._span_db
+        result = []
+        for db in dbs:
+            norm = (db - low) / self._span_db
+            result.append(max(0.0, min(1.0, norm)) * gate)
+        return result
+
+
 class SystemAudioTap:
     """Captures the default Windows output device (WASAPI loopback) and keeps
-    a small spectrum for the visualizer, including Spotify/system playback."""
+    an auto-scaled spectrum for the visualizer, including quiet Spotify or
+    system playback."""
 
     _instance: "SystemAudioTap | None" = None
     _instance_lock = threading.Lock()
@@ -231,6 +290,7 @@ class SystemAudioTap:
                 rate = int(dev["defaultSampleRate"])
                 channels = max(1, int(dev["maxInputChannels"]))
                 state = {"bands": None, "masks": None}
+                adaptive = _AdaptiveSpectrum(bars)
 
                 def callback(in_data, frame_count, time_info, status):
                     data = np.frombuffer(in_data, dtype=np.float32)
@@ -250,17 +310,22 @@ class SystemAudioTap:
                         ]
                     window = data * np.hanning(n) if n > 1 else data
                     spec = np.abs(np.fft.rfft(window)) / max(1, n / 2.0)
-                    levels = []
+                    raw = []
                     for mask in state["masks"]:
                         if not mask.any():
-                            levels.append(0.0)
+                            raw.append(0.0)
                             continue
                         val = float(spec[mask].mean()) if spec.size > int(mask[-1]) else 0.0
-                        db = 20.0 * math.log10(val + 1e-7)
-                        levels.append(max(0.0, min(1.0, (db + 68.0) / 55.0)))
+                        raw.append(val)
+                    rms = float(np.sqrt(np.mean(np.square(data, dtype=np.float64))))
+                    now = time.monotonic()
+                    last = state.get("last_t")
+                    dt = 0.02 if last is None else now - last
+                    state["last_t"] = now
+                    levels = adaptive.levels(raw, rms, dt)
                     with self._lock:
                         self._levels = levels
-                        self._last_update = time.monotonic()
+                        self._last_update = now
                     return (None, pyaudio.paContinue)
 
                 stream = pa.open(

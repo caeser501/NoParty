@@ -756,6 +756,36 @@ class TestMediaStateMachine:
         assert media._visualizer.isHidden()
         media.deleteLater()
 
+    def test_adaptive_spectrum_makes_quiet_audio_visible_and_gates_silence(self):
+        from jparty.media import _AdaptiveSpectrum
+
+        shape = [1.0, 0.5, 0.2, 0.05, 0.01]
+        loud = _AdaptiveSpectrum(5).levels(shape, rms=0.2, dt=0.02)
+        quiet = _AdaptiveSpectrum(5).levels(
+            [value * 0.001 for value in shape], rms=0.0002, dt=0.02
+        )
+        assert loud[0] == pytest.approx(1.0)
+        assert quiet[0] == pytest.approx(1.0)
+        assert quiet == pytest.approx(loud, abs=0.01)
+        assert loud[1] > loud[2] > loud[3] > loud[4]
+        assert _AdaptiveSpectrum(5).levels(
+            [0.0] * 5, rms=0.0, dt=0.02
+        ) == [0.0] * 5
+
+    def test_adaptive_spectrum_releases_toward_quieter_playback(self):
+        from jparty.media import _AdaptiveSpectrum
+
+        shape = [1.0, 0.5, 0.2, 0.05, 0.01]
+        auto = _AdaptiveSpectrum(5)
+        auto.levels(shape, rms=0.2, dt=0.02)
+        quieter = [value * 0.004 for value in shape]  # ~ -48 dB drop
+        first = auto.levels(quieter, rms=0.0008, dt=0.02)
+        assert first[0] < 0.05
+        for _ in range(35):  # 0.7 s of quieter playback
+            adapted = auto.levels(quieter, rms=0.0008, dt=0.02)
+        assert adapted[0] > 0.75
+        assert adapted[0] > first[0] + 0.5
+
     def test_audio_visualizer_animates_and_pauses(self, qapp):
         media = QuestionMediaWidget()
         media._question = SimpleNamespace(type="audio")
