@@ -25,4 +25,3 @@ class MyLabel(DynamicLabel):
         palette = self.palette()
         palette.setColor(QPalette.ColorRole.WindowText, QColor(theme.TEXT))
         self.setPalette(palette)
-        self.show()

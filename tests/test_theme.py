@@ -64,7 +64,8 @@ def test_fusion_stylesheet_uses_pixel_display_accents_and_flat_ink():
     fusion = theme.stylesheet("fusion")
     assert '"Press Start 2P"' in fusion
     assert "#101014" in fusion
-    assert '"Space Grotesk"' in fusion
+    theme.set_theme("fusion")
+    assert theme.body_font().family() == "Space Grotesk"
     # no soft radii on key fusion surfaces
     assert "QPushButton {\n    background: #FFFFFF;\n    color: #101014;\n    border: 3px solid #101014;\n    border-radius: 0;" in fusion
 
@@ -109,3 +110,24 @@ def test_load_config_parses_theme_values(tmp_path, caplog):
     assert "theme" not in cfg('{"theme": 3}')
     assert "theme" not in cfg('{"theme": "vaporwave"}')
     assert "theme" not in cfg('{"theme": ""}')
+
+
+def test_pixel_font_survives_widget_stylesheet_polish(qapp):
+    """Explicit pixel/display fonts must not be overridden by base QSS."""
+    from PyQt6.QtWidgets import QLabel, QWidget
+
+    original = theme.current_name()
+    try:
+        for name in theme.THEME_NAMES:
+            theme.apply_theme(qapp, name)
+            parent = QWidget()
+            label = QLabel("123", parent)
+            font = theme.pixel_font(24) if name == "fusion" else theme.display_font(24)
+            label.setFont(font)
+            parent.show()
+            qapp.processEvents()
+            assert label.font().pixelSize() == 24
+            assert label.font().family() == font.family()
+            parent.close()
+    finally:
+        theme.apply_theme(qapp, original if original in theme.THEME_NAMES else "fusion")

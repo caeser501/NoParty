@@ -200,6 +200,17 @@ def pixel_font(pixel_size: int) -> QFont:
     return display_font(pixel_size)
 
 
+def body_font(pixel_size: int = 14) -> QFont:
+    """Default application UI font for the active theme."""
+    font = QFont()
+    if is_fusion():
+        font.setFamilies(["Space Grotesk", "Segoe UI", "Arial", "Sans Serif"])
+    else:
+        font.setFamilies(["Segoe UI", "Arial", "Sans Serif"])
+    font.setPixelSize(max(1, int(pixel_size)))
+    return font
+
+
 # ---- painting helpers ------------------------------------------------------
 
 
@@ -316,9 +327,6 @@ def apply_hard_button_shadow(button, offset: int = 4) -> None:
 # ---- classic stylesheet (original look) ------------------------------------
 
 STYLESHEET = f"""
-QWidget {{
-    font-size: 14px;
-}}
 QMainWindow, QWidget#appRoot {{
     background: qlineargradient(
         x1:0, y1:0, x2:0, y2:1,
@@ -653,8 +661,6 @@ _CHECK_MARK = resource_path(os.path.join("icons", "checkbox_check.png")).replace
 
 FUSION_STYLESHEET = f"""
 QWidget {{
-    font-family: "Space Grotesk", "Segoe UI", Arial, sans-serif;
-    font-size: 14px;
     color: {_FUSION_TOKENS['INK']};
 }}
 QMainWindow, QWidget#appRoot {{
@@ -1219,6 +1225,7 @@ def apply_theme(app: QApplication, name: str | None = None) -> str:
 
     canonical = set_theme(name if name is not None else DEFAULT_THEME)
     load_fonts()
+    app.setFont(body_font())
     if canonical == "fusion":
         # Fusion's flat theme hides keyboard-mnemonic underlines (clean
         # QMessageBox buttons) while keeping the Fusion base style.

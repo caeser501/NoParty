@@ -549,7 +549,10 @@ class ScoreBoard(QWidget):
         count = max(1, len(self._score_labels))
         _rows, cols = self._fusion_grid_shape(count)
         margins = self._layout.contentsMargins()
-        h_gap = max(0, self._layout.horizontalSpacing())
+        if hasattr(self._layout, "horizontalSpacing"):
+            h_gap = max(0, self._layout.horizontalSpacing())
+        else:
+            h_gap = max(0, self._layout.spacing())
         board_w = max(1, self.width())
         estimate_w = max(
             80,

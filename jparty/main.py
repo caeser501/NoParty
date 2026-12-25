@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QFont, QGuiApplication, QIcon
+from PyQt6.QtGui import QGuiApplication, QIcon
 from PyQt6.QtMultimedia import QMediaDevices
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
@@ -305,7 +305,6 @@ def main(argv=None) -> int:
 
     app = QApplication(sys.argv)
     theme.apply_theme(app, getattr(args, "theme", None))
-    app.setFont(QFont(theme.FONT_BODY, 11))
     icon_path = resource_path("icon.ico")
     if os.path.isfile(icon_path):
         app.setWindowIcon(QIcon(icon_path))
