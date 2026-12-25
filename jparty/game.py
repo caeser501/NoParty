@@ -652,6 +652,10 @@ class Game(QObject):
         self.answer_revealed = False
         self.boost_question_revealed = False
         self._clear_join_screen()
+        if question.boost:
+            # Opening a boost question immediately cues the boost sound; the
+            # team assignment/wager prompt comes afterward.
+            play_wave("boost.wav")
 
         try:
             self.media.load(question, self.session)
@@ -1378,7 +1382,6 @@ class Game(QObject):
         self.controller.prompt_wager(
             team_id, BOOST_MIN_WAGER, BOOST_MAX_WAGER, label="BOOST!"
         )
-        play_wave("boost.wav")
         self.boost_assigned.emit(team_id)
         self.moderator_note.emit(
             f"Boost assigned to {self.team_name(team_id)} — waiting for wager."

@@ -101,7 +101,7 @@ audio_video_reveal or spotify).
 
 ## 7. Boosts (hidden question + host reveal)
 
-- [ ] Open a `boost: true` question. — Expected: host meta shows Boost; boost row (team dropdown + Assign / Reveal question / Cancel) visible under the question text; the player display hides the question text/media (the BOOST badge with the question text blank); the clicked question tile on the host board shows no shared buttons (only media controls once a media boost is revealed).
+- [ ] Open a `boost: true` question. — Expected: the boost cue plays immediately when the question opens; host meta shows Boost; boost row (team dropdown + Assign / Reveal question / Cancel) visible under the question text; the player display hides the question text/media and shows a plain `BOOST` card face (which stays unchanged through team assignment and wagering); the clicked question tile on the host board shows no shared buttons (only media controls once a media boost is revealed).
 - [ ] Assign the boost to a team that has a captain online. — Expected: only that team's captain phone receives the wager prompt (0–1000); other phones and non-captain phones on that team get nothing; moderator shows "waiting for wager".
 - [ ] Try to open buzzers before the wager / on any boost question. — Expected: blocked with an explanation note (boosts don't use buzzers).
 - [ ] Submit wagers of 0 and 1000 from the captain; also try −1 and 1001. — Expected: 0 and 1000 are accepted (`wager_accepted`, moderator shows the wager); out-of-range values are rejected/not accepted.

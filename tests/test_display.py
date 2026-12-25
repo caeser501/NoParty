@@ -109,15 +109,19 @@ class TestQuestionWidget:
         do_play(game, board_idx)
         q = first_clue(game.session, board_index=board_idx, boost=True)
         game.select_clue(q)
+        assert widget.card._front == "BOOST"
         game.assign_boost(TEAM_B)
+        assert widget.card._front == "BOOST"
         bob = make_device("Bob", TEAM_B, captain=True)
         game.handle_event("wager", {"device": bob, "amount": 100})
         # the boost team has the floor immediately after wagering
         assert game.buzz_team_id == TEAM_B
         assert media.paused is True
-        # question hidden until the host reveals it after the wager
+        # question hidden until the host reveals it after the wager; the card
+        # keeps the plain BOOST face throughout assignment and wagering
         assert game.question_visible is False
         assert q.question not in widget.question_label.text()
+        assert widget.card._front == "BOOST"
         game.reveal_boost_question()
         assert game.question_visible is True
         assert widget.question_label.text() == q.question

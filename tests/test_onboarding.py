@@ -521,8 +521,11 @@ class TestLobbyAndTransitions:
             if q.boost
         )
         game.select_clue(boost)
+        # The boost cue plays as soon as the boost question opens, not when a
+        # team is assigned.
+        assert sounds.count(("boost.wav", False)) == 1
         game.assign_boost(session.teams[0].id)
-        assert ("boost.wav", False) in sounds
+        assert sounds.count(("boost.wav", False)) == 1
         # Correct/wrong cues are already covered by gameplay tests; verify the
         # data set contains only the four requested cue files.
         data_dir = Path(__file__).resolve().parents[1] / "jparty" / "data"

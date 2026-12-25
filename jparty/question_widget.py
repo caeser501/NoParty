@@ -643,14 +643,7 @@ class QuestionWidget(QWidget):
         # Media questions show their image/video/audio indicator in the tile;
         # only text questions put the question text on the card face.
         if boost_hidden:
-            if g.boost_team_id is None:
-                front_text = "BOOST — waiting for wager"
-            elif g.active_wager is None:
-                front_text = f"{g.team_name(g.boost_team_id)} is wagering"
-            else:
-                front_text = (
-                    f"{g.team_name(g.boost_team_id)} wagered {g.active_wager}"
-                )
+            front_text = "BOOST"
         elif q.type != "text":
             front_text = ""
         else:
