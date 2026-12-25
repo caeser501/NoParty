@@ -47,6 +47,7 @@ class _FusionScoreBox(QFrame):
         super().__init__(parent)
         self.compact = False
         self.highlighted = False
+        self.ui_scale = 1.0
         self._score_font = theme.pixel_font(52)
         self._score_color = QColor(theme.INK)
         self.label = QLabel("0", self)
@@ -65,8 +66,9 @@ class _FusionScoreBox(QFrame):
         self.update()
 
     def paintEvent(self, event):
-        offset = 3 if self.compact else 4
-        border = 3 if self.compact else 4
+        s = max(0.5, float(getattr(self, "ui_scale", 1.0)))
+        offset = max(1, int(round((3 if self.compact else 4) * s)))
+        border = max(1, int(round((3 if self.compact else 4) * s)))
         fill = theme.INK if self.highlighted else "#FFFFFF"
         painter = QPainter(self)
         theme.hard_shadow_draw(
@@ -102,14 +104,20 @@ class _FusionScoreCard(QFrame):
         super().__init__(parent)
         self.tab_color = theme.YELLOW
         self.compact = False
+        self.ui_scale = 1.0
         self.setProperty("highlight", False)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
     def paintEvent(self, event):
-        offset = 5 if self.compact else (9 if bool(self.property("highlight")) else 6)
-        border = 3 if self.compact else 4
+        s = max(0.5, float(getattr(self, "ui_scale", 1.0)))
+        base_off = (
+            5 if self.compact
+            else (9 if bool(self.property("highlight")) else 6)
+        )
+        offset = max(1, int(round(base_off * s)))
+        border = max(1, int(round((3 if self.compact else 4) * s)))
         fill = theme.YELLOW if bool(self.property("highlight")) else theme.CREAM
-        tab_w = 12 if self.compact else 26
+        tab_w = max(4, int(round((12 if self.compact else 26) * s)))
         painter = QPainter(self)
         theme.paint_fusion_team_box(
             painter, self.rect(), self.tab_color,
@@ -219,6 +227,7 @@ class ScoreBoard(QWidget):
         for idx, team in enumerate(teams):
             card = _FusionScoreCard()
             card.compact = compact
+            card.ui_scale = scale
             card.setObjectName("teamCard")
             card.setProperty("highlight", False)
             card.tab_color = colors[idx % len(colors)]
@@ -271,6 +280,7 @@ class ScoreBoard(QWidget):
 
             box = _FusionScoreBox()
             box.compact = compact
+            box.ui_scale = scale
             box.label.setProperty("negative", False)
             box.setMinimumWidth(int(round(box_w * scale)))
             box.setMinimumHeight(int(round(box_h * scale)))
@@ -463,9 +473,9 @@ class ScoreBoard(QWidget):
         minimum = max(8, int(round(12 * scale)))
         base_w = int(round((68 if compact else 112) * scale))
         max_w = int(round((170 if compact else 240) * scale))
-        border = 3 if compact else 4
-        offset = 3 if compact else 4
-        pad_x = int(round((7 if compact else 10) * scale))
+        border = max(1, int(round((3 if compact else 4) * scale)))
+        offset = max(1, int(round((3 if compact else 4) * scale)))
+        pad_x = max(3, int(round((7 if compact else 10) * scale)))
         for team_id, label in self._score_labels.items():
             text = label.text()
             card = self._cards.get(team_id)

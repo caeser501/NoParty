@@ -100,7 +100,11 @@ class DisplayWindow(QMainWindow):
         self._apply_display_scale()
 
     def _apply_display_scale(self):
-        scale = max(0.75, min(1.45, self.height() / 1080.0))
+        width = max(1, self.width())
+        height = max(1, self.height())
+        # Track both axes so narrow windowed displays scale the board down
+        # instead of letting fixed-size rows clip at the edges.
+        scale = max(0.55, min(1.45, min(width / 1920.0, height / 1080.0)))
         if abs(scale - self._ui_scale) < 0.005:
             return
         self._ui_scale = scale

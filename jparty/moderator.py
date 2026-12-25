@@ -541,6 +541,7 @@ class ModeratorPanel(QWidget):
         g.boost_wagered.connect(self._refresh)
         g.fj_review_team.connect(self._on_fj_review_team)
         g.fj_judged.connect(self._on_fj_judged)
+        g.fj_submissions_changed.connect(lambda *_: self._refresh())
         g.game_finished.connect(self._on_game_finished)
         g.moderator_note.connect(self._on_note)
         self.controller.event.connect(self._on_controller_event)

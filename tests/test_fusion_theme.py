@@ -88,6 +88,24 @@ def test_fusion_scoreboard_uses_pixel_tv_scores_and_negative_colour(fusion_env):
     board.deleteLater()
 
 
+def test_host_final_progress_tracks_submissions_signals(fusion_env):
+    from jparty.game import Phase
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, _qapp = fusion_env
+    game.phase = Phase.FINAL
+    game.fj_submissions.clear()
+    panel = ModeratorPanel(game, controller)
+    team_a, team_b = session.teams[0], session.teams[1]
+    game.fj_submissions[team_a.id] = {"answer": "A", "wager": 100}
+    game.fj_submissions_changed.emit()
+    assert panel._clue_status.text() == f"1 / {len(session.teams)} submitted"
+    game.fj_submissions[team_b.id] = {"answer": "B", "wager": 200}
+    game.fj_submissions_changed.emit()
+    assert panel._clue_status.text() == f"2 / {len(session.teams)} submitted"
+    panel.deleteLater()
+
+
 def test_fusion_long_scores_fit_without_clipping(fusion_env):
     from PyQt6.QtGui import QFontMetrics
     from PyQt6.QtTest import QTest
