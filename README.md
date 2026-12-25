@@ -8,6 +8,8 @@ Unlike upstream JParty, NoParty does **not** download games from J-Archive or th
 
 ## Screenshots
 
+Screenshots below use the default `fusion` theme.
+
 | Lobby | Onboarding: Start |
 | --- | --- |
 | ![Lobby QR screen](screenshots/lobby.png) | ![Onboarding start](screenshots/onboarding-start.png) |
