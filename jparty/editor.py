@@ -21,7 +21,7 @@ import shutil
 from pathlib import Path
 
 from PyQt6.QtCore import QRectF, QSize, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -41,6 +42,8 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -77,6 +80,10 @@ class _FusionCatButton(QPushButton):
         self.setObjectName("boardHeaderButton")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setMinimumHeight(46)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def paintEvent(self, event):
@@ -106,6 +113,10 @@ class _FusionEditCell(QPushButton):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(64)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
 
     def enterEvent(self, event):
         self._hover = True
@@ -615,7 +626,7 @@ class SessionEditorDialog(QDialog):
 
         self.setWindowTitle(f"Edit session - {self.data.get('name', '')}")
         if theme.is_fusion():
-            self.resize(1480, 940)
+            self.resize(*self._fit_dialog_size(1480, 940))
         else:
             self.resize(1040, 760)
 
@@ -646,7 +657,12 @@ class SessionEditorDialog(QDialog):
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
         self.teams_tab = self._build_teams_tab()
-        self.boards_tab = self._build_boards_tab()
+        boards_page = self._build_boards_tab()
+        self.boards_tab = (
+            self._wrap_scroll(boards_page)
+            if theme.is_fusion()
+            else boards_page
+        )
         self.final_tab = self._build_final_tab()
         self.tabs.addTab(self.teams_tab, "Teams")
         self.tabs.addTab(self.boards_tab, "Boards")
@@ -667,6 +683,33 @@ class SessionEditorDialog(QDialog):
         self._refresh_teams()
         self._refresh_boards_combo()
         self._load_board(0)
+
+    def _fit_dialog_size(self, width: int, height: int) -> tuple[int, int]:
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            width = min(width, max(820, avail.width() - 48))
+            height = min(height, max(520, avail.height() - 64))
+        return width, height
+
+    @staticmethod
+    def _wrap_scroll(page: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        scroll.setStyleSheet(
+            f"QScrollArea {{ background: {theme.CREAM}; border: none; }}"
+            f"QScrollArea > QWidget > QWidget {{ background: {theme.CREAM}; }}"
+        )
+        scroll.viewport().setAutoFillBackground(True)
+        scroll.setWidget(page)
+        return scroll
 
     # ------------------------------------------------------------------
     # teams tab
@@ -845,6 +888,9 @@ class SessionEditorDialog(QDialog):
         self.grid_widget = QWidget()
         self.grid = QGridLayout(self.grid_widget)
         self.grid.setSpacing(10 if theme.is_fusion() else 6)
+        if theme.is_fusion():
+            for col in range(BOARD_CATEGORIES):
+                self.grid.setColumnStretch(col, 1)
         right.addWidget(self.grid_widget, 1)
         lay.setSpacing(24 if theme.is_fusion() else 6)
         lay.addLayout(right, 1)

@@ -540,6 +540,7 @@ class QuestionMediaWidget(QWidget):
 
         self._paused = False
         self._video_revealed = False
+        self._media_available = False
 
     # ------------------------------------------------------------------
     # loading
@@ -551,6 +552,7 @@ class QuestionMediaWidget(QWidget):
         self._question = question
         self._session = session
         self._video_revealed = False
+        self._media_available = False
         qtype = question.type
 
         if qtype in ("image", "pixel_image", "zoom_image"):
@@ -569,6 +571,7 @@ class QuestionMediaWidget(QWidget):
                 self._render_effect_frame()
                 self._effect_running = True
                 self._timer.start()
+            self._media_available = True
         elif qtype in ("video", "audio_video_reveal"):
             player = self._ensure_player()
             if player is None:
@@ -589,6 +592,7 @@ class QuestionMediaWidget(QWidget):
                     self._image_label.hide()
                     self._visualizer.start()
                     self._want_playing = True
+                    self._media_available = True
                     player.setSource(QUrl.fromLocalFile(str(audio_path)))
                     player.play()
                 self._video_widget.hide()
@@ -600,6 +604,7 @@ class QuestionMediaWidget(QWidget):
                 self._video_widget.show()
                 player.setVideoOutput(self._video_widget)
                 self._want_playing = True
+                self._media_available = True
                 player.setSource(QUrl.fromLocalFile(str(path)))
                 player.play()
         elif qtype == "audio":
@@ -617,6 +622,7 @@ class QuestionMediaWidget(QWidget):
             self._image_label.hide()
             self._visualizer.start()
             self._want_playing = True
+            self._media_available = True
             player.setSource(QUrl.fromLocalFile(str(path)))
             player.play()
         elif qtype == "spotify":
@@ -660,6 +666,7 @@ class QuestionMediaWidget(QWidget):
         self._video_revealed = False
         self._spotify_started = False
         self._spotify_paused = False
+        self._media_available = False
 
     # ------------------------------------------------------------------
     # transport (the single hook for buzz rule 2.3 and the moderator panel)
@@ -867,6 +874,16 @@ class QuestionMediaWidget(QWidget):
     @property
     def has_media(self) -> bool:
         return self._question is not None and self._question.type != "text"
+
+    @property
+    def controls_available(self) -> bool:
+        """True when transport buttons have something live to control."""
+        q = self._question
+        if q is None or q.type == "text":
+            return False
+        if q.type == "spotify":
+            return bool(self._spotify_started)
+        return bool(self._media_available)
 
     # ------------------------------------------------------------------
     # effects

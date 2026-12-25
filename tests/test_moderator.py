@@ -548,3 +548,19 @@ class TestFinalJeopardyControls:
         assert panel._finished_payload["winners"] == [teams[0].id]
         assert teams[0].name in panel._fj_info.text()
         assert not panel._start_review_btn.isEnabled()
+
+
+def test_transport_buttons_respect_controls_available(env):
+    game, _controller, media, panel = play(env)
+    game.select_clue(non_boost_text_clue(game.session))
+    media.has_media = True
+    media.controls_available = False
+    panel._refresh()
+    assert not panel._pause_btn.isEnabled()
+    assert not panel._stop_btn.isEnabled()
+    assert not panel._replay_btn.isEnabled()
+    media.controls_available = True
+    panel._refresh()
+    assert panel._pause_btn.isEnabled()
+    assert panel._stop_btn.isEnabled()
+    assert panel._replay_btn.isEnabled()

@@ -51,7 +51,7 @@ from jparty.icons import get_icon
 from jparty.scoreboard import _FusionHostTeamCard
 from jparty.session import Team
 from jparty.tunnel import PangolinTunnel
-from jparty.utils import add_balanced_button_row
+from jparty.utils import ElidedLabel, add_balanced_button_row, format_score
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,32 @@ def _bold(label: QLabel) -> QLabel:
     font.setBold(True)
     label.setFont(font)
     return label
+
+
+class _WrappedStatusLabel(QLabel):
+    """Word-wrapped status label that reserves its full wrapped height.
+
+    QLabel's word-wrap height hint is not always propagated through nested
+    layouts (the Finished tie list could lose its second line), so keep the
+    minimum height in sync with the current width.
+    """
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self._sync_height()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_height()
+
+    def _sync_height(self) -> None:
+        width = self.width()
+        if width <= 0:
+            return
+        height = self.heightForWidth(width)
+        if height > 0 and self.minimumHeight() != height:
+            self.setMinimumHeight(height)
+            self.updateGeometry()
 
 
 class GameSettingsDialog(QDialog):
@@ -296,7 +322,9 @@ class ModeratorPanel(QWidget):
         )
         clue_lay.addWidget(self._answer_label)
 
-        self._clue_status = QLabel("")
+        self._clue_status = (
+            _WrappedStatusLabel("") if theme.is_fusion() else QLabel("")
+        )
         self._clue_status.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_status.setWordWrap(True)
         self._clue_status.setStyleSheet("font-weight: bold;")
@@ -1126,6 +1154,9 @@ class ModeratorPanel(QWidget):
             f"background: {bg}; color: {theme.INK}; border: 3px solid {theme.INK};"
             f" padding: 4px 10px; font-weight: 700;"
         )
+        sync = getattr(self._clue_status, "_sync_height", None)
+        if callable(sync):
+            sync()
 
     def _clue_status_text(self, g, q) -> str:
         if g.last_judgment is True:
@@ -1257,9 +1288,11 @@ class ModeratorPanel(QWidget):
         )
         is_spotify = q is not None and getattr(q, "type", None) == "spotify"
         visible = g.question_visible if q is not None else False
-        media_controls = (
-            q is not None and g.media.has_media and visible
-        )
+        media_ready = getattr(g.media, "controls_available", None)
+        if media_ready is None:
+            # Lightweight test doubles only expose ``has_media``.
+            media_ready = bool(getattr(g.media, "has_media", False))
+        media_controls = q is not None and bool(media_ready) and visible
         has_transport = media_controls and not is_spotify
         self._pause_btn.setEnabled(media_controls)
         self._stop_btn.setEnabled(has_transport)
@@ -1295,7 +1328,7 @@ class ModeratorPanel(QWidget):
     def _update_team_scores(self):
         for team_id, label in self._team_score_labels.items():
             score = self.game.scores.get(team_id, 0)
-            text = f"{score:,}"
+            text = format_score(score)
             if label.text() != text:
                 label.setText(text)
 
@@ -1370,13 +1403,22 @@ class ModeratorPanel(QWidget):
             lay.setSpacing(4)
 
         top_row = QHBoxLayout()
-        name_lbl = _bold(QLabel(team.name))
-        name_lbl.setTextFormat(Qt.TextFormat.PlainText)
-        name_lbl.setWordWrap(True)
-        name_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        if theme.is_fusion():
+            name_lbl = _bold(ElidedLabel(team.name))
+            name_lbl.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+            name_lbl.setToolTip(team.name)
+        else:
+            name_lbl = _bold(QLabel(team.name))
+            name_lbl.setTextFormat(Qt.TextFormat.PlainText)
+            name_lbl.setWordWrap(True)
+            name_lbl.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+            )
         top_row.addWidget(name_lbl, 1)
         score = self.game.scores.get(team.id, 0)
-        score_lbl = _bold(QLabel(f"{score:,}"))
+        score_lbl = _bold(QLabel(format_score(score)))
         if theme.is_fusion():
             score_lbl.setStyleSheet(
                 f"font-size: 20px; font-weight: 700; background: #FFFFFF; color: {theme.INK};"

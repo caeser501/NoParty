@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty import theme
+from jparty.utils import ElidedLabel
 
 
 def connected_devices(game) -> list:
@@ -282,15 +283,18 @@ class TeamRosterWidget(QWidget):
                 lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
                 lay.setSpacing(max(1, int(round(2 * s))))
 
-            name = QLabel(team.name)
+            if theme.is_fusion():
+                name = ElidedLabel(team.name)
+                name.setAlignment(
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+                name.setToolTip(team.name)
+            else:
+                name = QLabel(team.name)
+                name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                name.setWordWrap(False)
             name.setObjectName("teamName")
             name.setTextFormat(Qt.TextFormat.PlainText)
-            name.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                if theme.is_fusion()
-                else Qt.AlignmentFlag.AlignCenter
-            )
-            name.setWordWrap(False)
             lay.addWidget(name, 0)
             self._name_labels[team.id] = name
 
@@ -641,15 +645,18 @@ class BuzzerTestGrid(QWidget):
                 lay.setContentsMargins(pad, pad, pad, pad)
                 lay.setSpacing(max(4, int(round(12 * s))))
 
-            title = QLabel(team.name)
+            if theme.is_fusion():
+                title = ElidedLabel(team.name)
+                title.setAlignment(
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+                title.setToolTip(team.name)
+            else:
+                title = QLabel(team.name)
+                title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                title.setWordWrap(True)
             title.setObjectName("buzzerTeamTitle")
             title.setTextFormat(Qt.TextFormat.PlainText)
-            title.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                if theme.is_fusion()
-                else Qt.AlignmentFlag.AlignCenter
-            )
-            title.setWordWrap(True)
             lay.addWidget(title)
 
             users = sorted(

@@ -8,7 +8,7 @@ was not thread-safe). Sound effects now go through :mod:`jparty.audio`.
 import re
 import logging
 
-from PyQt6.QtGui import QColor, QFontMetrics
+from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPalette
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QHBoxLayout,
@@ -16,6 +16,156 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QSize
+
+
+def format_score(score: int) -> str:
+    """Format a score for compact display (plain values, M suffix over 1M)."""
+    value = int(score)
+    if abs(value) >= 1_000_000:
+        sign = "-" if value < 0 else ""
+        millions = f"{abs(value) / 1_000_000:.1f}".rstrip("0").rstrip(".")
+        return f"{sign}{millions}M"
+    if abs(value) >= 1000:
+        return f"{value:,}"
+    return str(value)
+
+
+def elided_text(text: str, metrics: QFontMetrics, width: int) -> str:
+    """Return ``text`` clipped to ``width`` with an ASCII ``...`` suffix."""
+    if width <= 0:
+        return ""
+    text = str(text)
+    if metrics.horizontalAdvance(text) <= width:
+        return text
+    ellipsis = "..."
+    if metrics.horizontalAdvance(ellipsis) > width:
+        return ellipsis
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        candidate = text[:mid].rstrip() + ellipsis
+        if metrics.horizontalAdvance(candidate) <= width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo].rstrip() + ellipsis
+
+
+def wrapped_elided_lines(
+    text: str, metrics: QFontMetrics, width: int, height: int
+) -> list[str]:
+    """Wrap ``text`` to ``width`` and ``height``, ending with ``...`` if cut."""
+    if width <= 0 or height <= 0:
+        return []
+    words = str(text).split()
+    if not words:
+        return []
+    line_h = max(1, metrics.lineSpacing())
+    max_lines = max(1, int(height // line_h))
+    lines: list[list[str]] = []
+    current: list[str] = []
+    overlong = None
+    for word in words:
+        word_w = metrics.horizontalAdvance(word)
+        if word_w > width:
+            overlong = word
+            break
+        if not current:
+            current = [word]
+            continue
+        trial = " ".join(current + [word])
+        if metrics.horizontalAdvance(trial) <= width:
+            current.append(word)
+        else:
+            lines.append(current)
+            current = [word]
+    if current:
+        lines.append(current)
+
+    def finish(lines_words: list[list[str]], truncated: bool) -> list[str]:
+        result = [" ".join(ws) for ws in lines_words]
+        if not result:
+            return []
+        if len(result) > max_lines:
+            result = result[:max_lines]
+            truncated = True
+            last = result[-1]
+            candidate = last + " ..."
+            if metrics.horizontalAdvance(candidate) <= width:
+                result[-1] = candidate
+            else:
+                result[-1] = elided_text(last, metrics, width)
+            return result
+        if truncated:
+            last = result[-1]
+            candidate = last + " ..."
+            if metrics.horizontalAdvance(candidate) <= width:
+                result[-1] = candidate
+            else:
+                result[-1] = elided_text(last, metrics, width)
+        return result
+
+    if overlong is not None:
+        if len(lines) < max_lines:
+            lines.append([elided_text(overlong, metrics, width)])
+            return [" ".join(ws) for ws in lines[:max_lines]]
+        return finish(lines, truncated=True)
+    return finish(lines, truncated=len(lines) > max_lines)
+
+
+class ElidedLabel(QLabel):
+    """Multi-line label that wraps and ends with ``...`` when space runs out.
+
+    ``text()`` keeps the complete source string; only painting is shortened,
+    so tests, tooltips and screen readers still see the full value.
+    """
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        font = self.font()
+        painter.setFont(font)
+        painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
+        rect = self.contentsRect()
+        metrics = QFontMetrics(font)
+        lines = wrapped_elided_lines(
+            self.text(), metrics, rect.width(), rect.height()
+        )
+        if not lines:
+            painter.end()
+            return
+        line_h = max(1, metrics.lineSpacing())
+        total_h = len(lines) * line_h
+        align = self.alignment()
+        if align & Qt.AlignmentFlag.AlignTop:
+            y = rect.top()
+        elif align & Qt.AlignmentFlag.AlignBottom:
+            y = rect.bottom() - total_h + 1
+        else:
+            y = rect.top() + (rect.height() - total_h) / 2.0
+        for line in lines:
+            line_w = metrics.horizontalAdvance(line)
+            if align & Qt.AlignmentFlag.AlignHCenter:
+                x = rect.left() + (rect.width() - line_w) / 2.0
+            elif align & Qt.AlignmentFlag.AlignRight:
+                x = rect.right() - line_w + 1
+            else:
+                x = rect.left()
+            baseline = y + metrics.ascent() + max(
+                0.0, (line_h - (metrics.ascent() + metrics.descent())) / 2.0
+            )
+            painter.drawText(int(round(x)), int(round(baseline)), line)
+            y += line_h
+        painter.end()
 
 
 def add_balanced_button_row(layout, *buttons, spacing: int = 6):

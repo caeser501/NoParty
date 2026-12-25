@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from jparty import theme
 from jparty.game import Phase
 from jparty.question_widget import FlipCard, StagePill
+from jparty.utils import format_score
 
 
 class _FusionSubmittedPill(QFrame):
@@ -431,7 +432,7 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         wager = info["wager"]
         score = info.get("score", 0)
         self.review_wager_label.setText(
-            f"Wager {wager}  ·  Score {score}  ·  {progress_text}"
+            f"Wager {wager}  ·  Score {format_score(score)}  ·  {progress_text}"
         )
         self.review_card.reset_front()
         self.review_card.set_front(info["answer"])
@@ -487,7 +488,7 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
             rows = []
             for i, row in enumerate(standings, start=1):
                 score = row["score"]
-                score_text = f"{score:,}" if abs(score) >= 1000 else str(score)
+                score_text = format_score(score)
                 rows.append(
                     "<tr>"
                     f"<td align='left' style='padding: 2px 32px 2px 0;'>"

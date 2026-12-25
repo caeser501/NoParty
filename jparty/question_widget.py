@@ -302,10 +302,44 @@ class FlipCard(QWidget):
         if theme.is_fusion():
             self.sticker = StageSticker(self)
             self.sticker.move(30, 26)
+        self._anim.finished.connect(
+            lambda: QTimer.singleShot(0, self._sync_sticker_flip_visibility)
+        )
 
     def set_max_fonts(self, front: int, back: int) -> None:
         self._front_max = int(front)
         self._back_max = int(back)
+
+    @staticmethod
+    def _sticker_should_show(sticker) -> bool:
+        if not sticker._text:
+            return False
+        if sticker._t > 0.001:
+            return True
+        anim = sticker._anim
+        return bool(
+            anim is not None
+            and anim.state() == QPropertyAnimation.State.Running
+            and float(anim.endValue() or 0.0) > 0.0
+        )
+
+    def _sync_sticker_flip_visibility(self) -> None:
+        sticker = self.sticker
+        if sticker is None:
+            return
+        flipping = self._show_back and (
+            self._anim.state() == QPropertyAnimation.State.Running
+            or 0.001 < self._flip < 0.999
+        )
+        if flipping:
+            if sticker.isVisible():
+                sticker.hide()
+            return
+        if self._sticker_should_show(sticker):
+            if not sticker.isVisible():
+                sticker.show()
+        elif sticker.isVisible():
+            sticker.hide()
 
     def set_sticker(self, text: str | None, fill: str | None = None) -> None:
         if self.sticker is None:
@@ -315,6 +349,7 @@ class FlipCard(QWidget):
             return
         self.sticker.move(30, 26)
         self.sticker.show_sticker(text, fill)
+        self._sync_sticker_flip_visibility()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -336,6 +371,7 @@ class FlipCard(QWidget):
 
     def set_flip(self, value: float):
         self._flip = float(value)
+        self._sync_sticker_flip_visibility()
         self.update()
 
     flip = pyqtProperty(float, get_flip, set_flip)
@@ -354,6 +390,7 @@ class FlipCard(QWidget):
         self._anim.stop()
         self._show_back = False
         self._flip = 0.0
+        self._sync_sticker_flip_visibility()
         self.update()
 
     def show_back(self, text: str, animate: bool = True):
@@ -365,10 +402,116 @@ class FlipCard(QWidget):
             self._anim.setStartValue(0.0)
             self._anim.setEndValue(1.0)
             self._anim.start()
+            self._sync_sticker_flip_visibility()
         else:
             self._anim.stop()
             self._flip = 1.0
+            self._sync_sticker_flip_visibility()
             self.update()
+
+    def _sticker_reserve_rect(self):
+        sticker = self.sticker
+        if sticker is None or not sticker._text:
+            return None
+        active = sticker._t > 0.01 or sticker.isVisible()
+        if not active:
+            anim = sticker._anim
+            active = bool(
+                anim is not None
+                and anim.state() == QPropertyAnimation.State.Running
+                and float(anim.endValue() or 0.0) > 0.0
+            )
+        if not active:
+            return None
+        return sticker.geometry().adjusted(-2, -2, 2, 2)
+
+    def _fusion_text_layout(self, body: QRectF, text: str, cap: int):
+        inner = body.adjusted(
+            body.width() * 0.07,
+            body.height() * 0.075,
+            -body.width() * 0.07,
+            -body.height() * 0.075,
+        ).toRect()
+        start = max(18, min(cap, int(body.height() * 0.34)))
+        display = str(text).upper()
+        reserve = self._sticker_reserve_rect()
+
+        def layout_for(rect):
+            font, metrics, lines, pitch = _fit_text_layout(
+                display,
+                max(1, rect.width()),
+                max(1, rect.height()),
+                start,
+                14,
+                0.93,
+            )
+            total = len(lines) * pitch
+            top = rect.top() + (rect.height() - total) / 2
+            line_rects = []
+            for i, line in enumerate(lines):
+                if not line:
+                    continue
+                line_w = metrics.horizontalAdvance(line)
+                x = rect.left() + (rect.width() - line_w) / 2
+                line_rects.append((x, top + i * pitch, line_w, pitch))
+            return font, metrics, lines, pitch, top, line_rects
+
+        result = layout_for(inner)
+        if reserve is not None:
+            overlaps = False
+            for x, y, line_w, pitch in result[5]:
+                if QRectF(x, y, line_w, pitch).intersects(QRectF(reserve)):
+                    overlaps = True
+                    break
+            if overlaps:
+                gap = 6
+                new_top = reserve.bottom() + gap
+                if new_top < inner.bottom() - 24:
+                    inner = QRect(
+                        inner.left(),
+                        new_top,
+                        inner.width(),
+                        inner.bottom() - new_top + 1,
+                    )
+                    result = layout_for(inner)
+        font, metrics, lines, pitch, top, line_rects = result
+        return inner, font, metrics, lines, pitch, top, line_rects
+
+    def fusion_text_line_rects(self, text: str | None = None, showing_back: bool = False):
+        """Line boxes used for the fusion text layout (for overlap checks)."""
+        width = max(1, self.width())
+        height = max(1, self.height())
+        card = QRectF(0, 0, width, height).adjusted(4, 4, -4, -4)
+        body = card.adjusted(0, 0, -10, -10)
+        if text is None:
+            text = self._back if showing_back else self._front
+        cap = self._back_max if showing_back else self._front_max
+        if not text:
+            return []
+        *_, line_rects = self._fusion_text_layout(body, text, cap)
+        return [QRectF(x, y, w, h) for x, y, w, h in line_rects]
+
+    def _draw_fusion_text(self, painter, body: QRectF, text: str, cap: int) -> None:
+        inner, font, metrics, lines, pitch, top, _line_rects = (
+            self._fusion_text_layout(body, text, cap)
+        )
+        painter.setFont(font)
+        painter.setPen(QColor(theme.INK))
+        for i, line in enumerate(lines):
+            if not line:
+                continue
+            line_width = metrics.horizontalAdvance(line)
+            x = inner.left() + (inner.width() - line_width) / 2
+            baseline = (
+                top
+                + i * pitch
+                + metrics.ascent()
+                + max(
+                    0,
+                    (pitch - (metrics.ascent() + metrics.descent())) / 2,
+                )
+            )
+            painter.drawText(int(round(x)), int(round(baseline)), line)
 
     def paintEvent(self, event):
         width = max(1, self.width())
@@ -397,15 +540,12 @@ class FlipCard(QWidget):
             theme.hard_shadow_draw(painter, card, fill, offset=offset, border=4)
             body = card.adjusted(0, 0, -offset, -offset)
             if text:
-                inner = body.adjusted(
-                    body.width() * 0.07,
-                    body.height() * 0.075,
-                    -body.width() * 0.07,
-                    -body.height() * 0.075,
-                ).toRect()
-                cap = self._back_max if showing_back else self._front_max
-                start = max(18, min(cap, int(body.height() * 0.34)))
-                _draw_fitted_text(painter, inner, text, start, theme.INK)
+                self._draw_fusion_text(
+                    painter,
+                    body,
+                    text,
+                    self._back_max if showing_back else self._front_max,
+                )
             return
         radius = min(52.0, card.height() * 0.14)
         path = QPainterPath()
@@ -951,7 +1091,13 @@ class QuestionWidget(QWidget):
         if g.answer_revealed:
             self.card.set_sticker("ANSWER!", theme.YELLOW)
         elif getattr(g, "buzz_team_id", None) is not None:
-            self.card.set_sticker("BUZZED IN!", theme.CORAL)
+            boost_floor = bool(
+                getattr(q, "boost", False)
+                and not getattr(g, "_boost_cancelled", False)
+            )
+            self.card.set_sticker(
+                "BOOSTED!" if boost_floor else "BUZZED IN!", theme.CORAL
+            )
         else:
             self.card.set_sticker("QUESTION!", theme.CORAL)
 

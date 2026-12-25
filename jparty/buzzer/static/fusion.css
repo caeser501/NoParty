@@ -576,6 +576,10 @@ select.text-input:disabled {
     animation: toast-in 0.18s ease-out;
 }
 
+body[data-page="buzz"] .toast {
+    bottom: 104px;
+}
+
 .toast-success { background: var(--mint); color: var(--ink); }
 .toast-error { background: var(--coral); color: var(--ink); }
 .toast-info { background: var(--ink); color: var(--white); }

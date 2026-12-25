@@ -10,7 +10,15 @@ Boost clues are marked with a star on the host board only.
 from __future__ import annotations
 
 from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette, QPen
+from PyQt6.QtGui import (
+    QColor,
+    QFontMetrics,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+)
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -316,6 +324,66 @@ class ClueTileControls(QFrame):
         self.setVisible(show_pause or show_replay or show_spotify)
 
 
+class _BoardCompleteBanner(QWidget):
+    """Raised fusion banner shown on the player display when a board ends."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._scale = 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.hide()
+
+    def set_scale(self, scale: float) -> None:
+        self._scale = max(0.5, float(scale))
+        self._place()
+
+    def _font_px(self) -> int:
+        return max(14, int(round(40 * self._scale)))
+
+    def _place(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        font = theme.display_font(self._font_px())
+        metrics = QFontMetrics(font)
+        pad_x = max(20, int(round(34 * self._scale)))
+        pad_y = max(10, int(round(18 * self._scale)))
+        offset = max(4, int(round(8 * self._scale)))
+        width = metrics.horizontalAdvance("BOARD COMPLETE") + 2 * pad_x + offset
+        height = metrics.height() + 2 * pad_y + offset
+        width = min(width, max(60, parent.width() - int(round(32 * self._scale))))
+        self.resize(width, height)
+        self.move(
+            max(0, (parent.width() - width) // 2),
+            max(0, (parent.height() - height) // 2),
+        )
+
+    def paintEvent(self, event):
+        scale = self._scale
+        offset = max(4, int(round(8 * scale)))
+        border = max(2, int(4 * scale))
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        theme.hard_shadow_draw(
+            painter,
+            QRectF(self.rect()),
+            theme.YELLOW,
+            offset=offset,
+            border=border,
+        )
+        body = QRectF(self.rect()).adjusted(
+            border, border, -offset - border, -offset - border
+        )
+        painter.setFont(theme.display_font(self._font_px()))
+        painter.setPen(QColor(theme.INK))
+        painter.drawText(
+            body.toRect(),
+            int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+            "BOARD COMPLETE",
+        )
+        painter.end()
+
+
 class BoardWidget(QWidget):
     """The 5x5 board. ``load_board`` renders a session board, ``refresh``
     re-reads the played state of each clue, ``clear`` blanks everything."""
@@ -361,8 +429,9 @@ class BoardWidget(QWidget):
             if theme.is_fusion():
                 card.accent_color = theme.CAT_COLORS[col % len(theme.CAT_COLORS)]
                 if self.host:
-                    card.label.setWordWrap(False)
-                    card.label.setAutosizeMargins(0.025, 0.04)
+                    # Keep wrapping enabled so long category names stay
+                    # readable instead of shrinking to single-digit fonts.
+                    card.label.setAutosizeMargins(0.04, 0.05)
             self.category_cards.append(card)
             self.grid_layout.addWidget(card, cat_row, col)
             self.grid_layout.setColumnStretch(col, 1)
@@ -384,7 +453,11 @@ class BoardWidget(QWidget):
         self._controls = None
         self._control_card = None
         self._overlay_attached = False
+        self._complete_banner = None
+        if not self.host and theme.is_fusion():
+            self._complete_banner = _BoardCompleteBanner(self)
         game.board_changed.connect(lambda *_: self.refresh())
+        game.board_pending_changed.connect(self._sync_complete_banner)
         if self.host:
             self._controls = ClueTileControls(game, self)
             for sig in (
@@ -412,6 +485,8 @@ class BoardWidget(QWidget):
         if self.host:
             return
         self._scale = scale
+        if self._complete_banner is not None:
+            self._complete_banner.set_scale(scale)
         if theme.is_fusion():
             self.grid_layout.setContentsMargins(
                 int(round(48 * scale)),
@@ -446,25 +521,6 @@ class BoardWidget(QWidget):
     def paintEvent(self, event):
         theme.paint_page_background(self)
         if theme.is_fusion():
-            if (
-                not self.host
-                and self._board is not None
-                and getattr(self.game, "board_pending_advance", False)
-            ):
-                painter = QPainter(self)
-                painter.setFont(theme.display_font(int(round(54 * self._scale))))
-                painter.setPen(QColor(theme.INK))
-                area = self.rect().adjusted(
-                    int(40 * self._scale),
-                    int(220 * self._scale),
-                    -int(40 * self._scale),
-                    -int(30 * self._scale),
-                )
-                painter.drawText(
-                    area,
-                    int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
-                    "BOARD COMPLETE",
-                )
             return
         if self._board is None or not self.category_cards:
             return
@@ -498,6 +554,26 @@ class BoardWidget(QWidget):
                 int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
                 "BOARD COMPLETE",
             )
+
+    def _sync_complete_banner(self) -> None:
+        banner = self._complete_banner
+        if banner is None:
+            return
+        show = bool(
+            self._board is not None
+            and getattr(self.game, "board_pending_advance", False)
+        )
+        if show:
+            banner.set_scale(self._scale)
+            banner.show()
+            banner.raise_()
+        else:
+            banner.hide()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._complete_banner is not None:
+            self._complete_banner.set_scale(self._scale)
 
     def _sync_controls(self):
         if not self.host or self._controls is None:
@@ -610,6 +686,7 @@ class BoardWidget(QWidget):
                 )
                 self.question_cards[col][row].set_question(q)
         self._sync_controls()
+        self._sync_complete_banner()
         self._schedule_reveal()
 
     def refresh(self):
@@ -630,10 +707,13 @@ class BoardWidget(QWidget):
                 )
                 self.question_cards[col][row].set_question(q)
         self._sync_controls()
+        self._sync_complete_banner()
 
     def clear(self):
         self._board = None
         self._stop_reveal()
+        if self._complete_banner is not None:
+            self._complete_banner.hide()
         for card in self.category_cards:
             card.setText("")
         for col in range(BOARD_CATEGORIES):

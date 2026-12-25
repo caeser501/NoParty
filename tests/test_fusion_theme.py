@@ -296,3 +296,292 @@ def test_buzzer_template_selects_fusion_or_classic_stylesheet():
     assert 'data-theme="classic"' in classic_html
     assert 'href="style.css"' in classic_html
     assert 'class="theme-classic"' in classic_html
+
+
+def test_fusion_format_score_compacts_millions():
+    from jparty.utils import format_score
+
+    assert format_score(0) == "0"
+    assert format_score(100) == "100"
+    assert format_score(-400) == "-400"
+    assert format_score(33_750) == "33,750"
+    assert format_score(123_456) == "123,456"
+    assert format_score(1_000_000) == "1M"
+    assert format_score(1_300_000) == "1.3M"
+    assert format_score(-1_300_000) == "-1.3M"
+
+
+def test_fusion_wrapped_name_truncates_only_when_no_space(fusion_env):
+    from PyQt6.QtGui import QFontMetrics
+
+    from jparty.utils import ElidedLabel, wrapped_elided_lines
+
+    fm = QFontMetrics(theme.display_font(21))
+    normal = wrapped_elided_lines("The Snack Pack", fm, 200, 80)
+    assert normal == ["The Snack Pack"]
+    tight = wrapped_elided_lines(
+        "The Extraordinarily Long Team Name", fm, 80, int(fm.lineSpacing())
+    )
+    assert tight and tight[-1].endswith("...")
+    label = ElidedLabel("A very long team name")
+    assert label.text() == "A very long team name"
+
+
+def test_fusion_five_team_scoreboard_wraps_and_fits(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    from jparty.session import Team
+
+    game, _controller, session, qapp = fusion_env
+    session.teams.append(Team(id="delta", name="The Extraordinarily Long Team Name"))
+    session.teams.append(Team(id="epsilon", name="Another Very Long Team Name Here"))
+    game.start_game([session.boards[0]])
+    scores = [100, -400, 1_300_000, 123_456, -98_765]
+    for team, score in zip(session.teams, scores):
+        game.scores[team.id] = score
+    game.scores_changed.emit()
+
+    board = ScoreBoard(game)
+    board.resize(1800, 320)
+    board.show()
+    qapp.processEvents()
+    QTest.qWait(80)
+    assert (board._grid_cols, board._grid_rows) == (3, 2)
+    assert board._score_labels[session.teams[2].id].text() == "1.3M"
+    for team_id, card in board._cards.items():
+        box = board._score_boxes[team_id]
+        name = board._name_labels[team_id]
+        assert box.geometry().right() <= card.width()
+        assert name.geometry().right() <= card.width()
+        assert box.geometry().x() >= name.geometry().right()
+        assert name.text() == next(
+            t.name for t in session.teams if t.id == team_id
+        )
+        assert name.geometry().height() <= name.maximumHeight()
+
+    board.set_compact(True)
+    board.resize(900, 240)
+    qapp.processEvents()
+    QTest.qWait(80)
+    assert (board._grid_cols, board._grid_rows) == (3, 2)
+    for team_id, card in board._cards.items():
+        box = board._score_boxes[team_id]
+        assert box.geometry().right() <= card.width()
+    board.close()
+    board.deleteLater()
+
+
+def test_fusion_board_complete_banner_is_visible_over_board(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    widget = BoardWidget(game, host=False)
+    widget.resize(1280, 720)
+    widget.show()
+    widget.load_board(session.boards[0])
+    game.board_pending_advance = True
+    game.board_pending_changed.emit()
+    qapp.processEvents()
+    QTest.qWait(50)
+    banner = widget._complete_banner
+    assert banner is not None
+    assert banner.isVisible()
+    assert widget.rect().contains(banner.geometry())
+    game.board_pending_advance = False
+    game.board_pending_changed.emit()
+    qapp.processEvents()
+    assert not banner.isVisible()
+    widget.close()
+    widget.deleteLater()
+
+
+def test_fusion_host_long_category_names_wrap_readably(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    session.boards[0].categories[0].name = "The Extraordinarily Long Category Name"
+    widget = BoardWidget(game, host=True)
+    widget.resize(946, 700)
+    widget.show()
+    widget.load_board(session.boards[0])
+    qapp.processEvents()
+    QTest.qWait(80)
+    label = widget.category_cards[0].label
+    assert label.wordWrap()
+    assert label.font().pixelSize() >= 11
+    widget.close()
+    widget.deleteLater()
+
+
+def test_fusion_finished_tie_status_reserves_wrapped_height(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    from jparty.game import Phase
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, qapp = fusion_env
+    panel = ModeratorPanel(game, controller)
+    panel.resize(560, 900)
+    panel.show()
+    qapp.processEvents()
+    game.phase = Phase.FINISHED
+    game.game_finished.emit({
+        "winners": [t.id for t in session.teams],
+        "tie": True,
+        "standings": [],
+    })
+    qapp.processEvents()
+    QTest.qWait(50)
+    status = panel._clue_status
+    assert status.text().startswith("Tie: ")
+    for team in session.teams:
+        assert team.name in status.text()
+    assert status.height() >= status.heightForWidth(status.width()) - 1
+    panel.close()
+    panel.deleteLater()
+
+
+def test_fusion_session_editor_fits_small_laptop_window(fusion_env, tmp_path):
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QScrollArea
+
+    from jparty.editor import SessionEditorDialog, new_session_data
+
+    _game, _controller, _session, qapp = fusion_env
+    dlg = SessionEditorDialog(new_session_data("Small Screen"), tmp_path)
+    dlg.show()
+    qapp.processEvents()
+    dlg.resize(1280, 720)
+    qapp.processEvents()
+    QTest.qWait(80)
+    assert dlg.width() <= 1280
+    assert dlg.height() <= 720
+    assert dlg.minimumSizeHint().width() <= 1280
+    assert dlg.minimumSizeHint().height() <= 720
+    assert isinstance(dlg.boards_tab, QScrollArea)
+    save = dlg.buttons.button(dlg.buttons.StandardButton.Save)
+    bottom = save.mapTo(dlg, save.rect().bottomRight()).y()
+    assert bottom <= dlg.height()
+    dlg.close()
+    dlg.deleteLater()
+
+
+def test_fusion_final_sticker_does_not_cover_text_on_small_display(fusion_env):
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    assert game.start_game([session.boards[0]])
+    game.start_final()
+    display = FinalDisplay(game)
+    display.resize(1280, 720)
+    display.set_scale(min(1280 / 1920.0, 720 / 1080.0))
+    display.show()
+    qapp.processEvents()
+    QTest.qWait(250)
+    card = display.submit_card
+    assert card._front
+    sticker = QRectF(card.sticker.geometry())
+    lines = card.fusion_text_line_rects()
+    assert lines
+    assert not any(line.intersects(sticker) for line in lines)
+    display.close()
+    display.deleteLater()
+
+
+def test_fusion_flip_hides_sticker_while_flipping(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    from jparty.question_widget import FlipCard
+
+    _game, _controller, _session, qapp = fusion_env
+    card = FlipCard()
+    card.resize(640, 420)
+    card.show()
+    qapp.processEvents()
+    card.set_sticker("ANSWER!", theme.YELLOW)
+    QTest.qWait(220)
+    assert card.sticker.isVisible()
+    card.show_back("A long answer", animate=True)
+    card.set_flip(0.5)
+    assert not card.sticker.isVisible()
+    card._anim.stop()
+    card.set_flip(1.0)
+    assert card.sticker.isVisible()
+    card.close()
+    card.deleteLater()
+
+
+def test_fusion_boost_sticker_uses_boosted_wording(fusion_env):
+    game, _controller, session, qapp = fusion_env
+    widget = QuestionWidget(game)
+    widget.resize(1200, 700)
+    widget.show()
+    _open_first_text_question(game, session)
+    q = game.current_question
+    q.boost = True
+    game._boost_cancelled = False
+    game.boost_question_revealed = True
+    game.buzz_team_id = session.teams[0].id
+    game.buzz_device_name = "Alice"
+    widget.refresh()
+    qapp.processEvents()
+    assert widget.card.sticker._text == "BOOSTED!"
+    widget.close()
+    widget.deleteLater()
+
+
+def test_fusion_missing_audio_and_unstarted_spotify_controls_unavailable(
+    fusion_env, tmp_path
+):
+    from types import SimpleNamespace
+
+    from jparty.session import FinalJeopardy, Question, Session
+
+    _game, _controller, _session, _qapp = fusion_env
+    session = Session(
+        path=tmp_path,
+        name="s",
+        schema_version=1,
+        teams=[],
+        boards=[],
+        final_jeopardy=FinalJeopardy("", "", ""),
+    )
+    audio = Question(
+        id="missing",
+        type="audio",
+        question="Q",
+        answer="A",
+        value=100,
+        audio="media/missing.wav",
+    )
+    media = QuestionMediaWidget()
+    media._player = SimpleNamespace()
+    media.load(audio, session)
+    assert media.has_media
+    assert not media.controls_available
+    spotify = Question(
+        id="sp",
+        type="spotify",
+        question="Q",
+        answer="A",
+        value=100,
+        url="https://open.spotify.com/track/ABC",
+    )
+    media.load(spotify, session)
+    assert media.has_media
+    assert not media.controls_available
+    media._spotify_started = True
+    assert media.controls_available
+    media.deleteLater()
+
+
+def test_fusion_buzzer_css_lifts_toast_above_buzz_footer():
+    css = (
+        Path(__file__).resolve().parents[1]
+        / "jparty"
+        / "buzzer"
+        / "static"
+        / "fusion.css"
+    ).read_text(encoding="utf-8")
+    assert 'body[data-page="buzz"] .toast' in css

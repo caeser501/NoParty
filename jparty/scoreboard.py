@@ -11,6 +11,7 @@ from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
@@ -20,6 +21,7 @@ from PyQt6.QtWidgets import (
 
 from jparty import theme
 from jparty.game import Phase
+from jparty.utils import ElidedLabel, format_score, wrapped_elided_lines
 
 
 class _FusionHostTeamCard(QFrame):
@@ -140,10 +142,19 @@ class ScoreBoard(QWidget):
         self._score_boxes: dict[str, _FusionScoreBox] = {}
         self._buzz_tags: dict[str, QLabel] = {}
         self._fusion_sizes: dict[str, int] = {}
+        self._name_font_px: dict[str, int] = {}
+        self._grid_cols = 0
+        self._grid_rows = 0
 
-        self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(12, 8, 12, 10)
-        self._layout.setSpacing(10)
+        if theme.is_fusion():
+            self._layout = QGridLayout(self)
+            self._layout.setContentsMargins(12, 8, 12, 10)
+            self._layout.setHorizontalSpacing(10)
+            self._layout.setVerticalSpacing(10)
+        else:
+            self._layout = QHBoxLayout(self)
+            self._layout.setContentsMargins(12, 8, 12, 10)
+            self._layout.setSpacing(10)
 
         game.scores_changed.connect(self.refresh)
         game.teams_changed.connect(self.refresh)
@@ -180,13 +191,17 @@ class ScoreBoard(QWidget):
                     int(round(24 * s)), int(round(8 * s)),
                     int(round(24 * s)), int(round(16 * s)),
                 )
-                self._layout.setSpacing(int(round(12 * s)))
+                h_spacing = int(round(12 * s))
+                v_spacing = max(6, int(round(10 * s)))
             else:
                 self._layout.setContentsMargins(
                     int(round(48 * s)), int(round(10 * s)),
                     int(round(48 * s)), int(round(30 * s)),
                 )
-                self._layout.setSpacing(int(round(18 * s)))
+                h_spacing = int(round(18 * s))
+                v_spacing = max(6, int(round(12 * s)))
+            self._layout.setHorizontalSpacing(h_spacing)
+            self._layout.setVerticalSpacing(v_spacing)
             return
         self._layout.setContentsMargins(
             int(round(12 * s)),
@@ -219,6 +234,40 @@ class ScoreBoard(QWidget):
             f"background: transparent; border: none; color: {fg};"
             f" font-family: {family}; font-size: {int(size)}px; font-weight: {weight};"
         )
+
+    @staticmethod
+    def _fusion_grid_shape(count: int) -> tuple[int, int]:
+        """Rows/columns for fusion cards; more than 3 teams wrap to rows."""
+        if count <= 3:
+            return 1, max(1, count)
+        if count == 4:
+            return 2, 2
+        cols = 3
+        return (count + cols - 1) // cols, cols
+
+    def _layout_fusion_cards(self, teams) -> None:
+        grid = self._layout
+        for col in range(self._grid_cols * 2):
+            grid.setColumnStretch(col, 0)
+        for row in range(self._grid_rows):
+            grid.setRowStretch(row, 0)
+        count = len(teams)
+        rows, cols = self._fusion_grid_shape(count)
+        for col in range(cols * 2):
+            grid.setColumnStretch(col, 1)
+        for row in range(rows):
+            grid.setRowStretch(row, 1)
+        self._grid_cols, self._grid_rows = cols, rows
+        ids = [team.id for team in teams]
+        for row in range(rows):
+            chunk = ids[row * cols : (row + 1) * cols]
+            # Each card spans two equal columns. Partial last rows are
+            # centred by leaving the same number of empty columns each side.
+            start_col = cols - len(chunk)
+            for j, team_id in enumerate(chunk):
+                grid.addWidget(
+                    self._cards[team_id], row, start_col + j * 2, 1, 2
+                )
 
     def _rebuild_fusion(self, teams):
         scale = self._scale
@@ -253,16 +302,26 @@ class ScoreBoard(QWidget):
             name_col = QVBoxLayout()
             name_col.setContentsMargins(0, 0, 0, 0)
             name_col.setSpacing(0)
-            name = QLabel(team.name)
+            name = ElidedLabel(team.name)
             name.setObjectName("teamName")
-            name.setTextFormat(Qt.TextFormat.PlainText)
-            name.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-            name.setWordWrap(True)
+            name.setAlignment(
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+            )
             name.setStyleSheet(
                 f"font-size: {int(round(name_px * scale))}px;"
                 f" font-weight: 700; color: {theme.INK};"
                 f" letter-spacing: -0.01em; background: transparent; border: none;"
             )
+            name.setToolTip(team.name)
+            # Two wrapped lines max; ElidedLabel adds "..." once that space
+            # runs out instead of growing the whole scoreboard row.
+            base_name_px = int(round(name_px * scale))
+            name_line_h = QFontMetrics(
+                theme.display_font(base_name_px)
+            ).lineSpacing()
+            name.setFixedHeight(max(1, name_line_h * 2))
+            self._name_font_px[team.id] = base_name_px
+            name_col.addStretch(1)
             name_col.addWidget(name)
             tag = QLabel("")
             tag.setObjectName("buzzTag")
@@ -276,6 +335,7 @@ class ScoreBoard(QWidget):
             )
             tag.hide()
             name_col.addWidget(tag, 0, Qt.AlignmentFlag.AlignLeft)
+            name_col.addStretch(1)
             lay.addLayout(name_col, 1)
 
             box = _FusionScoreBox()
@@ -298,7 +358,6 @@ class ScoreBoard(QWidget):
             )
             box.set_score_style(base_qfont, theme.INK)
             lay.addWidget(box, 0, Qt.AlignmentFlag.AlignVCenter)
-            self._layout.addWidget(card, 1)
             self._cards[team.id] = card
             self._score_boxes[team.id] = box
             self._name_labels[team.id] = name
@@ -317,9 +376,11 @@ class ScoreBoard(QWidget):
         self._score_boxes.clear()
         self._buzz_tags.clear()
         self._fusion_sizes.clear()
+        self._name_font_px.clear()
 
         if theme.is_fusion():
             self._rebuild_fusion(teams)
+            self._layout_fusion_cards(teams)
             return
 
         scale = self._scale
@@ -377,7 +438,7 @@ class ScoreBoard(QWidget):
             score_label = self._score_labels.get(team.id)
             negative = score < 0
             if score_label is not None:
-                score_label.setText(f"{score:,}" if abs(score) >= 1000 else str(score))
+                score_label.setText(format_score(score))
                 changed_negative = bool(score_label.property("negative")) != negative
                 card = self._cards.get(team.id)
                 is_hl = team.id == highlight
@@ -411,7 +472,15 @@ class ScoreBoard(QWidget):
                     if tag is not None:
                         name = getattr(g, "buzz_device_name", None) if is_hl else None
                         if is_hl and not compact and name:
-                            tag.setText(f"BUZZED IN · {name.upper()}")
+                            q = g.current_question
+                            boost_floor = bool(
+                                q is not None
+                                and getattr(q, "boost", False)
+                                and not getattr(g, "_boost_cancelled", False)
+                                and not g.answer_revealed
+                            )
+                            label = "BOOSTED" if boost_floor else "BUZZED IN"
+                            tag.setText(f"{label} · {name.upper()}")
                             tag.show()
                         else:
                             tag.hide()
@@ -476,12 +545,45 @@ class ScoreBoard(QWidget):
         border = max(1, int(round((3 if compact else 4) * scale)))
         offset = max(1, int(round((3 if compact else 4) * scale)))
         pad_x = max(3, int(round((7 if compact else 10) * scale)))
+
+        count = max(1, len(self._score_labels))
+        _rows, cols = self._fusion_grid_shape(count)
+        margins = self._layout.contentsMargins()
+        h_gap = max(0, self._layout.horizontalSpacing())
+        board_w = max(1, self.width())
+        estimate_w = max(
+            80,
+            (
+                board_w
+                - margins.left()
+                - margins.right()
+                - max(0, cols - 1) * h_gap
+            )
+            // cols,
+        )
+        # Keep a readable share of the card for the team name; the name is
+        # elided with "..." only when that remaining space is still too small.
+        name_ratio = 0.38 if compact else 0.30
+
         for team_id, label in self._score_labels.items():
             text = label.text()
             card = self._cards.get(team_id)
             box = self._score_boxes.get(team_id)
             if not text or card is None or box is None:
                 continue
+            card_w = card.width() if card.width() > 40 else estimate_w
+            card_lay = card.layout()
+            if card_lay is not None:
+                cm = card_lay.contentsMargins()
+                cgap = max(0, card_lay.spacing())
+                inner_content = max(
+                    24, card_w - cm.left() - cm.right() - cgap
+                )
+            else:
+                inner_content = max(24, card_w - 40)
+            name_budget = max(56, int(round(inner_content * name_ratio)))
+            max_box_w = max(base_w, inner_content - name_budget)
+
             base_font = (
                 theme.display_font(base_size)
                 if compact
@@ -490,6 +592,8 @@ class ScoreBoard(QWidget):
             natural = QFontMetrics(base_font).horizontalAdvance(text)
             needed = natural + offset + 2 * (border + pad_x)
             target_w = max(base_w, min(max_w, needed))
+            target_w = min(target_w, max_box_w)
+            target_w = max(base_w, target_w)
             if box.minimumWidth() != target_w:
                 box.setMinimumWidth(target_w)
             available = max(8, target_w - offset - 2 * (border + pad_x))
@@ -508,19 +612,46 @@ class ScoreBoard(QWidget):
                 label.setStyleSheet(
                     self._fusion_label_style(highlighted, compact, size, negative)
                 )
-                box = self._score_boxes.get(team_id)
-                if box is not None:
-                    font = (
-                        theme.display_font(size)
-                        if compact
-                        else theme.pixel_font(size)
+                font = (
+                    theme.display_font(size)
+                    if compact
+                    else theme.pixel_font(size)
+                )
+                color = (
+                    "#FFFFFF"
+                    if highlighted
+                    else (theme.BAD if negative else theme.INK)
+                )
+                box.set_score_style(font, color)
+
+            name = self._name_labels.get(team_id)
+            if name is not None:
+                base_name_px = int(round((21 if compact else 30) * scale))
+                min_name_px = max(
+                    10, int(round((12 if compact else 16) * scale))
+                )
+                avail_name = max(24, inner_content - target_w)
+                max_name_h = max(1, name.height())
+                wanted = " ".join(name.text().split())
+                chosen = min_name_px
+                for px in range(base_name_px, min_name_px - 1, -1):
+                    f = theme.display_font(px)
+                    fm = QFontMetrics(f)
+                    fitted = wrapped_elided_lines(
+                        name.text(), fm, avail_name, max_name_h
                     )
-                    color = (
-                        "#FFFFFF"
-                        if highlighted
-                        else (theme.BAD if negative else theme.INK)
+                    if fitted and " ".join(fitted) == wanted:
+                        chosen = px
+                        break
+                if self._name_font_px.get(team_id) != chosen:
+                    self._name_font_px[team_id] = chosen
+                    name.setStyleSheet(
+                        f"font-size: {chosen}px;"
+                        f" font-weight: 700; color: {theme.INK};"
+                        f" letter-spacing: -0.01em; background: transparent;"
+                        f" border: none;"
                     )
-                    box.set_score_style(font, color)
+                    name.update()
 
     def _schedule_fit(self):
         QTimer.singleShot(0, self._fit_all)
