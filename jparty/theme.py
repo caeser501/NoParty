@@ -39,6 +39,9 @@ TILE_TEXT = "#f9cd88"
 CARD_TOP = "#fdeac6"
 CARD_BOTTOM = "#f3c179"
 CARD_TEXT = "#2b0c66"
+# Opaque team-card border: a semi-transparent QSS border double-blends at
+# rounded-corner joins and leaves bright seam pixels in Qt's stylesheet render.
+TEAM_CARD_BORDER = "#673bb0"
 
 
 def display_font(pixel_size: int, weight: QFont.Weight = QFont.Weight.Black) -> QFont:
@@ -149,7 +152,7 @@ QStackedWidget {{
 }}
 QFrame#teamCard {{
     background: rgba(30, 8, 70, 0.78);
-    border: 2px solid rgba(160, 100, 255, 0.55);
+    border: 2px solid {TEAM_CARD_BORDER};
     border-radius: 16px;
 }}
 QFrame#teamCard[highlight="true"] {{

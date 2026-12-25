@@ -90,7 +90,8 @@ runs read it from the working directory.
 
 When a change touches visible UI, motion, or layout, run a
 `creative-director` review on real rendered captures (including peak animation
-frames and multiple window sizes), not just a code/heuristic check.
+and transition frames, zoomed rounded-corner crops, on-screen captures, and
+multiple window sizes), not just a code/heuristic check.
 
 ## Audit/subagent behaviour
 

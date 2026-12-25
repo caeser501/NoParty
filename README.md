@@ -167,4 +167,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **286 tests** (verified passing in this checkout).
+Current suite: **288 tests** (verified passing in this checkout).
