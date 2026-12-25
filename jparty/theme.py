@@ -73,7 +73,7 @@ QMainWindow, QWidget#appRoot {{
     );
 }}
 QWidget#boardPage, QWidget#questionStage, QWidget#finalStage,
-QWidget#finalDisplay, QWidget#welcomePage {{
+QWidget#finalDisplay, QWidget#welcomePage, QWidget#onboardingPage {{
     background: transparent;
 }}
 QLabel#boardTitle {{
@@ -170,6 +170,41 @@ QLabel#teamScore {{
 QLabel#teamScore[negative="true"] {{
     color: {BAD};
 }}
+QLabel#rosterUser {{
+    color: {MUTED};
+    font-weight: 600;
+}}
+QLabel#rosterUser[lit="true"] {{
+    color: #1a1427;
+    background: {ACCENT};
+    border-radius: 8px;
+    padding: 2px 8px;
+    font-weight: 900;
+}}
+QLabel#rosterEmpty {{
+    color: {MUTED};
+    font-weight: 600;
+}}
+QLabel#buzzerTeamTitle {{
+    color: {ACCENT};
+    font-weight: 900;
+}}
+QLabel#buzzerPlayerPill {{
+    background: {PANEL};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+    font-weight: 800;
+}}
+QLabel#buzzerPlayerPill[lit="true"] {{
+    background: {ACCENT};
+    color: #1a1427;
+    border-color: {ACCENT};
+}}
+QLabel#buzzerEmpty {{
+    color: {MUTED};
+    font-weight: 600;
+}}
 QLabel#finalCategory {{
     color: {ACCENT};
     font-size: 26px;
@@ -254,8 +289,17 @@ QPushButton:pressed {{
 }}
 QPushButton:disabled {{
     background: {PANEL};
-    color: #665e8f;
+    color: #a99bd4;
     border-color: {PANEL};
+}}
+QPushButton#primaryButton:disabled {{
+    background: {PANEL};
+    color: #a99bd4;
+    border: 1px solid {PANEL};
+}}
+QFrame#stageNav {{
+    background: rgba(30, 8, 70, 0.85);
+    border-bottom: 1px solid {BORDER};
 }}
 QFrame#advanceBar {{
     background: {PANEL_2};
@@ -283,7 +327,7 @@ QPushButton#clueTileButton:hover {{
 }}
 QPushButton#clueTileButton:disabled {{
     background: {PANEL};
-    color: #665e8f;
+    color: #a99bd4;
     border-color: {PANEL};
 }}
 QPushButton#primaryButton {{

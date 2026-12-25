@@ -31,8 +31,15 @@ from jparty.final_display import FinalDisplay
 from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.moderator import ModeratorPanel
+from jparty.onboarding import (
+    OnboardingBasicsPage,
+    OnboardingBuzzerPage,
+    OnboardingReadyPage,
+    OnboardingStartPage,
+)
 from jparty.question_widget import QuestionWidget
 from jparty.scoreboard import ScoreBoard
+from jparty.transitions import AnimatedStackedWidget
 from jparty.welcome_widget import SessionSetupWidget, WelcomeScreen
 
 
@@ -53,7 +60,7 @@ class DisplayWindow(QMainWindow):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        self.stack = QStackedWidget(root)
+        self.stack = AnimatedStackedWidget(root)
         outer.addWidget(self.stack, 1)
 
         # pages
@@ -61,10 +68,18 @@ class DisplayWindow(QMainWindow):
         self.board_widget = BoardWidget(game, host=False)
         self.question_widget = QuestionWidget(game)
         self.final_display = FinalDisplay(game)
+        self.onboarding_pages = [
+            OnboardingStartPage(game),
+            OnboardingBasicsPage(game),
+            OnboardingBuzzerPage(game),
+            OnboardingReadyPage(game),
+        ]
         self.stack.addWidget(self.welcome)
         self.stack.addWidget(self.board_widget)
         self.stack.addWidget(self.question_widget)
         self.stack.addWidget(self.final_display)
+        for page in self.onboarding_pages:
+            self.stack.addWidget(page)
 
         self.scoreboard = ScoreBoard(game, root)
         outer.addWidget(self.scoreboard)
@@ -79,6 +94,7 @@ class DisplayWindow(QMainWindow):
         game.board_finished.connect(lambda *_: self.sync())
         game.game_finished.connect(lambda *_: self.sync())
         game.fj_review_team.connect(lambda *_: self.sync())
+        game.stage_changed.connect(self.sync)
 
         self.sync()
         self._apply_display_scale()
@@ -94,6 +110,7 @@ class DisplayWindow(QMainWindow):
             self.scoreboard,
             self.welcome,
             self.final_display,
+            *self.onboarding_pages,
         ):
             widget.set_scale(scale)
 
@@ -116,7 +133,20 @@ class DisplayWindow(QMainWindow):
             return "question"
         if widget is self.final_display:
             return "final"
+        if widget in self.onboarding_pages:
+            return "onboarding"
         return "unknown"
+
+    def _transition_direction(self, default: int = 1) -> int:
+        direction = int(getattr(self.game, "nav_direction", 0) or 0)
+        return direction if direction != 0 else default
+
+    def _show_page(self, page, direction: int | None = None):
+        if self.stack.currentWidget() is page:
+            return
+        if direction is None:
+            direction = self._transition_direction(1)
+        self.stack.transition_to(page, direction=direction)
 
     def sync(self):
         g = self.game
@@ -127,31 +157,58 @@ class DisplayWindow(QMainWindow):
         )
         self.scoreboard.setVisible(
             phase is not Phase.LOBBY
+            and phase is not Phase.ONBOARDING
             and phase is not Phase.FINISHED
             and not join_shown
+            and not getattr(g, "buzzer_test_active", False)
         )
 
         if phase is Phase.LOBBY:
             self._clear_board()
             self.welcome.refresh()
-            self.stack.setCurrentWidget(self.welcome)
+            self._show_page(self.welcome, direction=-1)
+            return
+        if phase is Phase.ONBOARDING:
+            self._clear_board()
+            index = max(
+                0, min(int(getattr(g, "onboarding_index", 0)), len(self.onboarding_pages) - 1)
+            )
+            page = self.onboarding_pages[index]
+            if hasattr(page, "refresh"):
+                page.refresh()
+            self._show_page(page, direction=self._transition_direction(1))
             return
         if join_shown:
             # Host asked to show the join QR again (board view / between clues)
             self.welcome.refresh()
-            self.stack.setCurrentWidget(self.welcome)
+            self._show_page(self.welcome, direction=-1)
             return
         if phase is Phase.PLAYING:
+            if getattr(g, "buzzer_test_active", False):
+                page = self.onboarding_pages[2]
+                if hasattr(page, "refresh"):
+                    page.refresh()
+                self._show_page(
+                    page,
+                    direction=self._transition_direction(
+                        1 if getattr(g, "nav_direction", 0) == 1 else -1
+                    ),
+                )
+                return
             if g.current_question is not None:
                 self.question_widget.refresh()
-                self.stack.setCurrentWidget(self.question_widget)
+                self._show_page(self.question_widget, direction=1)
             else:
                 self._sync_board()
-                self.stack.setCurrentWidget(self.board_widget)
+                self._show_page(
+                    self.board_widget, direction=self._transition_direction(1)
+                )
             return
         # FINAL / FINISHED
         self.final_display.refresh()
-        self.stack.setCurrentWidget(self.final_display)
+        self._show_page(
+            self.final_display, direction=self._transition_direction(1)
+        )
 
     def _on_question_selected(self, question, board):
         start_global = None
@@ -161,13 +218,16 @@ class DisplayWindow(QMainWindow):
                 card.mapToGlobal(QPoint(0, 0)), card.size()
             )
         self.question_widget.refresh()
-        self.stack.setCurrentWidget(self.question_widget)
+        self._show_page(self.question_widget, direction=1)
         if start_global is not None:
             self.question_widget.start_question_animation(start_global)
 
     def _on_question_closed(self):
+        if self.game.phase is not Phase.PLAYING:
+            self.sync()
+            return
         self._sync_board()
-        self.stack.setCurrentWidget(self.board_widget)
+        self._show_page(self.board_widget, direction=-1)
 
     def _sync_board(self):
         board = self.game.current_board
@@ -228,6 +288,7 @@ class HostWindow(QMainWindow):
         outer.setSpacing(8)
 
         self.host_header = QLabel("")
+        self.host_header.setTextFormat(Qt.TextFormat.PlainText)
         self.host_header.setObjectName("hostHeader")
         self.host_header.setFont(theme.display_font(24))
         self.host_header.setWordWrap(True)
@@ -241,13 +302,14 @@ class HostWindow(QMainWindow):
         outer.addWidget(self.splitter, 1)
 
         # ---- left: lobby setup OR host board ----------------------------
-        self.stack = QStackedWidget(self.splitter)
+        self.stack = AnimatedStackedWidget(self.splitter)
         self.setup = SessionSetupWidget(game)
         self.board_page = QWidget()
         board_lay = QVBoxLayout(self.board_page)
         board_lay.setContentsMargins(0, 0, 0, 0)
         board_lay.setSpacing(4)
         self.header_label = QLabel("")
+        self.header_label.setTextFormat(Qt.TextFormat.PlainText)
         self.header_label.setObjectName("boardTitle")
         self.header_label.setWordWrap(True)
         board_lay.addWidget(self.header_label)
@@ -277,16 +339,23 @@ class HostWindow(QMainWindow):
         self.stack.addWidget(self.setup)
         self.stack.addWidget(self.board_page)
 
-        # ---- right: moderator panel in a scroll area ---------------------
+        # ---- right: always-visible stage navigator + scrollable panel -----
         self.moderator = ModeratorPanel(game, self.controller)
-        scroll = QScrollArea(self.splitter)
+        right_panel = QWidget(self.splitter)
+        right_lay = QVBoxLayout(right_panel)
+        right_lay.setContentsMargins(0, 0, 0, 0)
+        right_lay.setSpacing(0)
+        self.moderator.flow_bar.setParent(right_panel)
+        right_lay.addWidget(self.moderator.flow_bar, 0)
+        scroll = QScrollArea(right_panel)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setWidget(self.moderator)
         self.panel_scroll = scroll
+        right_lay.addWidget(scroll, 1)
 
         self.splitter.addWidget(self.stack)
-        self.splitter.addWidget(scroll)
+        self.splitter.addWidget(right_panel)
         self.splitter.setStretchFactor(0, 3)
         self.splitter.setStretchFactor(1, 2)
         self.splitter.setSizes([820, 560])
@@ -302,6 +371,7 @@ class HostWindow(QMainWindow):
         game.scores_changed.connect(lambda *_: self._refresh_header())
         game.fj_review_team.connect(lambda *_: self._refresh_header())
         game.game_finished.connect(lambda *_: self._refresh_header())
+        game.stage_changed.connect(self.sync)
 
         self.sync()
 
@@ -313,11 +383,15 @@ class HostWindow(QMainWindow):
 
     def sync(self):
         g = self.game
+        target = self.setup if g.phase is Phase.LOBBY else self.board_page
+        if self.stack.currentWidget() is not target:
+            direction = int(getattr(g, "nav_direction", 0) or 0)
+            if direction == 0:
+                direction = -1 if g.phase is Phase.LOBBY else 1
+            self.stack.transition_to(target, direction=direction)
         if g.phase is Phase.LOBBY:
             self._clear_board()
-            self.stack.setCurrentWidget(self.setup)
         else:
-            self.stack.setCurrentWidget(self.board_page)
             self._sync_board()
         self._refresh_header()
         self._refresh_advance()
@@ -325,7 +399,20 @@ class HostWindow(QMainWindow):
     def _header_text(self) -> str:
         g = self.game
         parts = [g.session.name]
-        if g.board_order:
+        if g.phase is Phase.ONBOARDING:
+            from jparty.game import ONBOARDING_LABELS, ONBOARDING_PAGES
+
+            index = max(
+                0, min(int(getattr(g, "onboarding_index", 0)), len(ONBOARDING_PAGES) - 1)
+            )
+            parts.append(f"Onboarding: {ONBOARDING_LABELS[ONBOARDING_PAGES[index]]}")
+        elif g.phase is Phase.FINAL:
+            parts.append("Final Question")
+        elif g.phase is Phase.FINISHED:
+            parts.append("Finished")
+        elif g.phase is Phase.PLAYING and getattr(g, "buzzer_test_active", False):
+            parts.append("Buzzer test")
+        elif g.board_order:
             board = g.current_board
             if board is not None:
                 parts.append(

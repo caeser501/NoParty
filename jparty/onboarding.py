@@ -1,0 +1,897 @@
+"""Pre-game onboarding pages and shared team-roster display widgets."""
+
+from __future__ import annotations
+
+import time
+
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jparty import theme
+
+
+def connected_devices(game) -> list:
+    """All currently-connected, non-kicked devices from the controller."""
+    controller = getattr(game, "controller", None)
+    if controller is None:
+        return []
+    lock = getattr(controller, "_lock", None)
+    if lock is not None:
+        with lock:
+            devices = list(controller.devices.values())
+    else:
+        devices = list(getattr(controller, "devices", {}).values())
+    return [
+        dev
+        for dev in devices
+        if not getattr(dev, "kicked", False) and getattr(dev, "ws", None) is not None
+    ]
+
+
+class TeamRosterWidget(QWidget):
+    """Compact score-card-style strip with team names + horizontal player names.
+
+    Used by the lobby and the onboarding start/ready pages, matching the
+    bottom score-card strip's size and visual language.
+    """
+
+    def __init__(self, game, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self._scale = 1.0
+        self._team_sig = None
+        self._device_sig = None
+        self._dirty = False
+        self._cards: dict[str, QFrame] = {}
+        self._name_labels: dict[str, QLabel] = {}
+        self._user_labels: dict[tuple[str, str], QLabel] = {}
+        self._empty_labels: dict[str, QLabel] = {}
+        self._users_layouts: dict[str, QGridLayout] = {}
+        self._team_user_sig: dict[str, tuple] = {}
+        self._lit_until: dict[tuple[str, str], float] = {}
+        self._max_users = 0
+        self._last_width = 0
+
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(10)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(0)
+
+        self._light_timer = QTimer(self)
+        self._light_timer.setInterval(40)
+        self._light_timer.timeout.connect(self._expire_lights)
+
+        for sig in (
+            game.session_changed,
+            game.teams_changed,
+            game.devices_changed,
+        ):
+            sig.connect(self.refresh)
+        self.refresh(force=True)
+
+    # ---- scale/layout -----------------------------------------------------
+
+    def set_scale(self, scale: float) -> None:
+        self._scale = float(scale)
+        s = self._scale
+        self._layout.setSpacing(max(4, int(round(10 * s))))
+        pad_x = int(round(10 * s))
+        pad_y = int(round(8 * s))
+        for card in self._cards.values():
+            lay = card.layout()
+            if lay is not None:
+                lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
+        grid_gap_x = max(4, int(round(14 * s)))
+        grid_gap_y = max(1, int(round(2 * s)))
+        for users_grid in self._users_layouts.values():
+            users_grid.setHorizontalSpacing(grid_gap_x)
+            users_grid.setVerticalSpacing(grid_gap_y)
+        self._update_height()
+        self._apply_label_styles()
+
+    def _update_height(self) -> None:
+        s = self._scale
+        if not self._cards or self._max_users <= 0:
+            self.setFixedHeight(0)
+            return
+        rows = max(1, (self._max_users + 1) // 2)
+        self.setFixedHeight(int(round((88 + (rows - 1) * 30) * s)))
+
+    def _apply_label_styles(self) -> None:
+        s = self._scale
+        team_count = max(1, len(self._cards))
+        width = self.width() if self.width() > 80 else int(1800 * s)
+        card_w = max(110.0, width / team_count)
+        col_w = max(48.0, card_w / 2.0 - 16 * s)
+        max_user_len = max(
+            (len(label.text()) for label in self._user_labels.values()), default=1
+        )
+        fit_user = int(col_w / max(1.0, 0.62 * max(1, max_user_len)))
+        user_px = max(int(round(15 * s)), min(int(round(23 * s)), fit_user))
+        empty_px = max(int(round(19 * s)), min(int(round(21 * s)), fit_user))
+        max_team_len = max(
+            (len(label.text()) for label in self._name_labels.values()), default=1
+        )
+        fit_team = int(card_w / max(1.0, 0.62 * max(1, max_team_len)))
+        name_px = max(int(round(13 * s)), min(int(round(17 * s)), fit_team))
+        self.setStyleSheet(
+            f"QLabel#teamName {{ font-size: {name_px}px; }}"
+            f"QLabel#rosterUser {{ font-size: {user_px}px; font-weight: 800; }}"
+            f"QLabel#rosterEmpty {{ font-size: {empty_px}px; font-weight: 600; }}"
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if abs(self.width() - self._last_width) > 2 and self._cards:
+            self._last_width = self.width()
+            self._apply_label_styles()
+
+    # ---- construction -----------------------------------------------------
+
+    def _populate_team_users(self, team_id: str, users: list) -> None:
+        layout = self._users_layouts.get(team_id)
+        if layout is None:
+            return
+        existing = {
+            key[1]: label
+            for key, label in self._user_labels.items()
+            if key[0] == team_id
+        }
+        desired_ids = {d.id for d in users}
+        for dev_id, label in list(existing.items()):
+            if dev_id not in desired_ids:
+                label.deleteLater()
+                del self._user_labels[(team_id, dev_id)]
+                existing.pop(dev_id, None)
+        while layout.count():
+            layout.takeAt(0)
+        placeholder = self._empty_labels.pop(team_id, None)
+        if placeholder is not None:
+            placeholder.deleteLater()
+        if users:
+            cols = 2
+            for i, dev in enumerate(users):
+                label = existing.get(dev.id)
+                if label is None:
+                    label = QLabel(dev.name)
+                    label.setObjectName("rosterUser")
+                    label.setTextFormat(Qt.TextFormat.PlainText)
+                    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    label.setProperty("lit", False)
+                    self._user_labels[(team_id, dev.id)] = label
+                elif label.text() != dev.name:
+                    label.setText(dev.name)
+                row, col = i // cols, i % cols
+                if len(users) == 1 or (i == len(users) - 1 and col == 0):
+                    layout.addWidget(label, row, 0, 1, 2)
+                else:
+                    layout.addWidget(label, row, col)
+                label.show()
+            layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        else:
+            empty = QLabel("No players yet")
+            empty.setObjectName("rosterEmpty")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(empty, 0, 0, 1, 2)
+            layout.setAlignment(empty, Qt.AlignmentFlag.AlignCenter)
+            self._empty_labels[team_id] = empty
+        self._team_user_sig[team_id] = tuple((d.id, d.name) for d in users)
+
+    def _rebuild(self, teams, by_team) -> None:
+        while self._layout.count():
+            item = self._layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._cards.clear()
+        self._name_labels.clear()
+        self._user_labels.clear()
+        self._empty_labels.clear()
+        self._users_layouts.clear()
+        self._team_user_sig.clear()
+        self._lit_until.clear()
+        self._light_timer.stop()
+
+        s = self._scale
+        pad_x = int(round(10 * s))
+        pad_y = int(round(8 * s))
+        for team in teams:
+            card = QFrame()
+            card.setObjectName("teamCard")
+            card.setProperty("highlight", False)
+            card.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+            )
+            lay = QVBoxLayout(card)
+            lay.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
+            lay.setSpacing(max(1, int(round(2 * s))))
+
+            name = QLabel(team.name)
+            name.setObjectName("teamName")
+            name.setTextFormat(Qt.TextFormat.PlainText)
+            name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            name.setWordWrap(False)
+            lay.addWidget(name, 0)
+            self._name_labels[team.id] = name
+
+            users = sorted(
+                by_team.get(team.id, []), key=lambda d: d.name.lower()
+            )
+            users_grid = QGridLayout()
+            users_grid.setContentsMargins(0, 0, 0, 0)
+            users_grid.setHorizontalSpacing(max(4, int(round(14 * s))))
+            users_grid.setVerticalSpacing(max(1, int(round(2 * s))))
+            users_grid.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._users_layouts[team.id] = users_grid
+            lay.addLayout(users_grid, 1)
+
+            self._layout.addWidget(card, 1)
+            self._cards[team.id] = card
+            self._populate_team_users(team.id, users)
+        self._update_height()
+        self._apply_label_styles()
+        self._sync_highlights()
+
+    def refresh(self, force: bool = False) -> None:
+        # Hidden onboarding/lobby rosters only need to catch up when shown;
+        # avoid rebuilding off-screen copies on every phone join.
+        if not force and not self.isVisible():
+            self._dirty = True
+            return
+        self._dirty = False
+        g = self.game
+        teams = list(getattr(g.session, "teams", []))
+        devices = connected_devices(g)
+        by_team: dict[str, list] = {}
+        for dev in devices:
+            by_team.setdefault(dev.team_id, []).append(dev)
+        team_sig = tuple((team.id, team.name) for team in teams)
+        device_sig = tuple(
+            sorted(
+                (dev.id, dev.name, dev.team_id)
+                for dev in devices
+            )
+        )
+        if team_sig != self._team_sig:
+            self._team_sig = team_sig
+            self._device_sig = device_sig
+            self._rebuild(teams, by_team)
+        elif device_sig != self._device_sig:
+            self._device_sig = device_sig
+            for team in teams:
+                users = sorted(
+                    by_team.get(team.id, []), key=lambda d: d.name.lower()
+                )
+                desired = tuple((d.id, d.name) for d in users)
+                if self._team_user_sig.get(team.id) != desired:
+                    self._populate_team_users(team.id, users)
+        team_ids = {team.id for team in teams}
+        self._max_users = max(
+            (len(by_team.get(team_id, [])) for team_id in team_ids), default=0
+        )
+        self._update_height()
+        self._apply_label_styles()
+        self._sync_highlights()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._dirty:
+            self.refresh(force=True)
+
+    # ---- buzzer test lights ----------------------------------------------
+
+    def flash(self, team_id: str, device_id: str) -> None:
+        key = (team_id, device_id)
+        if key not in self._user_labels:
+            return
+        self._lit_until[key] = time.monotonic() + 0.8
+        self._sync_highlights()
+        if not self._light_timer.isActive():
+            self._light_timer.start()
+
+    def _expire_lights(self) -> None:
+        now = time.monotonic()
+        self._lit_until = {
+            key: until for key, until in self._lit_until.items() if until > now
+        }
+        self._sync_highlights()
+        if not self._lit_until:
+            self._light_timer.stop()
+
+    def _sync_highlights(self) -> None:
+        now = time.monotonic()
+        lit_keys = {key for key, until in self._lit_until.items() if until > now}
+        for key, label in self._user_labels.items():
+            is_lit = key in lit_keys
+            if bool(label.property("lit")) != is_lit:
+                label.setProperty("lit", is_lit)
+                theme.repolish(label)
+        for team_id, card in self._cards.items():
+            is_lit = any(team == team_id for team, _dev in lit_keys)
+            if bool(card.property("highlight")) != is_lit:
+                card.setProperty("highlight", is_lit)
+                theme.repolish(card)
+
+    def clear_lights(self) -> None:
+        self._lit_until.clear()
+        self._light_timer.stop()
+        self._sync_highlights()
+
+
+class BuzzerTestGrid(QWidget):
+    """Stage-style buzzer test: wide team columns with chunky player pills."""
+
+    def __init__(self, game, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self._scale = 1.0
+        self._team_sig = None
+        self._device_sig = None
+        self._dirty = False
+        self._cards: dict[str, QFrame] = {}
+        self._user_labels: dict[tuple[str, str], QLabel] = {}
+        self._empty_labels: dict[str, QLabel] = {}
+        self._grids: dict[str, QGridLayout] = {}
+        self._team_user_sig: dict[str, tuple] = {}
+        self._lit_until: dict[tuple[str, str], float] = {}
+        self._columns = 2
+        self._last_width = 0
+
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(24)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+
+        self._light_timer = QTimer(self)
+        self._light_timer.setInterval(40)
+        self._light_timer.timeout.connect(self._expire_lights)
+
+        for sig in (
+            game.session_changed,
+            game.teams_changed,
+            game.devices_changed,
+        ):
+            sig.connect(self.refresh)
+        self.refresh(force=True)
+
+    def set_scale(self, scale: float) -> None:
+        self._scale = float(scale)
+        s = self._scale
+        self._layout.setSpacing(max(6, int(round(24 * s))))
+        for grid in self._grids.values():
+            grid.setSpacing(max(4, int(round(12 * s))))
+        pad = max(6, int(round(24 * s)))
+        for card in self._cards.values():
+            lay = card.layout()
+            if lay is not None:
+                lay.setContentsMargins(pad, pad, pad, pad)
+        pill_h = max(34, int(round(68 * s)))
+        for label in self._user_labels.values():
+            label.setMinimumHeight(pill_h)
+        self._apply_label_styles()
+
+    def _apply_label_styles(self) -> None:
+        s = self._scale
+        team_count = max(1, len(self._cards))
+        cols = max(1, self._columns)
+        width = self.width() if self.width() > 80 else int(1800 * s)
+        card_w = max(130.0, width / team_count)
+        col_w = max(52.0, card_w / cols - 34 * s)
+        max_user_len = max(
+            (len(label.text()) for label in self._user_labels.values()), default=1
+        )
+        pill_fit = int(col_w / max(1.0, 0.62 * max(1, max_user_len)))
+        pill_px = max(int(round(14 * s)), min(int(round(22 * s)), pill_fit))
+        title_px = int(round(36 * s))
+        empty_px = max(int(round(19 * s)), min(int(round(22 * s)), pill_fit))
+        pad_y = int(round(14 * s))
+        pad_x = int(round(12 * s))
+        radius = int(round(12 * s))
+        self.setStyleSheet(
+            f"QLabel#buzzerTeamTitle {{ font-size: {title_px}px; }}"
+            f"QLabel#buzzerPlayerPill {{ font-size: {pill_px}px; "
+            f"padding: {pad_y}px {pad_x}px; border-radius: {radius}px; }}"
+            f"QLabel#buzzerEmpty {{ font-size: {empty_px}px; }}"
+        )
+        pill_h = max(32, int(round(62 * s)))
+        for label in self._user_labels.values():
+            label.setMinimumHeight(pill_h)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if abs(self.width() - self._last_width) > 2 and self._cards:
+            self._last_width = self.width()
+            self._apply_label_styles()
+
+    def _populate_team_users(self, team_id: str, users: list) -> None:
+        grid = self._grids.get(team_id)
+        if grid is None:
+            return
+        existing = {
+            key[1]: label
+            for key, label in self._user_labels.items()
+            if key[0] == team_id
+        }
+        desired_ids = {d.id for d in users}
+        for dev_id, label in list(existing.items()):
+            if dev_id not in desired_ids:
+                label.deleteLater()
+                del self._user_labels[(team_id, dev_id)]
+                existing.pop(dev_id, None)
+        while grid.count():
+            grid.takeAt(0)
+        placeholder = self._empty_labels.pop(team_id, None)
+        if placeholder is not None:
+            placeholder.deleteLater()
+        s = self._scale
+        cols = max(1, self._columns)
+        pill_h = max(32, int(round(62 * s)))
+        if users:
+            for i, dev in enumerate(users):
+                label = existing.get(dev.id)
+                if label is None:
+                    label = QLabel(dev.name)
+                    label.setObjectName("buzzerPlayerPill")
+                    label.setTextFormat(Qt.TextFormat.PlainText)
+                    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    label.setMinimumHeight(pill_h)
+                    label.setSizePolicy(
+                        QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+                    )
+                    label.setProperty("lit", False)
+                    self._user_labels[(team_id, dev.id)] = label
+                elif label.text() != dev.name:
+                    label.setText(dev.name)
+                if cols == 1:
+                    grid.addWidget(label, i, 0)
+                else:
+                    row, col = i // 2, i % 2
+                    if len(users) == 1 or (i == len(users) - 1 and col == 0):
+                        grid.addWidget(label, row, 0, 1, 2)
+                    else:
+                        grid.addWidget(label, row, col)
+                label.show()
+            for c in range(cols):
+                grid.setColumnStretch(c, 1)
+        else:
+            empty = QLabel("No players yet")
+            empty.setObjectName("buzzerEmpty")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            grid.addWidget(empty, 0, 0, 1, cols)
+            self._empty_labels[team_id] = empty
+        self._team_user_sig[team_id] = tuple((d.id, d.name) for d in users)
+
+    def _rebuild(self, teams, by_team) -> None:
+        while self._layout.count():
+            item = self._layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._cards.clear()
+        self._user_labels.clear()
+        self._empty_labels.clear()
+        self._grids.clear()
+        self._team_user_sig.clear()
+        self._lit_until.clear()
+        self._light_timer.stop()
+
+        s = self._scale
+        pad = max(6, int(round(24 * s)))
+        self._columns = 1 if len(teams) > 3 else 2
+        for team in teams:
+            card = QFrame()
+            card.setObjectName("teamCard")
+            card.setProperty("highlight", False)
+            card.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+            )
+            lay = QVBoxLayout(card)
+            lay.setContentsMargins(pad, pad, pad, pad)
+            lay.setSpacing(max(4, int(round(12 * s))))
+
+            title = QLabel(team.name)
+            title.setObjectName("buzzerTeamTitle")
+            title.setTextFormat(Qt.TextFormat.PlainText)
+            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title.setWordWrap(True)
+            lay.addWidget(title)
+
+            users = sorted(
+                by_team.get(team.id, []), key=lambda d: d.name.lower()
+            )
+            grid = QGridLayout()
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setSpacing(max(4, int(round(12 * s))))
+            self._grids[team.id] = grid
+            lay.addLayout(grid)
+
+            self._layout.addWidget(card, 1)
+            self._cards[team.id] = card
+            self._populate_team_users(team.id, users)
+        self._apply_label_styles()
+        self._sync_highlights()
+
+    def refresh(self, force: bool = False) -> None:
+        if not force and not self.isVisible():
+            self._dirty = True
+            return
+        self._dirty = False
+        g = self.game
+        teams = list(getattr(g.session, "teams", []))
+        devices = connected_devices(g)
+        by_team: dict[str, list] = {}
+        for dev in devices:
+            by_team.setdefault(dev.team_id, []).append(dev)
+        team_sig = tuple((team.id, team.name) for team in teams)
+        device_sig = tuple(
+            sorted((dev.id, dev.name, dev.team_id) for dev in devices)
+        )
+        if team_sig != self._team_sig:
+            self._team_sig = team_sig
+            self._device_sig = device_sig
+            self._rebuild(teams, by_team)
+        elif device_sig != self._device_sig:
+            self._device_sig = device_sig
+            for team in teams:
+                users = sorted(
+                    by_team.get(team.id, []), key=lambda d: d.name.lower()
+                )
+                desired = tuple((d.id, d.name) for d in users)
+                if self._team_user_sig.get(team.id) != desired:
+                    self._populate_team_users(team.id, users)
+        self._sync_highlights()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._dirty:
+            self.refresh(force=True)
+
+    def flash(self, team_id: str, device_id: str) -> None:
+        key = (team_id, device_id)
+        if key not in self._user_labels:
+            return
+        self._lit_until[key] = time.monotonic() + 0.8
+        self._sync_highlights()
+        if not self._light_timer.isActive():
+            self._light_timer.start()
+
+    def _expire_lights(self) -> None:
+        now = time.monotonic()
+        self._lit_until = {
+            key: until for key, until in self._lit_until.items() if until > now
+        }
+        self._sync_highlights()
+        if not self._lit_until:
+            self._light_timer.stop()
+
+    def _sync_highlights(self) -> None:
+        now = time.monotonic()
+        lit_keys = {key for key, until in self._lit_until.items() if until > now}
+        for key, label in self._user_labels.items():
+            is_lit = key in lit_keys
+            if bool(label.property("lit")) != is_lit:
+                label.setProperty("lit", is_lit)
+                theme.repolish(label)
+        for team_id, card in self._cards.items():
+            is_lit = any(team == team_id for team, _dev in lit_keys)
+            if bool(card.property("highlight")) != is_lit:
+                card.setProperty("highlight", is_lit)
+                theme.repolish(card)
+
+    def clear_lights(self) -> None:
+        self._lit_until.clear()
+        self._light_timer.stop()
+        self._sync_highlights()
+
+
+class OnboardingProgress(QWidget):
+    """Small four-dot progress indicator for the onboarding pages."""
+
+    def __init__(self, current: int, total: int = 4, parent=None):
+        super().__init__(parent)
+        self.current = current
+        self.total = total
+        self._scale = 1.0
+        self.setFixedSize(120, 18)
+
+    def set_scale(self, scale: float):
+        self._scale = scale
+        self.setFixedSize(int(round(120 * scale)), int(round(20 * scale)))
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        s = self._scale
+        diameter = 10.0 * s
+        gap = 8.0 * s
+        total_w = self.total * diameter + (self.total - 1) * gap
+        x = (self.width() - total_w) / 2.0
+        cy = self.height() / 2.0
+        painter.setPen(Qt.PenStyle.NoPen)
+        for i in range(self.total):
+            r = diameter / 2.0
+            top = cy - r
+            x0 = x + i * (diameter + gap)
+            if i == self.current:
+                painter.setBrush(QColor(theme.ACCENT))
+                rr = r * 1.18
+                painter.drawEllipse(QRectF(x0 + r - rr, cy - rr, rr * 2, rr * 2))
+            else:
+                col = QColor(theme.BORDER)
+                painter.setBrush(col)
+                painter.drawEllipse(QRectF(x0, top, diameter, diameter))
+        painter.end()
+
+
+class OnboardingPage(QWidget):
+    """Base styling for the player-facing pre-game pages."""
+
+    def __init__(self, game, parent=None):
+        super().__init__(parent)
+        self.game = game
+        self._scale = 1.0
+        self.setObjectName("onboardingPage")
+
+    def paintEvent(self, event):
+        theme.paint_page_background(self)
+
+    def set_scale(self, scale: float):
+        self._scale = scale
+
+
+class OnboardingStartPage(OnboardingPage):
+    def __init__(self, game, parent=None):
+        super().__init__(game, parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(48, 32, 48, 42)
+        root.setSpacing(10)
+        root.addStretch(1)
+        self.title_label = QLabel("NoParty")
+        self.title_label.setObjectName("onboardingTitle")
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.title_label)
+        self.session_label = QLabel("")
+        self.session_label.setObjectName("welcomeSubtitle")
+        self.session_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.session_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.session_label.setWordWrap(True)
+        root.addWidget(self.session_label)
+        root.addSpacing(18)
+        self.roster = TeamRosterWidget(game)
+        root.addWidget(self.roster, 0)
+        root.addStretch(1)
+        self.progress = OnboardingProgress(0)
+        root.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignHCenter)
+        game.session_changed.connect(lambda *_: self.refresh())
+        self.refresh()
+
+    def refresh(self):
+        session = self.game.session
+        self.session_label.setText(getattr(session, "name", ""))
+
+    def set_scale(self, scale: float):
+        super().set_scale(scale)
+        self.layout().setContentsMargins(
+            int(round(48 * scale)),
+            int(round(32 * scale)),
+            int(round(48 * scale)),
+            int(round(42 * scale)),
+        )
+        self.title_label.setStyleSheet(
+            f"font-size: {int(round(92 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+        )
+        self.session_label.setStyleSheet(
+            f"font-size: {int(round(22 * scale))}px; color: {theme.MUTED};"
+        )
+        self.roster.set_scale(scale)
+        self.progress.set_scale(scale)
+
+
+class TemplateBoardGraphic(QWidget):
+    """Illustrative small 5x5 game board (imagery only, no explanations)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(520, 380)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        w = float(self.width())
+        h = float(self.height())
+        margin = min(w, h) * 0.06
+        cols, rows = 5, 5
+        gap = max(6.0, min(w, h) * 0.016)
+        header_h = min(66.0, h * 0.12)
+        grid_w = w - 2 * margin
+        grid_h = h - 2 * margin - header_h - gap
+        cell_w = (grid_w - gap * (cols - 1)) / cols
+        cell_h = (grid_h - gap * (rows - 1)) / rows
+
+        # Category header pills.
+        header_font = theme.display_font(max(10, int(header_h * 0.34)))
+        for col in range(cols):
+            x = margin + col * (cell_w + gap)
+            header = QRectF(x, margin, cell_w, header_h)
+            path = QPainterPath()
+            path.addRoundedRect(header, header_h * 0.3, header_h * 0.3)
+            painter.fillPath(path, QColor(theme.PANEL_2))
+            pen = QPen(QColor(theme.ACCENT))
+            pen.setWidthF(2.0)
+            painter.setPen(pen)
+            painter.drawPath(path)
+            painter.setFont(header_font)
+            painter.setPen(QColor(theme.ACCENT))
+            painter.drawText(
+                header, int(Qt.AlignmentFlag.AlignCenter), "CATEGORY"
+            )
+
+        font = theme.display_font(max(12, int(cell_h * 0.42)))
+        painter.setFont(font)
+        for row in range(rows):
+            y = margin + header_h + gap + row * (cell_h + gap)
+            for col in range(cols):
+                x = margin + col * (cell_w + gap)
+                rect = QRectF(x, y, cell_w, cell_h)
+                radius = cell_h * 0.24
+                path = QPainterPath()
+                path.addRoundedRect(rect, radius, radius)
+                gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                gradient.setColorAt(0.0, QColor(theme.TILE_TOP))
+                gradient.setColorAt(1.0, QColor(theme.TILE_BOTTOM))
+                painter.fillPath(path, gradient)
+                pen = QPen(QColor(255, 255, 255, 45))
+                pen.setWidthF(1.0)
+                painter.setPen(pen)
+                painter.drawPath(path)
+                painter.setPen(QColor(theme.TILE_TEXT))
+                painter.drawText(
+                    rect,
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    str((row + 1) * 100),
+                )
+        painter.end()
+
+
+class OnboardingBasicsPage(OnboardingPage):
+    def __init__(self, game, parent=None):
+        super().__init__(game, parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(80, 40, 80, 40)
+        root.setSpacing(10)
+        self.title_label = QLabel("How to play")
+        self.title_label.setObjectName("onboardingTitle")
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.title_label)
+        self.graphic = TemplateBoardGraphic(self)
+        root.addWidget(self.graphic, 1)
+        self.progress = OnboardingProgress(1)
+        root.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignHCenter)
+
+    def set_scale(self, scale: float):
+        super().set_scale(scale)
+        self.layout().setContentsMargins(
+            int(round(80 * scale)),
+            int(round(40 * scale)),
+            int(round(80 * scale)),
+            int(round(40 * scale)),
+        )
+        self.title_label.setStyleSheet(
+            f"font-size: {int(round(44 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+        )
+        self.progress.set_scale(scale)
+
+
+class OnboardingBuzzerPage(OnboardingPage):
+    def __init__(self, game, parent=None):
+        super().__init__(game, parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(48, 26, 48, 36)
+        root.setSpacing(8)
+        self.title_label = QLabel("Buzzer test")
+        self.title_label.setObjectName("onboardingTitle")
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.title_label)
+        self.subtitle_label = QLabel("Buzz on your phone!")
+        self.subtitle_label.setObjectName("welcomeSubtitle")
+        self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.subtitle_label)
+        root.addStretch(1)
+        self.roster = BuzzerTestGrid(game)
+        root.addWidget(self.roster, 0)
+        self.last_buzz_label = QLabel("")
+        self.last_buzz_label.setObjectName("welcomeSubtitle")
+        self.last_buzz_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.last_buzz_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.last_buzz_label.setMinimumHeight(28)
+        root.addWidget(self.last_buzz_label, 0)
+        root.addStretch(1)
+        self.progress = OnboardingProgress(2)
+        root.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignHCenter)
+        game.test_buzz.connect(self._on_test_buzz)
+
+    def _on_test_buzz(self, team_id: str, device_id: str):
+        self.roster.flash(team_id, device_id)
+        label = self.roster._user_labels.get((team_id, device_id))
+        team = self.game.session.teams_by_id().get(team_id)
+        if label is not None and team is not None:
+            self.last_buzz_label.setText(
+                f"Last buzz: {label.text()} — {team.name}"
+            )
+
+    def set_scale(self, scale: float):
+        super().set_scale(scale)
+        self.layout().setContentsMargins(
+            int(round(48 * scale)),
+            int(round(26 * scale)),
+            int(round(48 * scale)),
+            int(round(36 * scale)),
+        )
+        self.title_label.setStyleSheet(
+            f"font-size: {int(round(52 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+        )
+        sub_px = int(round(26 * scale))
+        sub_qss = f"font-size: {sub_px}px; color: {theme.MUTED}; font-weight: 600;"
+        self.subtitle_label.setStyleSheet(sub_qss)
+        self.last_buzz_label.setStyleSheet(sub_qss)
+        self.roster.set_scale(scale)
+        self.progress.set_scale(scale)
+
+
+class OnboardingReadyPage(OnboardingPage):
+    def __init__(self, game, parent=None):
+        super().__init__(game, parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(48, 40, 48, 36)
+        root.setSpacing(10)
+        root.addStretch(1)
+        self.title_label = QLabel("Ready?")
+        self.title_label.setObjectName("onboardingTitle")
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.title_label)
+        self.session_label = QLabel("")
+        self.session_label.setObjectName("welcomeSubtitle")
+        self.session_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.session_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.session_label)
+        root.addSpacing(18)
+        self.roster = TeamRosterWidget(game)
+        root.addWidget(self.roster, 0)
+        root.addStretch(1)
+        self.progress = OnboardingProgress(3)
+        root.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._refresh_text()
+        game.session_changed.connect(lambda *_: self._refresh_text())
+
+    def _refresh_text(self):
+        self.session_label.setText(getattr(self.game.session, "name", ""))
+
+    def set_scale(self, scale: float):
+        super().set_scale(scale)
+        self.layout().setContentsMargins(
+            int(round(48 * scale)),
+            int(round(40 * scale)),
+            int(round(48 * scale)),
+            int(round(36 * scale)),
+        )
+        self.title_label.setStyleSheet(
+            f"font-size: {int(round(96 * scale))}px; color: {theme.ACCENT}; font-weight: 900;"
+        )
+        self.session_label.setStyleSheet(
+            f"font-size: {int(round(22 * scale))}px; color: {theme.MUTED};"
+        )
+        self.roster.set_scale(scale)
+        self.progress.set_scale(scale)

@@ -58,6 +58,14 @@ runs read it from the working directory.
   user work. Do not broaden scope with speculative rewrites.
 - Ask before adding dependencies, making network calls, or expanding build /
   release scope. Local test/build commands are fine.
+- When a task leaves visual, UX, animation, copy, or gameplay behaviour open,
+  explicitly ask the user how it should look/work before implementing rather
+  than silently guessing. Keep asking whenever new open choices appear.
+- Once code changes are complete, run the full test suite plus the relevant
+  audits/quality checks for the changed surface (performance, QA/playtesting,
+  security, UI/visual checks, or frozen-build smoke tests as applicable) before
+  reporting the work as done. Report exactly what was validated and what still
+  needs real-device/runtime verification.
 - Treat input as untrusted: keep plain-text labels for user/game content,
   validate session/media paths, and avoid exposing local details in logs or
   crash reports. Never commit secrets, personal paths, logs, `.venv/`, or

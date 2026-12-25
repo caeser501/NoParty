@@ -267,6 +267,8 @@ class TestJoin:
                 assert resp["code"] == "bad_team"
                 resp = await join(ws, room, "quokkas", "   ")
                 assert resp["code"] == "bad_name"
+                resp = await join(ws, room, "quokkas", "Alice\nforged line")
+                assert resp["code"] == "bad_name"
             finally:
                 ws.close()
 
@@ -880,3 +882,37 @@ class TestLocalIp:
             lambda *a, **k: [(2, 1, 6, "", ("10.1.2.3", 0))],
         )
         assert ctrl.local_ip() == "10.1.2.3"
+
+class TestOnboardingTestBuzzers:
+    def test_repeated_test_buzzes_accepted_and_broadcast(self, harness):
+        async def scenario():
+            ws = await connect(harness)
+            try:
+                joined = await join(ws, harness.controller.room_code, "quokkas", "Alice")
+                assert joined["type"] == "joined"
+                harness.controller.open_test_buzzers()
+                assert await recv(ws) == {"type": "buzz_open", "open": True}
+                for _ in range(4):
+                    await ws.write_message(json.dumps({"type": "buzz"}))
+                    assert await recv(ws) == {"type": "buzz_result", "accepted": True}
+                assert len(harness.events_of("buzz")) == 4
+                harness.controller.close_buzzers()
+                assert await recv(ws) == {"type": "buzz_open", "open": False}
+                await ws.write_message(json.dumps({"type": "buzz"}))
+                assert await recv(ws) == {
+                    "type": "buzz_result", "accepted": False, "reason": "closed"
+                }
+                # A joined device whose team was removed cannot score test buzzes.
+                harness.controller.open_test_buzzers()
+                assert await recv(ws) == {"type": "buzz_open", "open": True}
+                harness.controller.teams.pop("quokkas", None)
+                await ws.write_message(json.dumps({"type": "buzz"}))
+                assert await recv(ws) == {
+                    "type": "buzz_result", "accepted": False, "reason": "locked"
+                }
+                harness.controller.close_buzzers()
+                assert await recv(ws) == {"type": "buzz_open", "open": False}
+            finally:
+                ws.close()
+
+        run(scenario())

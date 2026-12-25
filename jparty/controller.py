@@ -166,6 +166,7 @@ class BuzzerController(QObject):
         self.buzz_open = False
         self.allowed_team_ids: set[str] | None = None  # None = every team
         self._buzz_winner: str | None = None  # device id of first valid buzz
+        self._buzz_test_mode = False  # onboarding buzzer test: accept every buzz
         # incremented every time buzzers open; stamped on accepted buzz events
         # so a stale queued buzz cannot attach to the next clue
         self.buzz_round = 0
@@ -428,6 +429,7 @@ class BuzzerController(QObject):
             self.buzz_open = False
             self.allowed_team_ids = None
             self._buzz_winner = None
+            self._buzz_test_mode = False
             self._wager_team_id = None
             self._wager_accepted_round = None
             self._fj_open = False
@@ -440,7 +442,18 @@ class BuzzerController(QObject):
         with self._lock:
             self.buzz_round += 1
             self._buzz_winner = None
+            self._buzz_test_mode = False
             self.allowed_team_ids = allowed_team_ids
+            self.buzz_open = True
+            self._broadcast({"type": "buzz_open", "open": True})
+
+    def open_test_buzzers(self):
+        """Accept repeated buzzes from every team during onboarding."""
+        with self._lock:
+            self.buzz_round += 1
+            self._buzz_winner = None
+            self._buzz_test_mode = True
+            self.allowed_team_ids = None
             self.buzz_open = True
             self._broadcast({"type": "buzz_open", "open": True})
 
@@ -448,6 +461,7 @@ class BuzzerController(QObject):
         with self._lock:
             self.buzz_open = False
             self._buzz_winner = None
+            self._buzz_test_mode = False
             self._broadcast({"type": "buzz_open", "open": False})
 
     def clear_buzz_winner(self):
@@ -599,7 +613,11 @@ class BuzzerController(QObject):
                             "message": "Please enter a name (1-40 characters)."})
             return
         name = raw_name.strip()
-        if not name or len(name) > 40:
+        if (
+            not name
+            or len(name) > 40
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in name)
+        ):
             self._send(ws, {"type": "error", "code": "bad_name",
                             "message": "Please enter a name (1-40 characters)."})
             return
@@ -685,6 +703,16 @@ class BuzzerController(QObject):
             return
         if not self.buzz_open:
             self._send(ws, {"type": "buzz_result", "accepted": False, "reason": "closed"})
+            return
+        if self._buzz_test_mode:
+            if device.team_id not in self.teams:
+                self._send(ws, {"type": "buzz_result", "accepted": False, "reason": "locked"})
+                return
+            self._send(ws, {"type": "buzz_result", "accepted": True})
+            self._events.put(("buzz", {
+                "device": self._snapshot(device), "round": self.buzz_round,
+            }))
+            logger.debug("test buzz by %s (%s)", device.name, device.id[:8])
             return
         if self._buzz_winner is not None:
             self._send(ws, {"type": "buzz_result", "accepted": False, "reason": "too_late"})

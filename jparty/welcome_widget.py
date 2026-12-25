@@ -91,9 +91,9 @@ class WelcomeScreen(QWidget):
         self._scale = 1.0
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(32, 12, 32, 12)
+        root.setContentsMargins(32, 18, 32, 18)
         root.setSpacing(4)
-        root.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addStretch(1)
 
         self.title_label = QLabel("NoParty")
         self.title_label.setObjectName("welcomeTitle")
@@ -107,7 +107,7 @@ class WelcomeScreen(QWidget):
         self.session_label.setWordWrap(True)
         root.addWidget(self.session_label)
 
-        root.addSpacing(8)
+        root.addSpacing(4)
 
         self.room_label = QLabel("ROOM CODE")
         self.room_label.setObjectName("metaLabel")
@@ -123,7 +123,7 @@ class WelcomeScreen(QWidget):
         self.qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qr_label.setFixedSize(300, 300)
         root.addWidget(
-            self.qr_label, 1, Qt.AlignmentFlag.AlignHCenter
+            self.qr_label, 0, Qt.AlignmentFlag.AlignHCenter
         )
 
         self.url_label = QLabel("")
@@ -144,18 +144,12 @@ class WelcomeScreen(QWidget):
         )
         root.addWidget(self.fallback_label)
 
-        self.hint_label = QLabel("Scan to join")
-        self.hint_label.setObjectName("welcomeSubtitle")
-        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.hint_label.setWordWrap(True)
-        root.addWidget(self.hint_label)
+        from jparty.onboarding import TeamRosterWidget
 
-        self.teams_label = QLabel("")
-        self.teams_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.teams_label.setObjectName("welcomeSubtitle")
-        self.teams_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.teams_label.setWordWrap(True)
-        root.addWidget(self.teams_label)
+        root.addSpacing(18)
+        self.roster = TeamRosterWidget(self.game)
+        root.addWidget(self.roster, 0)
+        root.addStretch(1)
 
         game.session_changed.connect(lambda *_: self.refresh())
         game.teams_changed.connect(self.refresh)
@@ -168,12 +162,9 @@ class WelcomeScreen(QWidget):
     def set_scale(self, scale: float):
         self._scale = scale
         root = self.layout()
-        root.setContentsMargins(
-            int(round(32 * scale)),
-            int(round(12 * scale)),
-            int(32 * scale),
-            int(round(12 * scale)),
-        )
+        margin_x = int(round(32 * scale))
+        margin_y = int(round(18 * scale))
+        root.setContentsMargins(margin_x, margin_y, margin_x, margin_y)
         root.setSpacing(max(2, int(round(4 * scale))))
         self.setStyleSheet(
             f"""
@@ -183,12 +174,13 @@ QLabel#metaLabel {{ font-size: {int(round(16 * scale))}px; color: {theme.MUTED};
 QLabel#welcomeSubtitle {{ font-size: {int(round(15 * scale))}px; color: {theme.MUTED}; }}
 """
         )
-        qr_size = max(160, int(round(300 * scale)))
+        qr_size = max(180, int(round(300 * scale)))
         if qr_size != self._qr_size:
             self._qr_size = qr_size
             self.qr_label.setFixedSize(qr_size, qr_size)
             self._qr_px_size = None
             self.refresh()
+        self.roster.set_scale(scale)
 
     def refresh(self):
         session = self.game.session
@@ -223,11 +215,7 @@ QLabel#welcomeSubtitle {{ font-size: {int(round(15 * scale))}px; color: {theme.M
             self.fallback_label.setText("")
             self.qr_label.clear()
 
-        names = [t.name for t in getattr(session, "teams", [])]
-        if names:
-            self.teams_label.setText("Teams: " + ", ".join(names))
-        else:
-            self.teams_label.setText("No teams yet.")
+        self.roster.refresh()
 
 
 class SessionSetupWidget(QWidget):
@@ -563,4 +551,4 @@ class SessionSetupWidget(QWidget):
                 self, "Start game", "Tick at least one board to play."
             )
             return
-        self.game.start_game(boards)
+        self.game.start_onboarding(boards)

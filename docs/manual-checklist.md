@@ -35,7 +35,7 @@ audio_video_reveal or spotify).
 
 - [ ] Lock the phone while the buzzer page is open (HTTPS/Pangolin) — Expected: the page requests a screen wake lock so the screen stays awake where supported; if the phone still locks or drops the socket, unlocking auto-reconnects the same device (and re-binds mid-game) without re-entering details.
 - [ ] Join flow — Expected: typing the room code auto-loads the team list (even before entering a name); fill in a name, pick a team and press Join once. The list refreshes when the tab regains focus (e.g. host added a team).
-- [ ] On the player display lobby, read the room code, QR code, join URL and team list. — Expected: room code matches the host panel header; QR encodes the shown join URL; session name and teams are listed.
+- [ ] On the player display lobby, read the room code, QR code, join URL and team cards. — Expected: room code matches the host panel header; QR encodes the shown join URL; session name and compact score-card-style team boxes are shown (same height/strip as the board scoreboard) with each connected player's name listed horizontally inside their team; there is no "Scan to join" text or oversized empty box.
 - [ ] Scan the QR (or type the URL) on a phone. — Expected: buzzer page loads inside a few seconds with the room code pre-filled (`/?room=ABCD`).
 - [ ] Submit a wrong room code. — Expected: an error is shown (`bad_room`); no team list is presented.
 - [ ] Enter the correct room code, a display name and a team, then join. — Expected: "joined" state on the phone (name + team shown); the device appears in the host panel under that team with a green online dot (●).
@@ -65,7 +65,10 @@ audio_video_reveal or spotify).
 - [ ] Untick **all** boards. — Expected: "Start game" becomes disabled.
 - [ ] In board view during the game (no question open), press "Show join QR" on the host panel. — Expected: player display switches to the lobby join screen with room code + QR; button becomes "Hide join QR"; clicking a board question hides the QR and opens the question; the button is disabled while a question is open (in the lobby the player display already shows the QR).
 - [ ] Start the game with a reordered, partially skipped selection. — Expected: host switches to the board page with header "<session name>  Board 1/N: <name>"; display shows the first selected board; skipped boards never appear; phones receive `game_started` and buzzers activate.
-- [ ] Play to the end of a board (last question closed). — Expected: the board does **not** auto-advance; host board shows a banner "Board complete" with a **Next board** button (final board: **Start Final Question**), and the host decides when to continue.
+- [ ] Start the game in board view. — Expected: host switches to the first selected board; the player display enters onboarding with the Start page (large title + compact team strip), then **Next** steps through How to play (mini board illustration), Buzzer test (stage columns with chunky player pills), Ready, and finally board 1. The host panel has Previous/Next buttons and a stage dropdown for onboarding pages, boards and Final Question.
+- [ ] On the Buzzer test page, have every connected phone buzz repeatedly. — Expected: each accepted buzz lights that player's pill and team card, plays the buzzer cue every time, and never locks anyone out; moving away from the page closes test buzzers.
+- [ ] During board play (no question open), press **Test buzzers** in the host panel. — Expected: display switches to the Buzzer test page, phones can buzz repeatedly with lights/sound, stage navigation is temporarily locked, and **Stop test buzzers** returns to the same board with scores/questions preserved. Button disabled while a question is open.
+- [ ] Play to the end of a board (last question closed). — Expected: the board does **not** auto-advance; host board shows a banner "Board complete" with a **Next board** button (final board: **Start Final Question**), and the host decides when to continue. New boards build up their tiles in a diagonal wave from top-left to bottom-right.
 - [ ] Click **Next board** in that banner (or **Start Final Question** on the last board). — Expected: next selected board loads; on the last board Final Question submissions open immediately from the same button. **Skip board…** still asks for confirmation ("Remaining questions stay unplayed") and advances directly; after skipping the last board the banner offers **Start Final Question** in the same place.
 - [ ] While the board-complete banner is showing, try to pick a question from the next board (or programmatically select a question): Expected: rejected with a note to advance first; nothing is consumed, and no banner is clickable while a question is open.
 - [ ] Cancel the Skip board confirmation. — Expected: nothing changes; current board and questions remain playable.
@@ -112,8 +115,8 @@ audio_video_reveal or spotify).
 
 ## 8. Final Question — review, winner and tie
 
-- [ ] Finish/skip the last board. — Expected: host header reports all boards played / Final Question ready; "Start Final Question" available (also usable early during play, after its confirmation dialog).
-- [ ] Cancel, then confirm, "Start Final Question". — Expected: cancel leaves the game untouched; confirm opens submission on phones and shows the FJ category/question stage on the display.
+- [ ] Finish/skip the last board. — Expected: host header reports all boards played / Final Question ready; the host board banner and the host panel's **Next**/**Final Question** stage option open it.
+- [ ] Open Final Question through the unified stage navigator (or the board-complete banner button). — Expected: no separate Final Question box; its info/review controls appear inside **Current question**, the player display switches to the same question-card design as normal questions (cream FlipCard, header line), and captains get the FJ prompt on phones.
 - [ ] Check who can submit: captains only, with wager capped at their opening FJ score (0 if they choose; up to 1000 when the score is negative). — Expected: each captain phone gets the FJ prompt (`prompt_fj` with correct `max_wager`); non-captains get nothing and cannot submit.
 - [ ] Submit an answer + wager from each captain; try an over-max wager. — Expected: valid submissions echo `fj_accepted` and the moderator count climbs "x/y submitted"; over-max is rejected without counting.
 - [ ] Leave one team unsubmitted and start the review. — Expected: "Start review" closes any open prompts (`prompt_closed`); review begins without crashing (unsubmitted team handled at wager 0 / visibly skipped).
@@ -124,7 +127,7 @@ audio_video_reveal or spotify).
 
 ## 9. Moderator panel — teams, devices, captains, kick
 
-- [ ] Read the panel header during a game. — Expected: moderator title, room code, phase and "Board n/N — name (×multiplier)" all match the actual state.
+- [ ] Read the panel header during onboarding and a game. — Expected: moderator title, room code, phase/onboarding label, and "Board n/N · name" match the actual state; the stage dropdown/Prev/Next buttons reflect the current flow position.
 - [ ] Add a team in the lobby (name field + Add team / Enter). — Expected: team appears in the panel, host setup team list, display lobby, and is joinable by phones (`get_teams`); empty name adds nothing.
 - [ ] Add a team mid-game. — Expected: joins the live scoreboard at 0 immediately; phones can join it right away.
 - [ ] Rename a team, then cancel the rename dialog (and try an empty name). — Expected: cancel/empty changes nothing; confirming updates the panel, scoreboards and display lobby everywhere.

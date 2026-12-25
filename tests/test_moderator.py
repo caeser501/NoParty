@@ -491,7 +491,8 @@ class TestFinalJeopardyControls:
     def test_full_final_flow_through_panel(self, env, monkeypatch):
         game, controller, media, panel = play(env)
         confirm_yes(monkeypatch)
-        assert panel._start_final_btn.isEnabled()
+        final_index = panel._stage_combo.findData("final")
+        assert final_index >= 0
 
         # give everyone distinct scores: 500, 0, -300
         teams = game.session.teams
@@ -499,9 +500,8 @@ class TestFinalJeopardyControls:
         game.adjust_score(teams[2].id, -300)
         panel._refresh()
 
-        panel._on_start_final()
+        panel._on_stage_combo(final_index)
         assert game.phase is Phase.FINAL
-        assert not panel._start_final_btn.isEnabled()
         assert panel._start_review_btn.isEnabled()
         assert "0/" in panel._fj_info.text()
 

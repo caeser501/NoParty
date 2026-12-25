@@ -325,9 +325,9 @@ class Night:
 @pytest.fixture
 def night(qapp, monkeypatch):
     sounds: list[str] = []
-    monkeypatch.setattr("jparty.game.play_wave", lambda name: sounds.append(name))
+    monkeypatch.setattr("jparty.game.play_wave", lambda name, force=False: sounds.append(name))
     monkeypatch.setattr(
-        "jparty.board_widget.play_wave", lambda name: sounds.append(name)
+        "jparty.board_widget.play_wave", lambda name, force=False: sounds.append(name)
     )
     question_answers: list = []
 
@@ -503,6 +503,16 @@ def _click(widget, qapp, *, visible=False, enabled=True):
     qapp.processEvents()
 
 
+def _goto_final(night):
+    panel = night.panel
+    game = night.game
+    index = panel._stage_combo.findData("final")
+    assert index >= 0
+    panel._on_stage_combo(index)
+    night.qapp.processEvents()
+    assert game.phase is Phase.FINAL
+
+
 def _find_device_row(night: Night, name: str):
     """Return (labels, buttons-by-text) for a device row in the panel."""
     container = night.panel._teams_container
@@ -674,6 +684,17 @@ def test_full_game_night_end_to_end(night):
     start_btn = host.setup.start_btn
     assert start_btn.isEnabled()
     _click(start_btn, qapp, visible=True)
+    assert game.phase is Phase.ONBOARDING
+    assert display.current_page == "onboarding"
+    assert display.stack.currentWidget() is display.onboarding_pages[0]
+    # Step through the onboarding pages via the unified navigator.
+    for expected in (1, 2, 3):
+        panel._on_stage_step(1)
+        qapp.processEvents()
+        assert game.onboarding_index == expected
+        assert display.stack.currentWidget() is display.onboarding_pages[expected]
+    panel._on_stage_step(1)
+    qapp.processEvents()
     assert game.phase is Phase.PLAYING
     assert host.current_page == "board"
     assert display.current_page == "board"
@@ -721,7 +742,7 @@ def test_full_game_night_end_to_end(night):
     assert "alpha" in game.locked_out_team_ids
     assert display.question_widget.answer_label.text() == ""
     assert display.question_widget.status_label.property("result") == "wrong"
-    assert night.sounds[-1] == "stumped.wav"
+    assert night.sounds[-1] == "wrong.wav"
     assert c.buzz_open is True
     assert c.allowed_team_ids == {"beta", "gamma"}
     assert alice.expect("answer_result") == {
@@ -770,7 +791,7 @@ def test_full_game_night_end_to_end(night):
     assert game.buzz_team_id is None
     assert q1.answer in display.question_widget.answer_label.text()
     assert display.question_widget.status_label.property("result") == "correct"
-    assert night.sounds[-1] == "applause.wav"
+    assert night.sounds[-1] == "right.wav"
     assert c.buzz_open is False
     assert bob.expect("answer_result") == {
         "type": "answer_result",
@@ -1191,32 +1212,19 @@ def test_full_game_night_end_to_end(night):
     alice.drain()
     bob.drain()
     cara2.drain()
-    assert panel._start_final_btn.isEnabled()
+    assert panel._stage_combo.findData("final") >= 0
 
-    # Answering No to the confirmation must not start Final Jeopardy.
-    night.question_answers.append(QMessageBox.StandardButton.No)
-    _click(panel._start_final_btn, qapp, visible=True)
-    assert game.phase is Phase.PLAYING
-    assert c._fj_open is False
-    assert game.fj_submissions == {}
-    assert display.current_page == "board"
-    assert panel._start_final_btn.isEnabled()
-    night.pump(0.05)
-    for phone in (alice, bob, cara2):
-        assert not any(
-            m.get("type") == "prompt_fj" for m in phone.collect(0.02)
-        ), "declined Start Final must not prompt captains"
-
-    _click(panel._start_final_btn, qapp, visible=True)
+    # Jump to Final Question through the unified stage navigator.
+    _goto_final(night)
     assert game.phase is Phase.FINAL
     assert game._review_started is False
     assert display.current_page == "final"
     fd = display.final_display
     assert fd.stack.currentWidget() is fd.page_submit
-    assert fd.category_label.text() == game.session.final_jeopardy.category
-    assert fd.question_label.text() == game.session.final_jeopardy.question
+    assert fd.category_label.text() == game.session.final_jeopardy.category.upper()
+    assert fd.submit_card._front == game.session.final_jeopardy.question
     assert "0 / 3" in fd.submissions_label.text()
-    assert panel._start_final_btn.isEnabled() is False
+    assert panel._next_btn.isEnabled() is False
     assert panel._start_review_btn.isEnabled() is True
     assert panel._start_review_btn.isVisible() is True
 
@@ -1251,7 +1259,7 @@ def test_full_game_night_end_to_end(night):
     assert fd.review_team_label.text() == "Alpha Testers"
     assert "1000" in fd.review_wager_label.text()
     assert "-500" in fd.review_wager_label.text()
-    assert fd.review_answer_label.text() == "Final Jeopardy"
+    assert fd.review_card._front == "Final Jeopardy"
     assert "Waiting" in fd.verdict_label.text()
     assert panel._start_review_btn.isVisible() is False
     assert panel._fj_correct_btn.isEnabled() and panel._fj_wrong_btn.isEnabled()
@@ -1271,7 +1279,7 @@ def test_full_game_night_end_to_end(night):
     assert fd.review_progress.text() == "Team 2 of 3"
     assert fd.review_team_label.text() == "Beta Buzzers"
     assert "200" in fd.review_wager_label.text()
-    assert fd.review_answer_label.text() == "Final Jeopardy"
+    assert fd.review_card._front == "Final Jeopardy"
     assert "Waiting" in fd.verdict_label.text()
     assert panel._fj_next_btn.isEnabled() is False
     assert panel._fj_correct_btn.isEnabled() is True
@@ -1286,7 +1294,7 @@ def test_full_game_night_end_to_end(night):
     assert fd.review_progress.text() == "Team 3 of 3"
     assert fd.review_team_label.text() == "Gamma Gamers"
     assert "400" in fd.review_wager_label.text()
-    assert fd.review_answer_label.text() == "Wrong guess"
+    assert fd.review_card._front == "Wrong guess"
     assert "Waiting" in fd.verdict_label.text()
 
     # Team 3 (Gamma): Wrong, then Next team finishes the game.
@@ -1313,7 +1321,8 @@ def test_full_game_night_end_to_end(night):
     assert "Winner" in panel._fj_info.text()
     assert "Alpha Testers" in panel._fj_info.text()
     assert panel._fj_next_btn.isVisible() is False
-    assert panel._start_final_btn.isEnabled() is False
+    assert panel._stage_combo.isEnabled() is False
+    assert panel._next_btn.isEnabled() is False
 
 
 def test_qtimer_poll_delivers_events_without_manual_poll(night):
@@ -1340,6 +1349,9 @@ def test_qtimer_poll_delivers_events_without_manual_poll(night):
     )
 
     _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.ONBOARDING
+    assert game.finish_onboarding()
+    qapp.processEvents()
     assert game.phase is Phase.PLAYING
     for phone in (alice, bob):
         phone.expect("game_started")
@@ -1356,7 +1368,7 @@ def test_qtimer_poll_delivers_events_without_manual_poll(night):
 
     _click(panel._wrong_btn, qapp, visible=True)
     assert game.scores["alpha"] == -q1.value
-    assert night.sounds[-1] == "stumped.wav"
+    assert night.sounds[-1] == "wrong.wav"
 
 
 def test_boost_wrong_wager_deducts_via_panel_controls(night):
@@ -1375,6 +1387,9 @@ def test_boost_wrong_wager_deducts_via_panel_controls(night):
     _make_captain(night, cara, token, "Cara")
 
     _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.ONBOARDING
+    assert game.finish_onboarding()
+    qapp.processEvents()
     assert game.phase is Phase.PLAYING
     cara.expect("game_started")
 
@@ -1440,7 +1455,7 @@ def test_boost_wrong_wager_deducts_via_panel_controls(night):
     assert c.buzz_open is False
     assert display.question_widget.answer_label.text() == ""
     assert display.question_widget.status_label.property("result") == "wrong"
-    assert night.sounds[-1] == "stumped.wav"
+    assert night.sounds[-1] == "wrong.wav"
     assert cara.expect("answer_result") == {
         "type": "answer_result",
         "correct": False,
@@ -1480,6 +1495,9 @@ def test_all_teams_locked_out_after_wrong_answers(night):
         message="all device rows",
     )
     _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.ONBOARDING
+    assert game.finish_onboarding()
+    qapp.processEvents()
     assert game.phase is Phase.PLAYING
     for phone in phones.values():
         phone.expect("game_started")
@@ -1510,7 +1528,7 @@ def test_all_teams_locked_out_after_wrong_answers(night):
         assert game.scores[team_id] == -q1.value
         assert game.answer_revealed is False
         assert display.question_widget.answer_label.text() == ""
-        assert night.sounds[-1] == "stumped.wav"
+        assert night.sounds[-1] == "wrong.wav"
         assert phone.expect("answer_result") == {
             "type": "answer_result",
             "correct": False,
@@ -1577,6 +1595,9 @@ def test_invalid_wager_and_fj_prompt_errors(night):
         message="device rows",
     )
     _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.ONBOARDING
+    assert game.finish_onboarding()
+    qapp.processEvents()
     assert game.phase is Phase.PLAYING
     for phone in (alice, bob, cara):
         phone.expect("game_started")
@@ -1652,8 +1673,7 @@ def test_invalid_wager_and_fj_prompt_errors(night):
 
     for phone in (alice, bob, cara):
         phone.drain()
-    _click(panel._start_final_btn, qapp, visible=True)
-    assert game.phase is Phase.FINAL
+    _goto_final(night)
     assert bob.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
     assert cara.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
     night.pump(0.03)
@@ -1727,6 +1747,9 @@ def test_final_jeopardy_tie_page(night):
     night.wait_for(lambda: _has_device_row(night, "Cara"), message="panel rows")
 
     _click(host.setup.start_btn, qapp, visible=True)
+    assert game.phase is Phase.ONBOARDING
+    assert game.finish_onboarding()
+    qapp.processEvents()
     assert game.phase is Phase.PLAYING
     for phone in (alice, bob, cara):
         phone.expect("game_started")
@@ -1735,8 +1758,7 @@ def test_final_jeopardy_tie_page(night):
     _make_captain(night, bob, tokens["Bob"], "Bob")
     _make_captain(night, cara, tokens["Cara"], "Cara")
 
-    _click(panel._start_final_btn, qapp, visible=True)
-    assert game.phase is Phase.FINAL
+    _goto_final(night)
     assert alice.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
     assert bob.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
     assert cara.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}

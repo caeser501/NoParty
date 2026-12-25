@@ -246,7 +246,9 @@ class TestFinalDisplay:
         game.start_final()
         assert display.stack.currentWidget() is display.page_submit
         cat = game.session.final_jeopardy.category
-        assert display.category_label.text() == cat
+        assert display.category_label.text() == cat.upper()
+        assert display.tag_label.text() == "FINAL QUESTION"
+        assert display.submit_card._front == game.session.final_jeopardy.question
         assert "0 / 3" in display.submissions_label.text()
 
         cap_a = make_device("CapA", TEAM_A, captain=True)
@@ -271,7 +273,7 @@ class TestFinalDisplay:
         assert display.verdict_label.property("result") == "correct"
         game.fj_advance()
         assert display.review_team_label.text() == game.team_name(TEAM_A)
-        assert "Blue whale" in display.review_answer_label.text()
+        assert "Blue whale" in display.review_card._front
         game.fj_judge(True)
         game.fj_advance()
 
@@ -310,17 +312,30 @@ class TestWelcomeAndSetup:
         assert pix.width() == 200
         assert pix.height() == 200
 
-    def test_welcome_shows_room_code_url_and_teams(self, env):
+    def test_welcome_shows_room_code_url_and_teams(self, env, qapp):
         game, controller, media = env
         controller.public_url = "https://tunnel.example"
         welcome = WelcomeScreen(game)
+        welcome.show()
+        qapp.processEvents()
         assert welcome.code_label.text() == controller.room_code
         assert controller.room_code in welcome.url_label.text()
         assert "tunnel.example" in welcome.url_label.text()
         assert controller.room_code in welcome.fallback_label.text()
         assert "Local fallback" in welcome.fallback_label.text()
         assert not welcome.qr_label.pixmap().isNull()
-        assert "Quizzy Quokkas" in welcome.teams_label.text()
+        names = [lbl.text() for lbl in welcome.roster._name_labels.values()]
+        assert "Quizzy Quokkas" in names
+        assert not hasattr(welcome, "hint_label")
+        # connected phones are listed inside their team box
+        from jparty.controller import Device
+
+        dev = Device("d1", "Alice", "t" * 32, TEAM_A)
+        dev.ws = object()
+        controller.devices[dev.token] = dev
+        game.devices_changed.emit()
+        labels = [lbl.text() for lbl in welcome.roster._user_labels.values()]
+        assert "Alice" in labels
         welcome.deleteLater()
 
     def test_session_setup_lists_boards_and_starts_game(self, env):
@@ -339,9 +354,12 @@ class TestWelcomeAndSetup:
         assert len(setup.selected_boards()) == len(game.session.boards) - 1
 
         setup._on_start()
-        assert game.phase is Phase.PLAYING
+        assert game.phase is Phase.ONBOARDING
         assert len(game.board_order) == len(game.session.boards) - 1
         assert game.board_order[0].id == "board-2"
+        assert game.finish_onboarding() is True
+        assert game.phase is Phase.PLAYING
+        assert game.current_board.id == "board-2"
         setup.deleteLater()
 
     def test_session_setup_skip_board_and_order(self, env):
@@ -433,8 +451,10 @@ class TestWindows:
         do_play(game)
         assert win.current_page == "board"
         assert win.board_widget._board is game.current_board
-        assert game.session.name in win.header_label.text()
-        assert "Board 1" in win.header_label.text()
+        # Stage navigation lives outside the scrollable panel and stays visible.
+        assert win.moderator.flow_bar.parent() is not win.moderator
+        assert win.moderator.flow_bar.isVisibleTo(win)
+        assert win.panel_scroll.widget() is win.moderator
         win.deleteLater()
 
     def test_loading_new_session_in_lobby_updates_widgets(self, env, tmp_path):

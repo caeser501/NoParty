@@ -485,11 +485,11 @@ class TestAnswering:
         start(env)
         self._buzzed(env)
         game.resolve_answer(True)
-        assert sounds[-1] == "applause.wav"
+        assert sounds[-1] == "right.wav"
         game.close_question()
         self._buzzed(env, first_clue(game, cat=1))
         game.resolve_answer(False)
-        assert sounds[-1] == "stumped.wav"
+        assert sounds[-1] == "wrong.wav"
 
 
 # --------------------------------------------------------------------------

@@ -9,7 +9,7 @@ Boost clues are marked with a star on the host board only.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette, QPen
 from PyQt6.QtWidgets import (
     QFrame,
@@ -27,6 +27,7 @@ from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.session import BOARD_CATEGORIES, BOARD_QUESTIONS
 from jparty.style import MyLabel
+from jparty.transitions import pop_in
 
 
 class CardLabel(QWidget):
@@ -281,6 +282,8 @@ class BoardWidget(QWidget):
         self.host = host
         self._board = None
         self._scale = 1.0
+        self._reveal_groups = []
+        self._reveal_pending = False
 
         self.grid_layout = QGridLayout(self)
         if host:
@@ -433,6 +436,72 @@ class BoardWidget(QWidget):
 
     # ---- rendering -------------------------------------------------------
 
+    # ---- board reveal transition -----------------------------------------
+
+    def _stop_reveal(self) -> None:
+        self._reveal_pending = False
+        for group in self._reveal_groups:
+            try:
+                group.stop()
+                group.deleteLater()
+            except RuntimeError:
+                pass
+        self._reveal_groups.clear()
+        for card in self.category_cards:
+            try:
+                if card.graphicsEffect() is not None:
+                    card.setGraphicsEffect(None)
+            except RuntimeError:
+                pass
+        for column in self.question_cards:
+            for card in column:
+                try:
+                    if card.graphicsEffect() is not None:
+                        card.setGraphicsEffect(None)
+                except RuntimeError:
+                    pass
+
+    def _schedule_reveal(self) -> None:
+        self._reveal_pending = True
+        QTimer.singleShot(0, self._maybe_start_reveal)
+
+    def _maybe_start_reveal(self) -> None:
+        if not self._reveal_pending or not self.isVisible():
+            return
+        self._reveal_pending = False
+        self._start_reveal()
+
+    def _tile_reveal_delay(self, col: int, row: int) -> int:
+        """Diagonal-wave delay from the top-left tile to the bottom-right."""
+        return 170 + (col + row) * 46
+
+    def _start_reveal(self) -> None:
+        if self._board is None:
+            return
+        self._stop_reveal()
+        self.grid_layout.activate()
+        # Headers appear first; tiles then pop in along a diagonal wave from
+        # the top-left tile to the bottom-right tile.
+        for col, card in enumerate(self.category_cards):
+            self._reveal_groups.append(
+                pop_in(card, delay_ms=col * 32, duration_ms=220, start_scale=0.78)
+            )
+        for col in range(BOARD_CATEGORIES):
+            for row in range(BOARD_QUESTIONS):
+                card = self.question_cards[col][row]
+                self._reveal_groups.append(
+                    pop_in(
+                        card,
+                        delay_ms=self._tile_reveal_delay(col, row),
+                        duration_ms=300,
+                        start_scale=0.62,
+                    )
+                )
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._maybe_start_reveal)
+
     def load_board(self, board):
         self._board = board
         if self.host and self._controls is not None:
@@ -444,7 +513,6 @@ class BoardWidget(QWidget):
         if board is None:
             self.clear()
             return
-        play_wave("board_fill.wav")
         for col in range(BOARD_CATEGORIES):
             category = board.categories[col]
             self.category_cards[col].setText(category.name)
@@ -456,6 +524,7 @@ class BoardWidget(QWidget):
                 )
                 self.question_cards[col][row].set_question(q)
         self._sync_controls()
+        self._schedule_reveal()
 
     def refresh(self):
         """Re-read every clue's played state (e.g. after a clue is closed)."""
@@ -474,6 +543,7 @@ class BoardWidget(QWidget):
 
     def clear(self):
         self._board = None
+        self._stop_reveal()
         for card in self.category_cards:
             card.setText("")
         for col in range(BOARD_CATEGORIES):

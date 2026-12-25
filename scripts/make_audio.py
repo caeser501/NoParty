@@ -1,8 +1,13 @@
-"""Generate NoParty's original synthesized sound cues.
+"""Generate NoParty's four original synthesized sound cues.
 
-Every ``*.wav`` in ``jparty/data/`` is synthesized from scratch by this
-script using only numpy sine/noise generators. No third-party recordings or
-samples are used. Run from the repo root:
+Outputs in ``jparty/data/``:
+  - ``boost.wav``  — rising boost-question sting
+  - ``buzzer.wav`` — short buzzer-test / buzz-in chirp
+  - ``right.wav``  — positive chime for correct answers
+  - ``wrong.wav``  — descending wrong-answer cue
+
+Every file is synthesized from scratch with numpy sine/noise generators; no
+third-party recordings or samples are used. Run from the repo root:
 
     .venv\\Scripts\\python.exe scripts\\make_audio.py
 """
@@ -63,29 +68,6 @@ def add_note(
     buf[i0:i1, 1] += sig * np.sin(angle)
 
 
-def add_noise_burst(
-    buf: np.ndarray,
-    rng: np.random.Generator,
-    start: float,
-    dur: float,
-    amp: float,
-    pan: float,
-) -> None:
-    i0 = int(start * SR)
-    n = int(dur * SR)
-    i1 = min(len(buf), i0 + n)
-    if i0 < 0 or i1 <= i0:
-        return
-    t = np.arange(i1 - i0) / SR
-    noise = rng.standard_normal(i1 - i0)
-    # Soften the very harsh top end a little with a short moving average.
-    noise = np.convolve(noise, np.ones(4) / 4.0, mode="same")
-    sig = noise * np.exp(-t / (dur * 0.35)) * amp
-    angle = (max(-1.0, min(1.0, pan)) + 1.0) * np.pi / 4.0
-    buf[i0:i1, 0] += sig * np.cos(angle)
-    buf[i0:i1, 1] += sig * np.sin(angle)
-
-
 def normalize(buf: np.ndarray, peak: float = 0.88) -> np.ndarray:
     top = float(np.max(np.abs(buf))) if buf.size else 0.0
     if top > peak:
@@ -105,29 +87,44 @@ def write_wav(name: str, buf: np.ndarray) -> None:
     print(f"wrote {path.name}: {len(buf) / SR:.2f}s")
 
 
-def make_board_fill() -> np.ndarray:
-    buf = np.zeros((int(3.3 * SR), 2), dtype=np.float64)
-    # Bright rising arpeggio into a warm major chord.
-    melody = [(69, 0.00), (73, 0.10), (76, 0.20), (81, 0.30)]
-    for note, at in melody:
-        add_note(buf, midi(note), at, 1.4, amp=0.23, decay=0.5, pan=-0.15 + at)
+def make_right() -> np.ndarray:
+    buf = np.zeros((int(2.6 * SR), 2), dtype=np.float64)
+    # Bright rising arpeggio resolving into a warm major chord.
+    for note, at in ((69, 0.00), (73, 0.10), (76, 0.20), (81, 0.30)):
+        add_note(buf, midi(note), at, 1.35, amp=0.23, decay=0.48, pan=-0.15 + at)
     for note, pan in ((57, -0.35), (64, 0.15), (69, -0.1), (73, 0.3)):
         add_note(
             buf,
             midi(note),
-            0.42,
-            2.7,
+            0.40,
+            2.1,
             amp=0.11,
             pan=pan,
-            decay=1.2,
+            decay=1.0,
             attack=0.05,
-            release=0.5,
+            release=0.45,
         )
-    add_note(buf, midi(88), 0.72, 2.0, amp=0.06, pan=0.25, decay=0.8)
+    add_note(buf, midi(88), 0.68, 1.6, amp=0.06, pan=0.25, decay=0.7)
     return buf
 
 
-def make_dd() -> np.ndarray:
+def make_wrong() -> np.ndarray:
+    buf = np.zeros((int(0.8 * SR), 2), dtype=np.float64)
+    for i, note in enumerate((64, 59, 55)):
+        add_note(
+            buf,
+            midi(note),
+            0.02 + i * 0.19,
+            0.45,
+            amp=0.24,
+            decay=0.2,
+            pan=-0.15 + i * 0.15,
+            harmonics=(1.0, 0.45, 0.2, 0.08),
+        )
+    return buf
+
+
+def make_boost() -> np.ndarray:
     buf = np.zeros((int(2.4 * SR), 2), dtype=np.float64)
     # Rising suspense sting with a low pulse under it.
     for i, note in enumerate((50, 57, 62, 66, 69)):
@@ -146,125 +143,27 @@ def make_dd() -> np.ndarray:
     return buf
 
 
-def make_final() -> np.ndarray:
-    # Original 10-second thinking arpeggio over a four-chord progression.
-    beat = 0.3
-    chords = [
-        (45, (57, 60, 64, 69)),  # A minor
-        (41, (53, 57, 60, 65)),  # F major
-        (48, (60, 64, 67, 72)),  # C major
-        (43, (55, 59, 62, 67)),  # G major
-    ]
-    pattern = (0, 1, 2, 3, 2, 1, 2, 3)
-    total = beat * 8 * len(chords)
-    buf = np.zeros((int((total + 0.5) * SR), 2), dtype=np.float64)
-    for bar, (root, tones) in enumerate(chords):
-        start = bar * beat * 8
-        add_note(
-            buf,
-            midi(root),
-            start,
-            beat * 8,
-            amp=0.14,
-            pan=0.0,
-            attack=0.04,
-            release=0.3,
-            harmonics=(1.0, 0.22, 0.08),
-        )
-        for step, idx in enumerate(pattern):
-            add_note(
-                buf,
-                midi(tones[idx]),
-                start + step * beat,
-                beat * 1.8,
-                amp=0.115 if step % 2 == 0 else 0.09,
-                decay=0.45,
-                pan=-0.28 if step % 2 == 0 else 0.28,
-                harmonics=(1.0, 0.25, 0.08),
-            )
-    # Gentle fade in/out so it can loop or cut off cleanly.
-    n = len(buf)
-    fade_in = int(0.4 * SR)
-    fade_out = int(1.2 * SR)
-    buf[:fade_in] *= np.linspace(0.0, 1.0, fade_in)[:, None]
-    buf[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)[:, None]
-    return buf
-
-
-def make_applause() -> np.ndarray:
-    rng = np.random.default_rng(20261224)
-    dur = 3.5
-    buf = np.zeros((int(dur * SR), 2), dtype=np.float64)
-    # Many short noise grains clustered like a small audience clapping.
-    count = 520
-    starts = rng.beta(2.2, 2.6, size=count) * (dur - 0.15)
-    for start in starts:
-        add_noise_burst(
-            buf,
-            rng,
-            float(start),
-            float(rng.uniform(0.012, 0.045)),
-            float(rng.uniform(0.02, 0.075)),
-            float(rng.uniform(-0.8, 0.8)),
-        )
-    # Soft continuous room/crowd bed.
-    bed = rng.standard_normal(len(buf))
-    bed = np.convolve(bed, np.ones(24) / 24.0, mode="same")
-    t = np.arange(len(buf)) / SR
-    swell = np.sin(np.pi * np.clip(t / dur, 0.0, 1.0)) ** 0.8
-    bed_env = bed * swell * 0.14
-    buf[:, 0] += bed_env
-    buf[:, 1] += np.roll(bed_env, 137)
-    return buf
-
-
-def make_stumped() -> np.ndarray:
-    buf = np.zeros((int(0.8 * SR), 2), dtype=np.float64)
-    for i, note in enumerate((64, 59, 55)):
-        add_note(
-            buf,
-            midi(note),
-            0.02 + i * 0.19,
-            0.45,
-            amp=0.24,
-            decay=0.2,
-            pan=-0.15 + i * 0.15,
-            harmonics=(1.0, 0.45, 0.2, 0.08),
-        )
-    return buf
-
-
-def make_intro() -> np.ndarray:
-    buf = np.zeros((int(4.5 * SR), 2), dtype=np.float64)
-    # Short original fanfare cue (the file is not currently triggered in-game).
-    motif = [(57, 0.0, 0.42), (64, 0.2, 0.42), (69, 0.4, 0.42), (73, 0.6, 0.8),
-             (76, 0.95, 0.5), (81, 1.15, 1.7)]
-    for note, at, dur in motif:
-        add_note(
-            buf,
-            midi(note),
-            at,
-            dur * 2.2,
-            amp=0.2,
-            decay=0.75,
-            pan=-0.25 + (at % 0.8),
-        )
-    for note, pan in ((45, -0.3), (52, 0.2), (57, -0.15), (64, 0.3)):
-        add_note(buf, midi(note), 1.15, 3.1, amp=0.11, pan=pan, decay=1.3, attack=0.05)
-    n = len(buf)
-    buf[-int(0.8 * SR):] *= np.linspace(1.0, 0.0, int(0.8 * SR))[:, None]
+def make_buzzer() -> np.ndarray:
+    buf = np.zeros((int(0.26 * SR), 2), dtype=np.float64)
+    # Short two-tone chirp designed to stay crisp when spammed in the test page.
+    add_note(
+        buf, 880.0, 0.0, 0.16, amp=0.30, decay=0.16,
+        harmonics=(1.0, 0.45, 0.25, 0.12), attack=0.004, release=0.03,
+    )
+    add_note(
+        buf, 1174.66, 0.055, 0.19, amp=0.27, decay=0.18,
+        harmonics=(1.0, 0.35, 0.15), attack=0.004, release=0.04,
+    )
     return buf
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, maker in (
-        ("board_fill.wav", make_board_fill),
-        ("dd.wav", make_dd),
-        ("final.wav", make_final),
-        ("applause.wav", make_applause),
-        ("stumped.wav", make_stumped),
-        ("intro.wav", make_intro),
+        ("right.wav", make_right),
+        ("wrong.wav", make_wrong),
+        ("boost.wav", make_boost),
+        ("buzzer.wav", make_buzzer),
     ):
         write_wav(name, maker())
 

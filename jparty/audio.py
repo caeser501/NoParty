@@ -15,7 +15,7 @@ Design rules:
   - If the audio backend is unavailable (headless CI, no audio device) or a
     sound file is missing, the failure is logged once and playback no-ops.
   - SFX files live in ``jparty/data/`` (bundled as ``data/`` by PyInstaller)
-    and are referenced by bare filename, e.g. ``"board_fill.wav"``.
+    and are referenced by bare filename, e.g. ``"right.wav"``.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ SFX_DEBOUNCE_SEC = 0.2
 class SoundEngine(QObject):
     """Plays short sound effects from the bundled data folder."""
 
-    _play_request = pyqtSignal(str)
+    _play_request = pyqtSignal(str, bool)
     _stop_request = pyqtSignal()
 
     def __init__(self):
@@ -72,7 +72,7 @@ class SoundEngine(QObject):
             self._player = None
         return self._player
 
-    def _do_play(self, name: str):
+    def _do_play(self, name: str, force: bool = False):
         player = self._ensure_player()
         if player is None:
             return
@@ -84,7 +84,7 @@ class SoundEngine(QObject):
             return
         now = time.monotonic()
         last = self._last_played.get(name)
-        if last is not None and now - last < SFX_DEBOUNCE_SEC:
+        if not force and last is not None and now - last < SFX_DEBOUNCE_SEC:
             return
         self._last_played[name] = now
         try:
@@ -114,13 +114,14 @@ class SoundEngine(QObject):
 
     # -- public API (any thread) ---------------------------------------------
 
-    def play(self, name: str) -> None:
-        """Play ``name`` (e.g. ``board_fill.wav``) once from data/.
+    def play(self, name: str, force: bool = False) -> None:
+        """Play ``name`` (e.g. ``right.wav``) once from data/.
 
         Missing files and backend failures log a warning (once per file) and
-        never raise. Safe to call from any thread.
+        never raise. Safe to call from any thread. ``force`` bypasses the
+        identical-SFX debounce (used by the onboarding buzzer test).
         """
-        self._play_request.emit(name)
+        self._play_request.emit(name, bool(force))
 
     def stop(self) -> None:
         """Stop the current sound effect (if any). Safe from any thread."""
@@ -131,6 +132,6 @@ class SoundEngine(QObject):
 sound_engine = SoundEngine()
 
 
-def play_wave(name: str) -> None:
+def play_wave(name: str, force: bool = False) -> None:
     """Backwards-compatible shim for the old ``utils.play_wave``."""
-    sound_engine.play(name)
+    sound_engine.play(name, force=force)

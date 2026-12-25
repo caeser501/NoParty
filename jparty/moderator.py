@@ -165,16 +165,19 @@ class ModeratorPanel(QWidget):
         # ---- header ------------------------------------------------------
         header = QHBoxLayout()
         self._title_label = _bold(QLabel(f"Host — {self.session.name}"))
+        self._title_label.setTextFormat(Qt.TextFormat.PlainText)
         self._title_label.setStyleSheet("font-size: 16px;")
         self._title_label.setWordWrap(True)
         header.addWidget(self._title_label, 1)
         self._room_label = _bold(QLabel(f"Room: {self.controller.room_code}"))
+        self._room_label.setTextFormat(Qt.TextFormat.PlainText)
         self._room_label.setStyleSheet("font-size: 15px;")
         self._room_label.setWordWrap(True)
         header.addSpacing(8)
         header.addWidget(self._room_label)
         root.addLayout(header)
         self._board_label = QLabel()
+        self._board_label.setTextFormat(Qt.TextFormat.PlainText)
         self._board_label.setWordWrap(True)
         root.addWidget(self._board_label)
 
@@ -200,6 +203,13 @@ class ModeratorPanel(QWidget):
         )
         self._tunnel_btn.clicked.connect(self._on_toggle_tunnel)
         qr_row.addWidget(self._tunnel_btn)
+        self._test_buzzers_btn = _icon(QPushButton("Test buzzers"), "buzzer")
+        self._test_buzzers_btn.setToolTip(
+            "Temporarily show the buzzer test page (all phones can buzz "
+            "repeatedly) and return to the current board"
+        )
+        self._test_buzzers_btn.clicked.connect(self._on_toggle_test_buzzers)
+        qr_row.addWidget(self._test_buzzers_btn)
         qr_row.addStretch(1)
         root.addLayout(qr_row)
         self.tunnel.state_changed.connect(self._refresh_controls)
@@ -260,10 +270,10 @@ class ModeratorPanel(QWidget):
 
         judge_row = QHBoxLayout()
         self._correct_btn = _icon(QPushButton("Correct"), "check")
-        self._correct_btn.clicked.connect(lambda: self._judge_clue(True))
+        self._correct_btn.clicked.connect(lambda: self._on_judge_pressed(True))
         judge_row.addWidget(self._correct_btn)
         self._wrong_btn = _icon(QPushButton("Wrong"), "cross")
-        self._wrong_btn.clicked.connect(lambda: self._judge_clue(False))
+        self._wrong_btn.clicked.connect(lambda: self._on_judge_pressed(False))
         judge_row.addWidget(self._wrong_btn)
         judge_row.addStretch(1)
         clue_lay.addLayout(judge_row)
@@ -304,43 +314,22 @@ class ModeratorPanel(QWidget):
             self._boost_cancel_btn,
         )
 
-        left.addWidget(clue_group)
-
-        fj_group = QGroupBox("Final Question")
-        fj_lay = QVBoxLayout(fj_group)
-        fj_lay.setSpacing(6)
-        self._fj_info = QLabel("Not started.")
-        self._fj_info.setTextFormat(Qt.TextFormat.PlainText)
-        self._fj_info.setWordWrap(True)
-        self._fj_info.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
-        fj_lay.addWidget(self._fj_info)
-
-        fj_row = QHBoxLayout()
-        self._start_final_btn = _icon(QPushButton("Start Final Question"), "play")
-        self._start_final_btn.clicked.connect(self._on_start_final)
-        fj_row.addWidget(self._start_final_btn)
-        fj_row.addStretch(1)
-        fj_lay.addLayout(fj_row)
+        # Final Question review lives in the same Current question card box
+        # as normal questions; there is no separate Final Question panel.
+        final_action_row = QHBoxLayout()
         self._start_review_btn = _icon(QPushButton("Start review"), "next")
         self._start_review_btn.clicked.connect(self._on_start_review)
-        fj_lay.addWidget(self._start_review_btn)
-
-        fj_judge_row = QHBoxLayout()
-        self._fj_correct_btn = _icon(QPushButton("Correct"), "check")
-        self._fj_correct_btn.clicked.connect(lambda: self._judge_fj(True))
-        fj_judge_row.addWidget(self._fj_correct_btn)
-        self._fj_wrong_btn = _icon(QPushButton("Wrong"), "cross")
-        self._fj_wrong_btn.clicked.connect(lambda: self._judge_fj(False))
-        fj_judge_row.addWidget(self._fj_wrong_btn)
+        final_action_row.addWidget(self._start_review_btn)
         self._fj_next_btn = _icon(QPushButton("Next team"), "next")
         self._fj_next_btn.clicked.connect(self._on_fj_next)
-        fj_judge_row.addWidget(self._fj_next_btn)
-        fj_judge_row.addStretch(1)
-        fj_lay.addLayout(fj_judge_row)
+        final_action_row.addWidget(self._fj_next_btn)
+        final_action_row.addStretch(1)
+        clue_lay.addLayout(final_action_row)
+        self._fj_correct_btn = self._correct_btn
+        self._fj_wrong_btn = self._wrong_btn
+        self._fj_info = self._clue_status
 
-        left.addWidget(fj_group)
+        left.addWidget(clue_group)
 
         game_row = QHBoxLayout()
         self._settings_btn = _icon(QPushButton("Settings…"), "edit")
@@ -413,9 +402,6 @@ class ModeratorPanel(QWidget):
         clue_group.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
         )
-        fj_group.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
-        )
         right.addWidget(self._teams_container)
 
         add_row = QHBoxLayout()
@@ -429,9 +415,37 @@ class ModeratorPanel(QWidget):
         right.addLayout(add_row)
         right.addLayout(game_row)
 
+        # Unified flow navigation: kept outside the scroll body by HostWindow
+        # so Previous/Next and the stage jump dropdown are always visible.
+        self.flow_bar = QFrame(self)
+        self.flow_bar.setObjectName("stageNav")
+        flow_row = QHBoxLayout(self.flow_bar)
+        flow_row.setContentsMargins(8, 6, 8, 6)
+        flow_row.setSpacing(6)
+        self._prev_btn = _icon(QPushButton("Previous"), "back")
+        self._prev_btn.setToolTip("Go to the previous onboarding page or board")
+        self._prev_btn.clicked.connect(lambda: self._on_stage_step(-1))
+        flow_row.addWidget(self._prev_btn)
+        self._stage_combo = QComboBox()
+        self._stage_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self._stage_combo.setToolTip(
+            "Jump to an onboarding page, board or Final Question"
+        )
+        self._stage_combo.activated.connect(self._on_stage_combo)
+        flow_row.addWidget(self._stage_combo, 1)
+        self._next_btn = _icon(QPushButton("Next stage"), "next")
+        self._next_btn.setObjectName("primaryButton")
+        self._next_btn.setToolTip("Go to the next onboarding page, board or Final Question")
+        self._next_btn.clicked.connect(lambda: self._on_stage_step(1))
+        flow_row.addWidget(self._next_btn)
+
     def _connect_signals(self):
         g = self.game
         g.phase_changed.connect(self._refresh)
+        g.stage_changed.connect(self._refresh)
+        g.devices_changed.connect(self._refresh)
         g.session_changed.connect(self._refresh)
         g.teams_changed.connect(self._refresh)
         g.question_selected.connect(self._on_question_selected)
@@ -495,6 +509,25 @@ class ModeratorPanel(QWidget):
         self.game.resolve_answer(correct)
         self._refresh()
 
+    def _on_judge_pressed(self, correct: bool):
+        if self.game.phase is Phase.FINAL:
+            self._judge_fj(correct)
+        else:
+            self._judge_clue(correct)
+        self._refresh()
+
+    def _on_stage_step(self, delta: int):
+        self.game.navigate_stage(delta)
+        self._refresh()
+
+    def _on_stage_combo(self, index: int):
+        if index < 0:
+            return
+        stage_id = self._stage_combo.itemData(index)
+        if stage_id:
+            self.game.goto_stage(str(stage_id))
+        self._refresh()
+
     def _on_reveal_answer(self):
         self.game.reveal_answer()
         self._refresh()
@@ -509,6 +542,10 @@ class ModeratorPanel(QWidget):
         else:
             self.tunnel.start()
         self._refresh_controls()
+
+    def _on_toggle_test_buzzers(self):
+        self.game.toggle_buzzer_test()
+        self._refresh()
 
     def _on_close_clue(self):
         self.game.close_question()
@@ -594,7 +631,11 @@ class ModeratorPanel(QWidget):
         self._refresh()
 
     def _judge_fj(self, correct: bool):
-        if self.game.phase is not Phase.FINAL or self._fj_current is None:
+        if self.game.phase is not Phase.FINAL:
+            return
+        if not getattr(self.game, "_review_started", False):
+            return
+        if self._fj_current is None:
             return
         if self._fj_pending_judged:
             return
@@ -661,7 +702,7 @@ class ModeratorPanel(QWidget):
     # ---- team management ------------------------------------------------
 
     def _can_edit_roster(self) -> bool:
-        return self.game.phase in (Phase.LOBBY, Phase.PLAYING)
+        return self.game.phase in (Phase.LOBBY, Phase.ONBOARDING, Phase.PLAYING)
 
     def _on_add_team(self):
         if not self._can_edit_roster():
@@ -727,16 +768,19 @@ class ModeratorPanel(QWidget):
 
     def _on_toggle_captain(self, device):
         self.controller.set_captain(device, not device.captain)
+        self.game.devices_changed.emit()
         self._refresh()
 
     def _on_kick_device(self, device):
         self.controller.kick(device)
         self.game.handle_device_kicked(device.id)
+        self.game.devices_changed.emit()
         self._refresh()
 
     def _on_move_device(self, device, team_id: str):
         if team_id:
             self.controller.move_device(device, team_id)
+            self.game.devices_changed.emit()
         self._refresh()
 
     # ------------------------------------------------------------------
@@ -748,14 +792,54 @@ class ModeratorPanel(QWidget):
         self._refresh_clue()
         self._refresh_final()
         self._refresh_controls()
+        self._refresh_flow()
         self._rebuild_teams()
         self._update_team_scores()
+
+    def _refresh_flow(self):
+        g = self.game
+        stages = g.flow_stages()
+        current = g.current_stage_id()
+        self._stage_combo.blockSignals(True)
+        self._stage_combo.clear()
+        for number, (stage_id, label) in enumerate(stages, start=1):
+            self._stage_combo.addItem(f"{number}. {label}", stage_id)
+        index = self._stage_combo.findData(current)
+        if index < 0 and stages:
+            index = 0
+        self._stage_combo.setCurrentIndex(index)
+        self._stage_combo.blockSignals(False)
+        usable = (
+            bool(stages)
+            and g.phase is not Phase.FINISHED
+            and not getattr(g, "buzzer_test_active", False)
+            and not (
+                g.phase is Phase.FINAL
+                and getattr(g, "_review_started", False)
+            )
+        )
+        self._stage_combo.setEnabled(usable)
+        self._prev_btn.setEnabled(usable and index > 0)
+        self._next_btn.setEnabled(usable and 0 <= index < len(stages) - 1)
 
     def _refresh_header(self):
         g = self.game
         self._title_label.setText(f"Host — {self.session.name}")
         parts = []
-        if g.phase is Phase.PLAYING and g.board_order:
+        if g.phase is Phase.ONBOARDING:
+            from jparty.game import ONBOARDING_LABELS, ONBOARDING_PAGES
+
+            idx = max(
+                0,
+                min(
+                    int(getattr(g, "onboarding_index", 0)),
+                    len(ONBOARDING_PAGES) - 1,
+                ),
+            )
+            parts.append(f"Onboarding: {ONBOARDING_LABELS[ONBOARDING_PAGES[idx]]}")
+        elif g.phase is Phase.PLAYING and getattr(g, "buzzer_test_active", False):
+            parts.append("Buzzer test")
+        elif g.phase is Phase.PLAYING and g.board_order:
             parts.append(
                 f"Board {min(g.board_index + 1, len(g.board_order))} of {len(g.board_order)}"
             )
@@ -777,10 +861,26 @@ class ModeratorPanel(QWidget):
                 return category.name
         return ""
 
+    def _hide_boost_controls(self):
+        for widget in self._boost_row_widgets:
+            widget.setVisible(False)
+            if hasattr(widget, "setEnabled"):
+                widget.setEnabled(False)
+
     def _refresh_clue(self):
         g = self.game
         q = g.current_question
         playing = g.phase is Phase.PLAYING
+
+        if g.phase in (Phase.FINAL, Phase.FINISHED):
+            self._refresh_final_question_box(g)
+            return
+        self._start_review_btn.hide()
+        self._fj_next_btn.hide()
+        self._close_btn.setVisible(True)
+        self._reveal_btn.setVisible(True)
+        self._correct_btn.setVisible(True)
+        self._wrong_btn.setVisible(True)
 
         if q is None:
             self._clue_meta.setText("No question open.")
@@ -849,6 +949,72 @@ class ModeratorPanel(QWidget):
             self._boost_cancel_btn.setEnabled(
                 g.buzz_team_id is None and not g.answered
             )
+
+    def _refresh_final_question_box(self, g):
+        phase = g.phase
+        fj = getattr(self.session, "final_jeopardy", None)
+        if fj is not None:
+            self._clue_meta.setText(f"Final Question · {fj.category}")
+        else:
+            self._clue_meta.setText("Final Question")
+        if phase is Phase.FINAL and fj is not None:
+            self._clue_text.setText(fj.question)
+            self._answer_label.setText(fj.answer)
+            self._clue_text.show()
+            self._answer_label.show()
+        else:
+            self._clue_text.setText("")
+            self._answer_label.setText("")
+            self._clue_text.hide()
+            self._answer_label.hide()
+        self._clue_status.setText(self._final_status_text(g))
+        self._clue_status.show()
+        reviewing = phase is Phase.FINAL and getattr(g, "_review_started", False)
+        can_judge_fj = (
+            reviewing
+            and self._fj_current is not None
+            and not self._fj_pending_judged
+        )
+        self._correct_btn.setEnabled(can_judge_fj)
+        self._wrong_btn.setEnabled(can_judge_fj)
+        self._close_btn.setEnabled(False)
+        self._reveal_btn.setEnabled(False)
+        self._close_btn.setVisible(False)
+        self._reveal_btn.setVisible(False)
+        self._correct_btn.setVisible(reviewing)
+        self._wrong_btn.setVisible(reviewing)
+        not_started = phase is Phase.FINAL and not getattr(g, "_review_started", False)
+        self._start_review_btn.setVisible(not_started)
+        self._start_review_btn.setEnabled(not_started)
+        self._fj_next_btn.setVisible(reviewing)
+        self._fj_next_btn.setEnabled(reviewing and self._fj_pending_judged)
+        self._hide_boost_controls()
+
+    def _final_status_text(self, g):
+        if g.phase is Phase.FINAL:
+            if not getattr(g, "_review_started", False):
+                got = len(g.fj_submissions)
+                return f"{got}/{len(self.session.teams)} submitted"
+            if self._fj_current is not None:
+                cur = self._fj_current
+                text = (
+                    f"[{cur['index'] + 1}/{cur['total']}] {cur['team_name']}\n"
+                    f"Wager: {cur['wager']}\n"
+                    f"Answer: {cur['answer']}"
+                )
+                if self._fj_pending_judged and self._fj_last_judged is not None:
+                    ok = self._fj_last_judged[0]
+                    text += "\nCorrect" if ok else "\nWrong"
+                return text
+            return "Reviewing…"
+        payload = self._finished_payload or {}
+        winners = payload.get("winners") or []
+        names = [g.team_name(tid) for tid in winners]
+        if payload.get("tie"):
+            return "Tie: " + ", ".join(names) if names else "Finished."
+        if names:
+            return f"Winner: {names[0]}"
+        return "Finished."
 
     def _clue_status_text(self, g, q) -> str:
         if g.last_judgment is True:
@@ -921,7 +1087,6 @@ class ModeratorPanel(QWidget):
     def _refresh_final(self):
         g = self.game
         phase = g.phase
-        self._start_final_btn.setEnabled(phase is Phase.PLAYING)
         self._skip_board_btn.setEnabled(
             phase is Phase.PLAYING and g.current_board is not None
         )
@@ -929,67 +1094,40 @@ class ModeratorPanel(QWidget):
             phase is not Phase.LOBBY or bool(g.board_order)
         )
 
-        reviewing = phase is Phase.FINAL and getattr(g, "_review_started", False)
-        self._start_review_btn.setEnabled(
-            phase is Phase.FINAL and not getattr(g, "_review_started", False)
-        )
-        self._start_review_btn.setVisible(
-            phase is Phase.FINAL and not getattr(g, "_review_started", False)
-        )
-
-        can_judge_fj = (
-            reviewing and self._fj_current is not None and not self._fj_pending_judged
-        )
-        self._fj_correct_btn.setEnabled(can_judge_fj)
-        self._fj_wrong_btn.setEnabled(can_judge_fj)
-        self._fj_next_btn.setEnabled(reviewing and self._fj_pending_judged)
-        self._fj_next_btn.setVisible(reviewing)
-
-        if phase is Phase.LOBBY or phase is Phase.PLAYING:
-            text = "Not started."
-        elif phase is Phase.FINAL:
-            if not getattr(g, "_review_started", False):
-                got = len(g.fj_submissions)
-                text = f"{got}/{len(self.session.teams)} submitted"
-            elif self._fj_current is not None:
-                cur = self._fj_current
-                text = (
-                    f"[{cur['index'] + 1}/{cur['total']}] {cur['team_name']}\n"
-                    f"Wager: {cur['wager']}\n"
-                    f"Answer: {cur['answer']}"
-                )
-                if self._fj_pending_judged and self._fj_last_judged is not None:
-                    ok = self._fj_last_judged[0]
-                    text += "\nCorrect" if ok else "\nWrong"
-            else:
-                text = "Reviewing…"
-        else:  # FINISHED
-            payload = self._finished_payload or {}
-            winners = payload.get("winners") or []
-            names = [g.team_name(tid) for tid in winners]
-            if payload.get("tie"):
-                text = "Tie: " + ", ".join(names) if names else "Finished."
-            elif names:
-                text = f"Winner: {names[0]}"
-            else:
-                text = "Finished."
-        self._fj_info.setText(text)
-
     def _refresh_controls(self):
         g = self.game
         running = self.tunnel.is_running()
         self._tunnel_btn.setText("Stop tunnel" if running else "Start tunnel")
         self._tunnel_btn.setIcon(get_icon("stop" if running else "play"))
+        q = g.current_question
+        testing = bool(getattr(g, "buzzer_test_active", False))
+        self._test_buzzers_btn.setText(
+            "Stop test buzzers" if testing else "Test buzzers"
+        )
+        self._test_buzzers_btn.setIcon(get_icon("stop" if testing else "buzzer"))
+        self._test_buzzers_btn.setEnabled(
+            testing
+            or (
+                g.phase is Phase.PLAYING
+                and q is None
+            )
+        )
+        if testing:
+            self._clue_meta.setText("Buzzer test active.")
+            self._clue_status.setText(
+                "Every buzz lights up and plays the buzzer; press Stop test buzzers to return."
+            )
+            self._clue_status.show()
         self._qr_btn.setEnabled(
-            g.phase is Phase.PLAYING and g.current_question is None
+            g.phase is Phase.PLAYING and q is None and not testing
         )
         self._qr_btn.setText(
             "Hide join QR" if g.join_screen_requested else "Show join QR"
         )
+        self._buzzer_btn.setEnabled(g.phase is Phase.PLAYING and not testing)
         self._buzzer_btn.setText(
             "Close buzzers" if self.controller.buzz_open else "Open buzzers"
         )
-        q = g.current_question
         is_spotify = q is not None and getattr(q, "type", None) == "spotify"
         visible = g.question_visible if q is not None else False
         media_controls = (

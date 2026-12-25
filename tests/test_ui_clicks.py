@@ -98,6 +98,9 @@ def _start_game_by_click(ui):
     click = ui.host.setup.start_btn
     assert click.isEnabled()
     _click(click, ui.qapp)
+    assert ui.game.phase is Phase.ONBOARDING
+    assert ui.game.finish_onboarding()
+    ui.qapp.processEvents()
     assert ui.game.phase is Phase.PLAYING
 
 
@@ -553,9 +556,12 @@ class TestMediaAndBoostClicks:
         assert bq.answer in ui.display.question_widget.answer_label.text()
         _click(ui.panel._close_btn, ui.qapp)
 
-        # 3) Final Jeopardy: start via button, submit for all captains,
-        #    review/advance via the panel buttons until the game finishes.
-        _click(ui.panel._start_final_btn, ui.qapp)
+        # 3) Final Question: jump via the stage dropdown, submit for all
+        #    captains, review/advance via the panel buttons until finished.
+        index = ui.panel._stage_combo.findData("final")
+        assert index >= 0
+        ui.panel._on_stage_combo(index)
+        ui.qapp.processEvents()
         assert ui.game.phase is Phase.FINAL
         for team in ui.game.session.teams:
             ui.game.handle_event(

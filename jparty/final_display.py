@@ -1,13 +1,9 @@
 """Player-facing Final Question display.
 
-Observes the game only. Advancing the review (``Game.fj_advance``) is driven
-by the host panel — this widget just renders whatever state the game signals
-describe:
-
-* submission phase — category, question and how many captains submitted;
-* review — the team currently under review (in ascending-score order), its
-  wager + answer, and the verdict once the host judges it;
-* finished — winner / tie announcement with the final standings.
+The Final Question uses the same card stage layout and cream FlipCard face as
+the normal questions. Submission shows the Final Question card; review shows
+each captain's submitted answer on that same card design, followed by the
+existing winner/tie announcement.
 """
 
 from __future__ import annotations
@@ -16,7 +12,9 @@ import html
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QHBoxLayout,
     QLabel,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -24,6 +22,7 @@ from PyQt6.QtWidgets import (
 
 from jparty import theme
 from jparty.game import Phase
+from jparty.question_widget import FlipCard
 
 
 class FinalDisplay(QWidget):
@@ -31,7 +30,6 @@ class FinalDisplay(QWidget):
         super().__init__(parent)
         self.game = game
         self.setObjectName("finalStage")
-
         self._review_info: dict | None = None
         self._verdict: bool | None = None
         self._finished_payload: dict | None = None
@@ -42,76 +40,59 @@ class FinalDisplay(QWidget):
         self.stack = QStackedWidget(self)
         root.addWidget(self.stack)
 
-        # ---- idle --------------------------------------------------------
         self.page_idle = QWidget()
         self.stack.addWidget(self.page_idle)
 
-        # ---- submission (category + question + submissions progress) -----
+        # ---- submission: same header/divider/card layout as QuestionWidget --
         self.page_submit = QWidget()
-        lay = QVBoxLayout(self.page_submit)
-        lay.setContentsMargins(40, 32, 40, 32)
-        lay.setSpacing(14)
-        title = QLabel("FINAL QUESTION")
-        title.setObjectName("finalTitle")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(title)
-        self.category_label = QLabel("")
-        self.category_label.setObjectName("finalCategory")
-        self.category_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.category_label.setWordWrap(True)
-        lay.addWidget(self.category_label)
-        lay.addStretch(1)
-        self.question_label = QLabel("")
-        self.question_label.setObjectName("finalQuestion")
-        self.question_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.question_label.setWordWrap(True)
-        lay.addWidget(self.question_label, 1)
-        lay.addStretch(1)
+        self.category_label, self.tag_label, self.submit_card, submit_footer = (
+            self._build_card_stage(self.page_submit)
+        )
         self.submissions_label = QLabel("")
         self.submissions_label.setObjectName("finalProgress")
         self.submissions_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.submissions_label.setWordWrap(True)
-        lay.addWidget(self.submissions_label)
+        self.submissions_label.setTextFormat(Qt.TextFormat.PlainText)
+        submit_footer.addWidget(self.submissions_label)
         self.stack.addWidget(self.page_submit)
 
-        # ---- review ------------------------------------------------------
+        # ---- review: same card stage, answer on the card, team footer ------
         self.page_review = QWidget()
-        lay = QVBoxLayout(self.page_review)
-        lay.setContentsMargins(40, 28, 40, 32)
-        lay.setSpacing(10)
-        self.review_title = QLabel("FINAL QUESTION REVIEW")
-        self.review_title.setObjectName("finalReviewTitle")
-        self.review_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self.review_title)
-        self.review_progress = QLabel("")
-        self.review_progress.setObjectName("finalProgress")
-        self.review_progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self.review_progress)
+        (
+            self.review_category_label,
+            self.review_tag_label,
+            self.review_card,
+            review_footer,
+        ) = self._build_card_stage(self.page_review)
         self.review_team_label = QLabel("")
         self.review_team_label.setObjectName("finalCategory")
         self.review_team_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.review_team_label.setWordWrap(True)
-        lay.addWidget(self.review_team_label)
+        self.review_team_label.setTextFormat(Qt.TextFormat.PlainText)
+        review_footer.addWidget(self.review_team_label)
+        # Kept as a hidden label for API/tests; the visible footer merges the
+        # progress into the wager/score line instead of floating at the edge.
+        self.review_progress = QLabel("")
+        self.review_progress.setObjectName("finalProgress")
+        self.review_progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.review_progress.setTextFormat(Qt.TextFormat.PlainText)
+        self.review_progress.hide()
+        review_footer.addWidget(self.review_progress)
         self.review_wager_label = QLabel("")
         self.review_wager_label.setObjectName("metaLabel")
         self.review_wager_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.review_wager_label.setWordWrap(True)
-        lay.addWidget(self.review_wager_label)
-        lay.addStretch(1)
-        self.review_answer_label = QLabel("")
-        self.review_answer_label.setObjectName("finalQuestion")
-        self.review_answer_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.review_answer_label.setWordWrap(True)
-        lay.addWidget(self.review_answer_label, 1)
-        lay.addStretch(1)
+        self.review_wager_label.setTextFormat(Qt.TextFormat.PlainText)
+        review_footer.addWidget(self.review_wager_label)
         self.verdict_label = QLabel("")
         self.verdict_label.setObjectName("finalVerdict")
         self.verdict_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.verdict_label.setWordWrap(True)
-        lay.addWidget(self.verdict_label)
+        self.verdict_label.setTextFormat(Qt.TextFormat.PlainText)
+        review_footer.addWidget(self.verdict_label)
         self.stack.addWidget(self.page_review)
 
-        # ---- finished (winner / tie + standings) -------------------------
+        # ---- finished (winner / tie + standings) --------------------------
         self.page_finished = QWidget()
         lay = QVBoxLayout(self.page_finished)
         lay.setContentsMargins(40, 32, 40, 32)
@@ -134,44 +115,111 @@ class FinalDisplay(QWidget):
         lay.addStretch(1)
         self.stack.addWidget(self.page_finished)
 
-        for label in (
-            self.category_label,
-            self.question_label,
-            self.submissions_label,
-            self.review_title,
-            self.review_progress,
-            self.review_team_label,
-            self.review_wager_label,
-            self.review_answer_label,
-            self.verdict_label,
-            self.finish_title,
-            self.finish_winners,
-        ):
-            label.setTextFormat(Qt.TextFormat.PlainText)
+        self.finish_winners.setTextFormat(Qt.TextFormat.PlainText)
 
-        # ---- game signals ------------------------------------------------
         game.phase_changed.connect(lambda *_: self.refresh())
         game.session_changed.connect(lambda *_: self.refresh())
         game.fj_review_team.connect(self._on_review_team)
         game.fj_submissions_changed.connect(lambda *_: self.refresh())
         game.fj_judged.connect(self._on_judged)
         game.game_finished.connect(self._on_game_finished)
-
         self.refresh()
+
+    # ------------------------------------------------------------------
+    # construction helpers
+    # ------------------------------------------------------------------
+
+    def _build_card_stage(self, page: QWidget):
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(30, 18, 30, 20)
+        layout.setSpacing(0)
+
+        header = QWidget(page)
+        header.setFixedHeight(92)
+        header_lay = QVBoxLayout(header)
+        header_lay.setContentsMargins(0, 0, 0, 0)
+        header_lay.setSpacing(0)
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        row.addStretch(1)
+        category = QLabel("")
+        category.setObjectName("questionCategory")
+        category.setFont(theme.display_font(24))
+        category.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        category.setTextFormat(Qt.TextFormat.PlainText)
+        row.addWidget(category, 0, Qt.AlignmentFlag.AlignVCenter)
+        tag = QLabel("FINAL QUESTION")
+        tag.setObjectName("questionValue")
+        tag.setFont(theme.display_font(24))
+        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tag.setTextFormat(Qt.TextFormat.PlainText)
+        row.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addStretch(1)
+        header_lay.addStretch(1)
+        header_lay.addLayout(row)
+        header_lay.addStretch(1)
+        layout.addWidget(header)
+
+        layout.addSpacing(8)
+        divider = QWidget(page)
+        divider.setFixedHeight(2)
+        divider.setStyleSheet("background: rgba(247, 199, 126, 150); border: none;")
+        layout.addWidget(divider)
+        layout.addSpacing(8)
+
+        card = FlipCard(page)
+        layout.addWidget(card, 1)
+
+        footer = QVBoxLayout()
+        footer.setContentsMargins(0, 8, 0, 0)
+        footer.setSpacing(4)
+        layout.addLayout(footer)
+        return category, tag, card, footer
+
+    # ------------------------------------------------------------------
 
     def paintEvent(self, event):
         theme.paint_page_background(self)
 
     def set_scale(self, scale: float):
         self._scale = scale
+        for page in (self.page_submit, self.page_review):
+            page.layout().setContentsMargins(
+                int(round(30 * scale)),
+                int(round(18 * scale)),
+                int(round(30 * scale)),
+                int(round(20 * scale)),
+            )
+        meta_px = int(round(24 * scale))
+        meta_qss = (
+            f"color: {theme.ACCENT}; font-size: {meta_px}px; font-weight: 900;"
+        )
+        for label in (
+            self.category_label,
+            self.tag_label,
+            self.review_category_label,
+            self.review_tag_label,
+        ):
+            label.setStyleSheet(meta_qss)
+        self.submissions_label.setStyleSheet(
+            f"font-size: {int(round(22 * scale))}px; font-weight: 800;"
+        )
+        self.review_team_label.setStyleSheet(
+            f"font-size: {int(round(26 * scale))}px; color: {theme.ACCENT};"
+        )
+        self.review_progress.setStyleSheet(
+            f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
+        )
+        self.review_wager_label.setStyleSheet(
+            f"font-size: {int(round(18 * scale))}px; color: {theme.MUTED};"
+        )
+        self.verdict_label.setStyleSheet(
+            f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
+        )
         self.setStyleSheet(
             f"""
 QLabel#finalTitle {{ font-size: {int(round(44 * scale))}px; }}
 QLabel#finalCategory {{ font-size: {int(round(26 * scale))}px; }}
-QLabel#finalQuestion {{ font-size: {int(round(36 * scale))}px; }}
-QLabel#finalAnswer {{ font-size: {int(round(32 * scale))}px; }}
-QLabel#finalReviewTitle {{ font-size: {int(round(36 * scale))}px; }}
-QLabel#finalReviewText {{ font-size: {int(round(28 * scale))}px; }}
 QLabel#finalVerdict {{ font-size: {int(round(28 * scale))}px; }}
 QLabel#finalProgress {{ font-size: {int(round(18 * scale))}px; }}
 QLabel#finalWinners {{ font-size: {int(round(60 * scale))}px; }}
@@ -228,8 +276,9 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         fj = getattr(self.game.session, "final_jeopardy", None)
         category = fj.category if fj is not None else ""
         question = fj.question if fj is not None else ""
-        self.category_label.setText(category)
-        self.question_label.setText(question)
+        self.category_label.setText(category.upper())
+        self.submit_card.reset_front()
+        self.submit_card.set_front(question)
         total = len(getattr(self.game.session, "teams", []))
         got = len(self.game.fj_submissions)
         self.submissions_label.setText(f"{got} / {total} submitted")
@@ -238,8 +287,6 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         g = self.game
         info = self._review_info
         if info is None:
-            # Refresh was triggered without a fresh info (e.g. phase came
-            # back): rebuild the current row from game state.
             if 0 <= g.fj_review_index < len(g.fj_order):
                 team_id = g.fj_order[g.fj_review_index]
                 sub = g.fj_submissions.get(team_id)
@@ -256,14 +303,19 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         if info is None:
             self.stack.setCurrentWidget(self.page_idle)
             return
-        self.review_progress.setText(
-            f"Team {info['index'] + 1} of {info['total']}"
-        )
+        fj = getattr(g.session, "final_jeopardy", None)
+        category = fj.category if fj is not None else ""
+        self.review_category_label.setText(category.upper())
+        progress_text = f"Team {info['index'] + 1} of {info['total']}"
+        self.review_progress.setText(progress_text)
         self.review_team_label.setText(info["team_name"])
         wager = info["wager"]
         score = info.get("score", 0)
-        self.review_wager_label.setText(f"Wager {wager}  ·  Score {score}")
-        self.review_answer_label.setText(info["answer"])
+        self.review_wager_label.setText(
+            f"Wager {wager}  ·  Score {score}  ·  {progress_text}"
+        )
+        self.review_card.reset_front()
+        self.review_card.set_front(info["answer"])
         if self._verdict is True:
             self.verdict_label.setText("Correct")
             result = "correct"
