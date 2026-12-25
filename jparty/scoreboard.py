@@ -51,7 +51,7 @@ class _FusionScoreBox(QFrame):
         self.label.setObjectName("teamScore")
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(0, 0, 4, 0)
         lay.addWidget(self.label)
 
     def paintEvent(self, event):
@@ -242,11 +242,12 @@ class ScoreBoard(QWidget):
             box = _FusionScoreBox()
             box.compact = compact
             box.label.setProperty("negative", False)
+            box.layout().setContentsMargins(0, 0, 3 if compact else 4, 0)
             box.setMinimumWidth(int(round(box_w * scale)))
             box.setMinimumHeight(int(round(box_h * scale)))
             box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             score = box.label
-            base_font = 38 if compact else 52
+            base_font = int(round((38 if compact else 52) * scale))
             self._fusion_sizes[team.id] = base_font
             score.setStyleSheet(
                 self._fusion_label_style(False, compact, base_font, False)
@@ -340,10 +341,8 @@ class ScoreBoard(QWidget):
                         score_label.setProperty("negative", negative)
                     # Highlight + negative colour are both applied below on
                     # every refresh (cheap, and keeps the inline style exact).
-                    base = 38 if compact else 52
-                    size = self._fusion_sizes.get(
-                        team.id, int(round(base * self._scale))
-                    )
+                    base = int(round((38 if compact else 52) * self._scale))
+                    size = self._fusion_sizes.get(team.id, base)
                     score_label.setStyleSheet(
                         self._fusion_label_style(is_hl, compact, size, negative)
                     )
@@ -413,20 +412,35 @@ class ScoreBoard(QWidget):
 
     def _fit_all_fusion(self, scale: float) -> None:
         compact = bool(self.property("compact"))
-        base = int(round((38 if compact else 52) * scale))
-        minimum = max(10, int(round(12 * scale)))
+        base_size = max(8, int(round((38 if compact else 52) * scale)))
+        minimum = max(8, int(round(12 * scale)))
+        base_w = int(round((68 if compact else 112) * scale))
+        max_w = int(round((170 if compact else 240) * scale))
+        border = 3 if compact else 4
+        offset = 3 if compact else 4
+        pad_x = int(round((7 if compact else 10) * scale))
         for team_id, label in self._score_labels.items():
             text = label.text()
             card = self._cards.get(team_id)
-            if not text or card is None or card.width() <= 0:
+            box = self._score_boxes.get(team_id)
+            if not text or card is None or box is None:
                 continue
-            available = int(card.width() * (0.44 if compact else 0.46))
-            size = base
+            base_font = (
+                theme.display_font(base_size)
+                if compact
+                else theme.pixel_font(base_size)
+            )
+            natural = QFontMetrics(base_font).horizontalAdvance(text)
+            needed = natural + offset + 2 * (border + pad_x)
+            target_w = max(base_w, min(max_w, needed))
+            if box.minimumWidth() != target_w:
+                box.setMinimumWidth(target_w)
+            available = max(8, target_w - offset - 2 * (border + pad_x))
+            size = base_size
             while size > minimum:
-                if compact:
-                    font = theme.display_font(size)
-                else:
-                    font = theme.pixel_font(size)
+                font = (
+                    theme.display_font(size) if compact else theme.pixel_font(size)
+                )
                 if QFontMetrics(font).horizontalAdvance(text) <= available:
                     break
                 size -= 1

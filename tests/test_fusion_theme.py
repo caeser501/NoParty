@@ -88,6 +88,26 @@ def test_fusion_scoreboard_uses_pixel_tv_scores_and_negative_colour(fusion_env):
     board.deleteLater()
 
 
+def test_fusion_long_scores_fit_without_clipping(fusion_env):
+    from PyQt6.QtGui import QFontMetrics
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, _qapp = fusion_env
+    team = session.teams[0]
+    game.scores[team.id] = 123456
+    board = ScoreBoard(game)
+    board.resize(1800, 200)
+    board.show()
+    QTest.qWait(80)
+    box = board._score_boxes[team.id]
+    label = board._score_labels[team.id]
+    assert box.minimumWidth() > 112
+    font = theme.pixel_font(board._fusion_sizes[team.id])
+    assert QFontMetrics(font).horizontalAdvance(label.text()) <= box.minimumWidth()
+    board.close()
+    board.deleteLater()
+
+
 def test_fusion_question_stickers_follow_state(fusion_env):
     game, _controller, session, _qapp = fusion_env
     widget = QuestionWidget(game)

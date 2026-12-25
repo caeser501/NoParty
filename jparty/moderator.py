@@ -1362,8 +1362,8 @@ class ModeratorPanel(QWidget):
             card.setFrameShape(QFrame.Shape.StyledPanel)
         lay = QVBoxLayout(card)
         if theme.is_fusion():
-            lay.setContentsMargins(22, 5, 8, 5)
-            lay.setSpacing(3)
+            lay.setContentsMargins(22, 10, 8, 12)
+            lay.setSpacing(5)
         else:
             lay.setContentsMargins(8, 6, 8, 6)
             lay.setSpacing(4)
