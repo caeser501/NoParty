@@ -147,6 +147,37 @@ def test_fusion_question_stickers_follow_state(fusion_env):
     widget.deleteLater()
 
 
+def test_fusion_roster_stays_visible_without_players_and_after_disconnect(fusion_env):
+    from jparty.controller import Device
+
+    game, controller, session, qapp = fusion_env
+    welcome = WelcomeScreen(game)
+    welcome.set_scale(1.0)
+    welcome.show()
+    qapp.processEvents()
+    assert welcome.roster.height() >= 120
+    assert [label.text() for label in welcome.roster._name_labels.values()] == [
+        team.name for team in session.teams
+    ]
+    assert len(welcome.roster._empty_labels) == len(session.teams)
+    team = session.teams[0]
+    dev = Device("dev-test", "Alice", "t" * 32, team.id)
+    dev.ws = object()
+    controller.devices[dev.token] = dev
+    game.devices_changed.emit()
+    qapp.processEvents()
+    assert welcome.roster._user_labels[(team.id, dev.id)].text() == "Alice"
+    del controller.devices[dev.token]
+    game.devices_changed.emit()
+    qapp.processEvents()
+    assert welcome.roster.height() >= 120
+    assert team.name in [
+        label.text() for label in welcome.roster._name_labels.values()
+    ]
+    welcome.close()
+    welcome.deleteLater()
+
+
 def test_fusion_final_stickers_and_submitted_pill(fusion_env):
     game, _controller, _session, _qapp = fusion_env
     display = FinalDisplay(game)

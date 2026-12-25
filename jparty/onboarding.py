@@ -133,9 +133,11 @@ class TeamRosterWidget(QWidget):
 
     def _update_height(self) -> None:
         s = self._scale
-        if not self._cards or self._max_users <= 0:
+        if not self._cards:
             self.setFixedHeight(0)
             return
+        # Keep team boxes visible even before any phone joins (or after the
+        # last player disconnects), with an empty roster placeholder.
         rows = max(1, (self._max_users + 1) // 2)
         base = 122 if theme.is_fusion() else 88
         self.setFixedHeight(int(round((base + (rows - 1) * 30) * s)))
