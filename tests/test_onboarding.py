@@ -417,6 +417,7 @@ class TestBuzzerTestPage:
             if q.type == "text" and not q.boost
         )
         game.select_clue(q)
+        game.confirm_read()
         dev = _device(session.teams[0].id, "Alice")
         game.handle_event("buzz", {"device": dev})
         assert ("buzzer.wav", False) in sounds

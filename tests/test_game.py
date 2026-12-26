@@ -252,6 +252,7 @@ class TestLifecycle:
 
 def start_question(game, question):
     assert game.select_clue(question)
+    game.confirm_read()
     return question
 
 
@@ -269,6 +270,7 @@ class TestClueFlow:
         game.question_selected.connect(lambda question, board: selected.append((question, board)))
         assert game.select_clue(q)
         assert game.current_question is q
+        assert game.read_confirmed is False
         assert controller.buzz_open is True
         assert media.loaded == [q.id]
         assert selected == [(q, game.session.boards[0])]
@@ -312,6 +314,158 @@ class TestClueFlow:
         game, controller, media = env
         start(env)
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.buzz_team_id is None
+
+    def test_buzz_before_read_confirmed_is_held(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        winners = []
+        game.buzz_winner.connect(lambda team, name: winners.append((team, name)))
+        pending_events = []
+        game.pending_buzz_changed.connect(lambda: pending_events.append(True))
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.buzz_team_id is None
+        assert game.read_confirmed is False
+        assert game.pending_buzz is not None
+        assert game.pending_buzz.team_id == TEAM_A
+        assert media.paused is True
+        assert controller.buzz_open is True
+        assert winners == []
+        assert pending_events == [True]
+
+    def test_confirm_read_resolves_pending_buzz(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        winners = []
+        game.buzz_winner.connect(lambda team, name: winners.append((team, name)))
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.pending_buzz is not None
+        read_events = []
+        game.read_confirmed_changed.connect(lambda: read_events.append(True))
+        game.confirm_read()
+        assert game.read_confirmed is True
+        assert game.pending_buzz is None
+        assert game.buzz_team_id == TEAM_A
+        assert game.buzz_device_name == "Alice"
+        assert media.paused is True
+        assert controller.buzz_open is False
+        assert winners == [(TEAM_A, "Alice")]
+        assert read_events == [True]
+
+    def test_confirm_read_without_buzz_just_marks_read(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        game.confirm_read()
+        assert game.read_confirmed is True
+        assert game.buzz_team_id is None
+        assert controller.buzz_open is True
+        game.confirm_read()
+        assert game.read_confirmed is True
+
+    def test_confirm_read_ignored_without_question(self, env):
+        game, controller, media = env
+        start(env)
+        game.confirm_read()
+        assert game.read_confirmed is False
+
+    def test_buzz_after_read_confirmed_claims_floor(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        game.confirm_read()
+        game.handle_event("buzz", {"device": device("Bob", TEAM_B)})
+        assert game.buzz_team_id == TEAM_B
+        assert game.pending_buzz is None
+        assert media.paused is True
+        assert controller.buzz_open is False
+
+    def test_media_question_pending_buzz_pauses_media(self, env):
+        game, controller, media = env
+        start(env)
+        q = next(
+            clue
+            for cat in game.session.boards[0].categories
+            for clue in cat.questions
+            if clue.type != "text" and not clue.boost
+        )
+        game.select_clue(q)
+        assert game.read_confirmed is False
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.pending_buzz is not None
+        assert media.paused is True
+        assert game.question_visible is True
+        game.confirm_read()
+        assert game.buzz_team_id == TEAM_A
+        assert media.paused is True
+        assert controller.buzz_open is False
+
+    def test_boost_question_starts_read_confirmed(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(boost_clue(game))
+        assert game.read_confirmed is True
+        assert game.pending_buzz is None
+
+    def test_cancel_boost_requires_read_confirmation(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(boost_clue(game))
+        game.assign_boost(TEAM_B)
+        game.cancel_boost()
+        assert game.read_confirmed is False
+        game.handle_event("buzz", {"device": device("Cara", TEAM_C)})
+        assert game.buzz_team_id is None
+        assert game.pending_buzz is not None
+        assert media.paused is True
+        game.confirm_read()
+        assert game.buzz_team_id == TEAM_C
+        assert controller.buzz_open is False
+
+    def test_forget_team_pending_buzz_releases_controller_lock(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.pending_buzz is not None
+        game.forget_team(TEAM_A)
+        assert game.pending_buzz is None
+        assert controller.buzz_open is True
+        assert controller.calls_of("open_buzzers")
+        assert media.paused is False
+        game.confirm_read()
+        assert game.buzz_team_id is None
+
+    def test_kick_releases_pending_buzz(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        alice = device("Alice", TEAM_A)
+        released = []
+        game.buzz_released.connect(lambda: released.append(True))
+        game.handle_event("buzz", {"device": alice})
+        assert game.pending_buzz is not None
+        game.handle_device_kicked(alice.id)
+        assert game.pending_buzz is None
+        assert controller.clear_buzz_winner_calls == 1
+        assert media.paused is False
+        assert len(released) == 1
+        game.confirm_read()
+        assert game.buzz_team_id is None
+
+    def test_reveal_answer_clears_pending_buzz(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.pending_buzz is not None
+        game.reveal_answer()
+        assert game.pending_buzz is None
+        assert game.answer_revealed is True
+        assert media.paused is False
+        game.confirm_read()
         assert game.buzz_team_id is None
 
 
@@ -1067,6 +1221,8 @@ class TestAuditRegressions:
         assert controller.buzz_open is True
         assert controller.allowed_team_ids is None
         # the cancelled boost clue plays as a normal clue for anyone
+        assert game.read_confirmed is False
+        game.confirm_read()
         game.handle_event("buzz", {"device": device("Cara", TEAM_C)})
         assert game.buzz_team_id == TEAM_C
         game.resolve_answer(True)
@@ -1192,6 +1348,7 @@ class TestAuditRegressions:
     def test_kick_releases_active_buzz(self, env):
         game, controller, media = start(env)
         game.select_clue(first_clue(game))
+        game.confirm_read()
         released = []
         game.buzz_released.connect(lambda: released.append(True))
         alice = device("Alice", TEAM_A)
@@ -1263,6 +1420,7 @@ class TestAuditRegressions:
     def test_resolve_resumes_buzz_paused_media(self, env):
         game, controller, media = start(env)
         game.select_clue(first_clue(game))
+        game.confirm_read()
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         assert media.paused is True
         game.resolve_answer(True)
@@ -1272,6 +1430,7 @@ class TestAuditRegressions:
         game, controller, media = start(env)
         game.select_clue(first_clue(game))
         game.pause_media()  # host paused before the buzz
+        game.confirm_read()
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         game.resolve_answer(False)
         assert media.paused is True
@@ -1279,6 +1438,7 @@ class TestAuditRegressions:
     def test_host_transport_during_answering_clears_buzz_pause_flag(self, env):
         game, controller, media = start(env)
         game.select_clue(first_clue(game))
+        game.confirm_read()
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         game.resume_media()  # host resumes the buzz-paused media
         game.pause_media()   # host pauses again

@@ -173,18 +173,28 @@ class TestBuzzerToggle:
 
 
 class TestClueControls:
-    def test_clue_controls_have_no_question_read_button(self, env):
+    def test_question_read_button_confirm_and_disable(self, env):
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         assert game.select_clue(q)
         panel._refresh()
-        assert not hasattr(panel, "_read_btn")
+        assert not panel._read_btn.isHidden()
+        assert panel._read_btn.isEnabled()
+        assert panel._read_btn.text() == "Question read"
+        assert "Question read" in panel._clue_status.text()
         assert q.question in panel._clue_text.text()
         assert q.answer in panel._answer_label.text()
         assert not panel._correct_btn.isEnabled()
         assert not panel._wrong_btn.isEnabled()
 
-    def test_judging_buttons_enabled_only_after_buzz(self, env):
+        panel._on_read_clicked()
+        assert game.read_confirmed is True
+        assert not panel._read_btn.isEnabled()
+        assert panel._read_btn.text() == "Question read"
+        assert panel._read_btn.toolTip() == "Question reading confirmed"
+        assert q.question in panel._clue_text.text()
+
+    def test_judging_buttons_enabled_only_after_read_then_buzz(self, env):
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         game.select_clue(q)
@@ -192,6 +202,13 @@ class TestClueControls:
         assert not panel._correct_btn.isEnabled()
         game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
         panel._refresh()
+        assert game.pending_buzz is not None
+        assert not panel._correct_btn.isEnabled()
+        assert not panel._wrong_btn.isEnabled()
+        assert "Question read" in panel._clue_status.text()
+        assert not panel._buzzer_btn.isEnabled()
+        panel._on_read_clicked()
+        assert game.buzz_team_id == "quokkas"
         assert panel._correct_btn.isEnabled()
         assert panel._wrong_btn.isEnabled()
         panel._judge_clue(True)
@@ -203,6 +220,7 @@ class TestClueControls:
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         game.select_clue(q)
+        game.confirm_read()
         game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
         panel._refresh()
         panel._judge_clue(False)
@@ -222,6 +240,7 @@ class TestClueControls:
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         game.select_clue(q)
+        game.confirm_read()
         game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
         panel._refresh()
         panel._judge_clue(False)
@@ -233,6 +252,13 @@ class TestClueControls:
         panel._on_toggle_buzzers()
         assert controller.buzz_open is True
         assert controller.allowed_team_ids == {"snackpack", "narwhals"}
+
+    def test_read_button_hidden_for_boost_question(self, env):
+        game, controller, media, panel = play(env)
+        game.select_clue(boost_clue(game.session))
+        panel._refresh()
+        assert panel._read_btn.isHidden()
+        assert game.read_confirmed is True
 
     def test_close_clue_returns_to_board(self, env):
         game, controller, media, panel = play(env)

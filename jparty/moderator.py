@@ -2,7 +2,7 @@
 
 One dockable widget that gives the host everything needed to run a game:
 
-* clue flow - judge correct/wrong, close clue;
+* clue flow - confirm the question was read, judge correct/wrong, close clue;
 * boost flow - assign the current boost clue to a team / cancel it;
 * Final Jeopardy - start submissions, start the ascending-score review,
   judge each team, advance to the next team;
@@ -354,6 +354,12 @@ class ModeratorPanel(QWidget):
             )
             clue_lay.setAlignment(self._clue_status, Qt.AlignmentFlag.AlignLeft)
 
+        self._read_btn = _icon(QPushButton("Question read"), "check")
+        self._read_btn.setToolTip(
+            "Confirm the question has been read aloud (or press Space)"
+        )
+        self._read_btn.clicked.connect(self._on_read_clicked)
+        add_balanced_button_row(clue_lay, self._read_btn)
         self._close_btn = _icon(QPushButton("Close question"), "back")
         self._close_btn.clicked.connect(self._on_close_clue)
         self._reveal_btn = _icon(QPushButton("Show answer"), "eye")
@@ -574,6 +580,8 @@ class ModeratorPanel(QWidget):
         g.teams_changed.connect(self._refresh)
         g.question_selected.connect(self._on_question_selected)
         g.question_visibility_changed.connect(self._refresh)
+        g.read_confirmed_changed.connect(self._refresh)
+        g.pending_buzz_changed.connect(self._refresh)
         g.answer_revealed_changed.connect(self._refresh)
         g.join_screen_changed.connect(self._refresh)
         g.media_state_changed.connect(self._refresh)
@@ -655,6 +663,14 @@ class ModeratorPanel(QWidget):
 
     def _on_reveal_answer(self):
         self.game.reveal_answer()
+        self._refresh()
+
+    def _on_read_clicked(self):
+        self.confirm_read()
+
+    def confirm_read(self):
+        """Confirm the current question was read and refresh the panel."""
+        self.game.confirm_read()
         self._refresh()
 
     def _on_toggle_qr(self):
@@ -749,6 +765,12 @@ class ModeratorPanel(QWidget):
         if getattr(g, "buzzer_test_active", False):
             g.moderator_note.emit(
                 "Stop the buzzer test before toggling buzzers."
+            )
+            self._refresh()
+            return
+        if getattr(g, "pending_buzz", None) is not None:
+            g.moderator_note.emit(
+                "A buzz is locked in - confirm the question was read first."
             )
             self._refresh()
             return
@@ -1047,6 +1069,24 @@ class ModeratorPanel(QWidget):
             self._clue_status.setText(self._clue_status_text(g, q))
         self._style_clue_status()
 
+        is_boost = (
+            q is not None and q.boost and playing and not g._boost_cancelled
+        )
+        show_read = (
+            q is not None
+            and playing
+            and not is_boost
+            and not g.answer_revealed
+        )
+        self._read_btn.setVisible(show_read)
+        self._read_btn.setEnabled(show_read and not g.read_confirmed)
+        self._read_btn.setText("Question read")
+        self._read_btn.setToolTip(
+            "Question reading confirmed"
+            if g.read_confirmed
+            else "Confirm the question has been read aloud (or press Space)"
+        )
+
         can_judge = (
             q is not None
             and g.buzz_team_id is not None
@@ -1060,9 +1100,6 @@ class ModeratorPanel(QWidget):
             q is not None and not g.answer_revealed and g.question_visible
         )
 
-        is_boost = (
-            q is not None and q.boost and playing and not g._boost_cancelled
-        )
         for widget in self._boost_row_widgets:
             widget.setVisible(is_boost)
         if not is_boost:
@@ -1126,6 +1163,8 @@ class ModeratorPanel(QWidget):
         self._reveal_btn.setVisible(False)
         self._correct_btn.setVisible(reviewing)
         self._wrong_btn.setVisible(reviewing)
+        self._read_btn.hide()
+        self._read_btn.setEnabled(False)
         not_started = phase is Phase.FINAL and not getattr(g, "_review_started", False)
         self._start_review_btn.setVisible(not_started)
         self._start_review_btn.setEnabled(not_started)
@@ -1169,6 +1208,8 @@ class ModeratorPanel(QWidget):
             bg = theme.MINT
         elif text == "Buzzers closed.":
             bg = theme.CREAM
+        elif "Question read" in text or "reading was confirmed" in text:
+            bg = theme.YELLOW
         else:
             bg = theme.PAPER
         self._clue_status.setStyleSheet(
@@ -1212,6 +1253,16 @@ class ModeratorPanel(QWidget):
                 )
             return (
                 f"Boost wager {g.active_wager} by {name} - press Reveal question."
+            )
+        if g.pending_buzz is not None:
+            name = getattr(g.pending_buzz, "name", "A player")
+            return (
+                f"{name} buzzed before the reading was confirmed - press "
+                "Question read or Space to continue."
+            )
+        if not g.read_confirmed:
+            return (
+                "Read the question - press Question read or Space when done."
             )
         if g.buzz_team_id is not None:
             text = f"{g.team_name(g.buzz_team_id)} buzzed ({g.buzz_device_name})."
@@ -1300,7 +1351,11 @@ class ModeratorPanel(QWidget):
         self._qr_btn.setText(
             "Hide join QR" if g.join_screen_requested else "Show join QR"
         )
-        self._buzzer_btn.setEnabled(g.phase is Phase.PLAYING and not testing)
+        self._buzzer_btn.setEnabled(
+            g.phase is Phase.PLAYING
+            and not testing
+            and getattr(g, "pending_buzz", None) is None
+        )
         self._buzzer_btn.setText(
             "Open buzzers"
             if testing or not self.controller.buzz_open

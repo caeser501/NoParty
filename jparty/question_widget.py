@@ -3,10 +3,10 @@
 Shows the question inside a large card on the page: the card scales up from
 the selected board pill, displays the question text (and shared media), then
 shows the answer on reveal. Text answers flip the card; media answers stay
-visible with a compact answer caption beneath them. Normal questions are
-visible immediately; boost questions stay hidden (with their media) until the
-wager is accepted and the host reveals the question. Any buzz pauses
-media/effects immediately.
+visible with a compact answer caption beneath them. A text question that gets a
+buzz before the host confirms the reading hides its text until confirmation. Normal questions are visible immediately; boost questions stay
+hidden (with their media) until the wager is accepted and the host reveals the
+question. Any buzz pauses media/effects immediately.
 """
 
 from __future__ import annotations
@@ -45,6 +45,8 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty import theme
+
+PENDING_BUZZ_TEXT = "Buzz locked in - question hidden!"
 
 
 def _wrap_text(text: str, metrics: QFontMetrics, max_width: int) -> list[str]:
@@ -811,6 +813,8 @@ class QuestionWidget(QWidget):
         game.question_selected.connect(self._on_question_selected)
         game.question_closed.connect(self._on_question_closed)
         game.question_visibility_changed.connect(self.refresh)
+        game.read_confirmed_changed.connect(self.refresh)
+        game.pending_buzz_changed.connect(self.refresh)
         game.buzz_winner.connect(lambda *_: self.refresh())
         game.answer_resolved.connect(self._on_answer_resolved)
         game.answer_revealed_changed.connect(self.refresh)
@@ -1052,6 +1056,12 @@ class QuestionWidget(QWidget):
         # Boost questions stay hidden until the wager is in and the host
         # reveals the question; all other questions are visible immediately.
         visible = bool(getattr(g, "question_visible", True))
+        pending_text_hidden = (
+            q.type == "text"
+            and not getattr(g, "read_confirmed", True)
+            and getattr(g, "pending_buzz", None) is not None
+        )
+        visible = visible and not pending_text_hidden
         self._sync_media_visibility()
         self.question_label.setText(q.question if visible else "")
         self.answer_label.setText(q.answer if g.answer_revealed else "")
@@ -1064,6 +1074,10 @@ class QuestionWidget(QWidget):
             front_text = "BOOST"
         elif q.type != "text":
             front_text = ""
+        elif pending_text_hidden:
+            # Keep the question hidden, but show a clear held-buzz state on
+            # both themes instead of an empty card face.
+            front_text = PENDING_BUZZ_TEXT
         else:
             front_text = q.question if visible else ""
 
@@ -1120,6 +1134,13 @@ class QuestionWidget(QWidget):
         elif g.last_judgment is False:
             status = "Wrong"
             result = "wrong"
+        elif (
+            q.type != "text"
+            and not g.answer_revealed
+            and not getattr(g, "read_confirmed", True)
+            and getattr(g, "pending_buzz", None) is not None
+        ):
+            status = "Buzz locked in - waiting for host"
         self.status_label.setText(status)
         self.status_label.setVisible(bool(status))
         self._set_result_property(result)
@@ -1147,7 +1168,10 @@ class QuestionWidget(QWidget):
             return
         if g.answer_revealed:
             self.card.set_sticker("ANSWER!", theme.YELLOW)
-        elif getattr(g, "buzz_team_id", None) is not None:
+        elif (
+            getattr(g, "buzz_team_id", None) is not None
+            or getattr(g, "pending_buzz", None) is not None
+        ):
             boost_floor = bool(
                 getattr(q, "boost", False)
                 and not getattr(g, "_boost_cancelled", False)

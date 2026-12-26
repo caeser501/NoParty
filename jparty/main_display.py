@@ -9,18 +9,24 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -391,10 +397,61 @@ class HostWindow(QMainWindow):
         game.fj_review_team.connect(lambda *_: self._refresh_header())
         game.game_finished.connect(lambda *_: self._refresh_header())
         game.stage_changed.connect(self.sync)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
         self.sync()
 
     # ------------------------------------------------------------------
+
+    def _confirm_read_shortcut_allowed(self) -> bool:
+        g = self.game
+        if QApplication.activeModalWidget() is not None:
+            return False
+        focus = QApplication.focusWidget()
+        if isinstance(
+            focus,
+            (
+                QLineEdit,
+                QTextEdit,
+                QPlainTextEdit,
+                QAbstractSpinBox,
+                QComboBox,
+            ),
+        ):
+            return False
+        if focus is not None:
+            if focus.window() is not self:
+                return False
+        elif QApplication.activeWindow() is not self:
+            return False
+        q = g.current_question
+        return bool(
+            g.phase is Phase.PLAYING
+            and q is not None
+            and not getattr(g, "read_confirmed", True)
+            and not (q.boost and not g._boost_cancelled)
+            and not g.answer_revealed
+        )
+
+    def confirm_read_shortcut(self) -> bool:
+        """Confirm the current question reading when Space is available."""
+        if not self._confirm_read_shortcut_allowed():
+            return False
+        self.moderator.confirm_read()
+        return True
+
+    def eventFilter(self, obj, event):
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and event.key() == Qt.Key.Key_Space
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and self.confirm_read_shortcut()
+        ):
+            event.accept()
+            return True
+        return super().eventFilter(obj, event)
 
     @property
     def current_page(self) -> str:
@@ -511,5 +568,8 @@ class HostWindow(QMainWindow):
             self.board_widget.clear()
 
     def closeEvent(self, event):
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
         self.closing.emit()
         super().closeEvent(event)

@@ -730,12 +730,34 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert display.current_page == "question"
     assert display.question_widget.question_label.text() == q1.question
     assert c.buzz_open is True
+    assert game.read_confirmed is False
+    assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
     assert panel._correct_btn.isEnabled() is False
     assert panel._wrong_btn.isEnabled() is False
 
+    # Early buzz before the reading is confirmed: held, text hidden, media
+    # paused, and judging stays disabled until the host confirms the reading.
     alice.send({"type": "buzz"})
     assert alice.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
-    night.wait_for(lambda: game.buzz_team_id == "alpha", message="Alice to buzz in")
+    night.wait_for(
+        lambda: game.pending_buzz is not None,
+        message="Alice early buzz to be held",
+    )
+    assert game.buzz_team_id is None
+    assert display.question_widget.question_label.text() == ""
+    assert (
+        display.question_widget.card._front
+        == "Buzz locked in - question hidden!"
+    )
+    assert panel._correct_btn.isEnabled() is False
+    assert panel._wrong_btn.isEnabled() is False
+
+    _click(panel._read_btn, qapp, visible=True)
+    night.wait_for(lambda: game.buzz_team_id == "alpha", message="Alice to get floor")
+    assert game.read_confirmed is True
+    assert game.pending_buzz is None
+    assert display.question_widget.question_label.text() == q1.question
+    assert panel._read_btn.isEnabled() is False
     assert game.buzz_device_name == "Alice"
     assert game.buzz_device_id == c.devices[token_a].id
     assert c.buzz_open is False
@@ -1008,9 +1030,11 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media._answer_caption.isHidden() is True
     assert panel._pause_btn.isEnabled() is False
     assert display.question_widget.answer_label.text() == ""
+    assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
 
     _click(panel._reveal_btn, qapp, visible=True)
     assert game.answer_revealed is True
+    assert panel._read_btn.isHidden() is True
     assert media._video_revealed is True
     assert media._image_label.isHidden() is True
     assert media._video_widget.isHidden() is False
@@ -1054,10 +1078,25 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     alice.drain()
     alice.send({"type": "buzz"})
     assert alice.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
+    night.wait_for(
+        lambda: game.pending_buzz is not None,
+        message="early media buzz to be held",
+    )
+    assert game.buzz_team_id is None
+    assert media.paused is True
+    assert media._video_revealed is False
+    assert media._video_widget.isHidden() is True
+    assert display.question_widget.status_label.text() == (
+        "Buzz locked in - waiting for host"
+    )
+    assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
+    assert panel._wrong_btn.isEnabled() is False
+    _click(panel._read_btn, qapp, visible=True)
     night.wait_for(lambda: game.buzz_team_id == "alpha", message="reveal buzz")
     assert media.paused is True
     assert media._video_revealed is False
     assert media._video_widget.isHidden() is True
+    assert display.question_widget.status_label.text() == ""
 
     # Wrong from the moderator panel: answer/video stay hidden.
     _click(panel._wrong_btn, qapp, visible=True)
@@ -1138,6 +1177,7 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     ]
     assert media._spotify_started is True
 
+    _click(panel._read_btn, qapp, visible=True)
     bob.drain()
     bob.send({"type": "buzz"})
     assert bob.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
@@ -1420,6 +1460,7 @@ def test_qtimer_poll_delivers_events_without_manual_poll(night):
 
     q1 = _question(night, "b1c1q1")
     _click(_card_for(host, q1), qapp, visible=True)
+    _click(panel._read_btn, qapp, visible=True)
     alice.send({"type": "buzz"})
     assert alice.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
     night.wait_for_timer(
@@ -1568,6 +1609,7 @@ def test_all_teams_locked_out_after_wrong_answers(night):
     _click(_card_for(host, q1), qapp, visible=True)
     assert game.current_question is q1
     assert c.buzz_open is True
+    _click(panel._read_btn, qapp, visible=True)
 
     controls = host.board_widget._controls
     locked = set()

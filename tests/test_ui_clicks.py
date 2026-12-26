@@ -43,6 +43,11 @@ def _click(widget, qapp):
     qapp.processEvents()
 
 
+def _confirm_read(ui):
+    _click(ui.panel._read_btn, ui.qapp)
+    assert ui.game.read_confirmed is True
+
+
 @pytest.fixture
 def ui(qapp, monkeypatch):
     monkeypatch.setattr("jparty.game.play_wave", lambda name: None)
@@ -281,10 +286,66 @@ class TestBoardAdvanceClicks:
 
 
 class TestJudgingClicks:
+    def test_question_read_button_click_confirms(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        assert ui.game.read_confirmed is False
+        assert not ui.panel._read_btn.isHidden()
+        assert ui.panel._read_btn.isEnabled()
+        assert ui.display.question_widget.question_label.text() == q.question
+        _confirm_read(ui)
+        assert not ui.panel._read_btn.isEnabled()
+        assert ui.panel._read_btn.text() == "Question read"
+        assert ui.panel._read_btn.toolTip() == "Question reading confirmed"
+        assert ui.display.question_widget.question_label.text() == q.question
+        _click(ui.panel._close_btn, ui.qapp)
+
+    def test_spacebar_confirms_read_after_early_buzz(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        team_id = ui.game.session.teams[0].id
+        ui.game.handle_event("buzz", {"device": _device(team_id, "Alice")})
+        ui.qapp.processEvents()
+        assert ui.game.pending_buzz is not None
+        assert ui.game.buzz_team_id is None
+        assert ui.display.question_widget.question_label.text() == ""
+        assert (
+            ui.display.question_widget.card._front
+            == "Buzz locked in - question hidden!"
+        )
+        assert not ui.panel._correct_btn.isEnabled()
+
+        ui.host.raise_()
+        ui.host.activateWindow()
+        ui.qapp.processEvents()
+        QTest.keyClick(ui.host, Qt.Key.Key_Space)
+        ui.qapp.processEvents()
+        assert ui.game.read_confirmed is True
+        assert ui.game.pending_buzz is None
+        assert ui.game.buzz_team_id == team_id
+        assert ui.display.question_widget.question_label.text() == q.question
+        assert ui.panel._correct_btn.isEnabled()
+        _click(ui.panel._close_btn, ui.qapp)
+
+    def test_spacebar_does_not_steal_typing_in_team_name(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        edit = ui.panel._add_team_edit
+        edit.setFocus()
+        QTest.keyClicks(edit, "Team Space")
+        ui.qapp.processEvents()
+        assert edit.text() == "Team Space"
+        assert ui.game.read_confirmed is False
+        _click(ui.panel._close_btn, ui.qapp)
+
     def test_wrong_answer_keeps_answer_hidden_then_show_answer_click(self, ui):
         _start_game_by_click(ui)
         q = _first_clue(ui.host, type_="text", boost=False)
         _click(_card_for(ui.host, q), ui.qapp)
+        _confirm_read(ui)
         team_id = ui.game.session.teams[0].id
         ui.game.handle_event("buzz", {"device": _device(team_id, "Alice")})
         ui.qapp.processEvents()
@@ -312,6 +373,7 @@ class TestJudgingClicks:
         _start_game_by_click(ui)
         q = _first_clue(ui.host, type_="text", boost=False)
         _click(_card_for(ui.host, q), ui.qapp)
+        _confirm_read(ui)
         team_a, team_b = [t.id for t in ui.game.session.teams[:2]]
         ui.game.handle_event("buzz", {"device": _device(team_a, "Alice")})
         _click(ui.panel._wrong_btn, ui.qapp)
@@ -503,6 +565,7 @@ class TestMediaAndBoostClicks:
         # 1) normal clue: wrong -> other team buzzes -> correct -> close
         q = _first_clue(ui.host, type_="text", boost=False)
         _click(_card_for(ui.host, q), ui.qapp)
+        _confirm_read(ui)
         team_a, team_b = [t.id for t in ui.game.session.teams[:2]]
         ui.game.handle_event("buzz", {"device": _device(team_a, "Alice")})
         _click(ui.panel._wrong_btn, ui.qapp)

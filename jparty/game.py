@@ -18,8 +18,11 @@ Clue flow (moderator-driven - there is no "player in control" logic):
    visible on the player display. Boost clues instead stay hidden (with
    their media paused) until the captain's wager is accepted and the host
    calls :meth:`Game.reveal_boost_question`.
-2. A buzz pauses all media/effects (buzz rule 2.3) and marks the winning
-   team; there is no read-confirmation step.
+2. The host confirms the question has been read (:meth:`Game.confirm_read`,
+   via the panel button or Space). A buzz before confirmation pauses
+   media/effects and is held; a text question also hides its text on the
+   player display until confirmation. Confirming hands the held buzz the
+   floor. After confirmation a buzz claims the floor normally.
 3. The host judges correct/wrong (:meth:`Game.resolve_answer`):
    ``+value`` / ``-value`` (negative scoring), or ``±wager`` for a resolved
    boost question.
@@ -90,6 +93,8 @@ class Game(QObject):
     phase_changed = pyqtSignal(str)          # Phase value
     question_selected = pyqtSignal(object, object)  # (Question, Board|None)
     question_visibility_changed = pyqtSignal()  # boost question shown/hidden
+    read_confirmed_changed = pyqtSignal()    # question reading confirmed
+    pending_buzz_changed = pyqtSignal()      # pre-read buzz held/released
     join_screen_changed = pyqtSignal()       # host shows/hides the join QR screen
     media_state_changed = pyqtSignal()       # pause/resume/stop/replay state
     answer_revealed_changed = pyqtSignal()   # host revealed the answer
@@ -142,6 +147,8 @@ class Game(QObject):
 
         # current clue
         self.current_question = None
+        self.read_confirmed = False
+        self.pending_buzz = None         # Device that buzzed pre-confirmation
         self.buzz_team_id: str | None = None
         self.buzz_device_name: str | None = None
         self.buzz_device_id: str | None = None
@@ -647,6 +654,10 @@ class Game(QObject):
         question._played = True  # consumed the moment it is picked
         self._question_opened = True
         self.current_question = question
+        # Boost clues never accept phone buzzes; normal clues start unread and
+        # wait for the host's confirm_read (button or Space) before a buzz wins.
+        self.read_confirmed = bool(question.boost)
+        self.pending_buzz = None
         self.answered = False
         self.locked_out_team_ids = set()
         self.awaiting_rebuzz = False
@@ -682,6 +693,22 @@ class Game(QObject):
             self.controller.open_buzzers()
         self.question_selected.emit(question, board)
         return True
+
+    def confirm_read(self):
+        """Host confirms the question has been read aloud."""
+        if self.current_question is None or self.phase is not Phase.PLAYING:
+            return
+        if self.read_confirmed:
+            return
+        self.read_confirmed = True
+        self.read_confirmed_changed.emit()
+        device = self.pending_buzz
+        if device is not None:
+            # Someone buzzed before the reading was confirmed: release the
+            # held buzz to that team now that the reading is confirmed.
+            self.pending_buzz = None
+            self.pending_buzz_changed.emit()
+            self._start_answering(device)
 
     def replay_question(self, question) -> bool:
         """Reopen an already-played question on the current board."""
@@ -722,7 +749,13 @@ class Game(QObject):
         self.controller.close_prompts()
         self.boost_team_id = None
         self.active_wager = None
+        had_pending = self.pending_buzz is not None
+        self.pending_buzz = None
         self._boost_cancelled = True
+        self.read_confirmed = False
+        self.read_confirmed_changed.emit()
+        if had_pending:
+            self.pending_buzz_changed.emit()
         self.controller.open_buzzers()
         self._media_paused_by_buzz = False
         try:
@@ -836,6 +869,10 @@ class Game(QObject):
         self.buzz_team_id = None
         self.buzz_device_name = None
         self.buzz_device_id = None
+        had_pending = self.pending_buzz is not None
+        self.pending_buzz = None
+        if had_pending:
+            self.pending_buzz_changed.emit()
         self.controller.close_buzzers()
         self.controller.close_prompts()
         self._resume_buzz_paused_media()
@@ -990,6 +1027,11 @@ class Game(QObject):
 
     def _teardown_question(self):
         self.current_question = None
+        self.read_confirmed = False
+        had_pending = self.pending_buzz is not None
+        self.pending_buzz = None
+        if had_pending:
+            self.pending_buzz_changed.emit()
         self.buzz_team_id = None
         self.buzz_device_name = None
         self.buzz_device_id = None
@@ -1034,6 +1076,10 @@ class Game(QObject):
         self.locked_out_team_ids.discard(team_id)
         was_buzz = self.buzz_team_id == team_id
         was_boost = self.boost_team_id == team_id
+        was_pending = (
+            self.pending_buzz is not None
+            and self.pending_buzz.team_id == team_id
+        )
         if was_buzz:
             self.buzz_team_id = None
             self.buzz_device_name = None
@@ -1042,6 +1088,9 @@ class Game(QObject):
             self.controller.close_prompts()
             self.boost_team_id = None
             self.active_wager = None
+        if was_pending:
+            self.pending_buzz = None
+            self.pending_buzz_changed.emit()
 
         if (
             self.phase is Phase.PLAYING
@@ -1051,18 +1100,19 @@ class Game(QObject):
             and (
                 was_buzz
                 or was_boost
+                or was_pending
                 or (
                     (locked_was or self.awaiting_rebuzz)
                     and self.controller.buzz_open
                 )
             )
         ):
-            if was_buzz:
+            if was_buzz or was_pending:
                 self._resume_buzz_paused_media()
             self._reopen_buzzers_for_current_question()
         if was_boost:
             self.boost_cancelled.emit()
-        if was_buzz:
+        if was_buzz or was_pending:
             self.buzz_released.emit()
         if (
             self.phase is Phase.FINAL
@@ -1147,11 +1197,23 @@ class Game(QObject):
         self.media_state_changed.emit()
 
     def handle_device_kicked(self, device_id: str | None):
-        """Release an active buzz when the host kicks that device."""
+        """Release an active or pre-read buzz when the host kicks that device."""
         if not device_id or self.phase is not Phase.PLAYING:
             return
         if self.current_question is None or self.answered:
             return
+        if self.pending_buzz is not None and getattr(
+            self.pending_buzz, "id", None
+        ) == device_id:
+            self.pending_buzz = None
+            self.pending_buzz_changed.emit()
+            self._resume_buzz_paused_media()
+            if self.buzz_team_id is None:
+                self.controller.clear_buzz_winner()
+                self.moderator_note.emit(
+                    "Held buzz released - the kicked device is out."
+                )
+                self.buzz_released.emit()
         if self.buzz_device_id == device_id and self.buzz_team_id is not None:
             was_boost_floor = (
                 self.current_question is not None
@@ -1301,12 +1363,22 @@ class Game(QObject):
             return
         if self.buzz_team_id is not None or self.answered:
             return  # already resolved (controller gates too)
+        if self.pending_buzz is not None:
+            return  # first pre-read buzz already held
         if device.team_id in self.locked_out_team_ids:
             return  # answered wrong on this clue already
         question = self.current_question
         if question.boost and not self._boost_cancelled:
             # A boost question never accepts a phone buzz: the assigned team
             # gets the floor directly when its captain's wager is accepted.
+            return
+        if not self.read_confirmed:
+            # Hold the buzz until the host confirms the reading. Media pauses
+            # immediately (buzz rule 2.3); the player display also hides text
+            # questions until confirmation.
+            self._pause_media_for_buzz()
+            self.pending_buzz = device
+            self.pending_buzz_changed.emit()
             return
         self._start_answering(device)
 

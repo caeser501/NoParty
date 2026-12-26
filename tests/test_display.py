@@ -102,6 +102,7 @@ class TestQuestionWidget:
         do_play(game)
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
+        game.confirm_read()
         assert widget.question_label.text() == q.question
         assert q.boost is False
         assert widget.category_label.text() != ""
@@ -112,6 +113,52 @@ class TestQuestionWidget:
         assert widget.question_label.text() == q.question
         assert widget.status_label.text() == ""
         assert media.paused is True
+        widget.deleteLater()
+
+    def test_pending_buzz_hides_text_until_read_confirmed(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        assert widget.question_label.text() == q.question
+        game.handle_event("buzz", {"device": make_device()})
+        assert game.buzz_team_id is None
+        assert game.pending_buzz is not None
+        assert game.read_confirmed is False
+        assert widget.question_label.text() == ""
+        assert widget.card._front == "Buzz locked in - question hidden!"
+        assert media.paused is True
+        if widget.card.sticker is not None:
+            assert widget.card.sticker._text == "BUZZED IN!"
+
+        game.confirm_read()
+        assert game.pending_buzz is None
+        assert game.buzz_team_id == TEAM_A
+        assert widget.question_label.text() == q.question
+        assert widget.card._front == q.question
+        assert media.paused is True
+        widget.deleteLater()
+
+    def test_pending_buzz_keeps_media_visible(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="image")
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": make_device()})
+        assert game.pending_buzz is not None
+        assert game.read_confirmed is False
+        assert game.question_visible is True
+        assert media.isHidden() is False
+        assert media._image_label.isHidden() is False
+        assert media.paused is True
+        assert widget.status_label.text() == "Buzz locked in - waiting for host"
+        game.confirm_read()
+        assert game.buzz_team_id == TEAM_A
+        assert media.isHidden() is False
+        assert media.paused is True
+        assert widget.status_label.text() == ""
         widget.deleteLater()
 
     def test_boost_wager_assigns_floor_without_second_buzz(self, env):
@@ -152,6 +199,7 @@ class TestQuestionWidget:
         do_play(game)
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
+        game.confirm_read()
         alice = make_device("Alice", TEAM_A)
         game.handle_event("buzz", {"device": alice})
         assert game.buzz_team_id == TEAM_A
@@ -169,6 +217,7 @@ class TestQuestionWidget:
         do_play(game)
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
+        game.confirm_read()
         game.handle_event("buzz", {"device": make_device()})
         assert game.buzz_team_id == TEAM_A
         assert widget.status_label.text() == ""
@@ -239,6 +288,7 @@ class TestScoreBoard:
 
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
+        game.confirm_read()
         game.handle_event("buzz", {"device": make_device(team_id=TEAM_A)})
         assert board._cards[TEAM_A].property("highlight") is True
         assert board._cards[TEAM_B].property("highlight") is False
@@ -413,6 +463,7 @@ class TestWindows:
 
         q = first_clue(game.session, type_="text")
         game.select_clue(q)
+        game.confirm_read()
         assert win.current_page == "question"
         assert win.question_widget.question_label.text() == q.question
         game.handle_event("buzz", {"device": make_device()})
