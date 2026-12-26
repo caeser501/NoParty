@@ -123,7 +123,9 @@ class TestLobbyAndBoardClicks:
         _click(close, ui.qapp)
         assert ui.game.current_question is None
         assert ui.display.current_page == "board"
-        assert card.text == ""  # played card blanked
+        assert card.text == str(q.value)  # host shows greyed replay target
+        display_card = ui.display.board_widget.card_for_question(q)
+        assert display_card is not None and display_card.text == ""
 
     def test_board_value_font_stays_big_after_opening_and_closing(self, ui):
         _start_game_by_click(ui)

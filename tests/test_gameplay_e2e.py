@@ -807,7 +807,11 @@ def test_full_game_night_end_to_end(night):
     _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
     assert display.current_page == "board"
-    assert card1.text == ""
+    # Host keeps played questions visible as greyed-out replay targets;
+    # the player display strips them completely.
+    assert card1.text == str(q1.value)
+    display_card1 = display.board_widget.card_for_question(q1)
+    assert display_card1 is not None and display_card1.text == ""
     assert q1._played is True
     assert controls.isVisible() is False
 

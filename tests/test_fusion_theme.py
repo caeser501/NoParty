@@ -747,3 +747,186 @@ def test_fusion_tile_controls_respect_media_availability(fusion_env):
     assert not controls.pause_btn.isHidden()
     assert not controls.replay_btn.isHidden()
     controls.deleteLater()
+
+
+def test_fusion_flow_nav_icon_colors_match_button_text(fusion_env):
+    from collections import Counter
+
+    from PyQt6.QtGui import QImage
+
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, qapp = fusion_env
+    panel = ModeratorPanel(game, controller)
+    assert game.start_onboarding(list(session.boards))
+    panel._refresh()
+    qapp.processEvents()
+
+    def dominant_opaque_color(button):
+        img = button.icon().pixmap(24, 24).toImage().convertToFormat(
+            QImage.Format.Format_RGBA8888
+        )
+        counts = Counter()
+        for y in range(img.height()):
+            for x in range(img.width()):
+                c = img.pixelColor(x, y)
+                if c.alpha() == 255:
+                    counts[(c.red(), c.green(), c.blue())] += 1
+        return counts.most_common(1)[0][0]
+
+    ink = (16, 16, 20)
+    disabled = (0x7A, 0x74, 0x80)
+    # First onboarding page: Previous disabled, Next enabled.
+    assert not panel._prev_btn.isEnabled() and panel._next_btn.isEnabled()
+    assert dominant_opaque_color(panel._prev_btn) == disabled
+    assert dominant_opaque_color(panel._next_btn) == ink
+    # Next onboarding page: Previous enabled and black like its label text.
+    assert game.navigate_stage(1)
+    panel._refresh()
+    qapp.processEvents()
+    assert panel._prev_btn.isEnabled()
+    assert dominant_opaque_color(panel._prev_btn) == ink
+    # Final stage: Next disabled and gray like its disabled label text.
+    assert game.goto_stage("final")
+    panel._refresh()
+    qapp.processEvents()
+    assert not panel._next_btn.isEnabled()
+    assert dominant_opaque_color(panel._next_btn) == disabled
+    panel.deleteLater()
+
+
+def test_buzzer_cue_starts_immediately_and_phone_header_has_no_dash():
+    import wave
+    from pathlib import Path
+
+    import numpy as np
+
+    root = Path(__file__).resolve().parents[1]
+    with wave.open(str(root / "jparty" / "data" / "buzzer.wav"), "rb") as w:
+        assert w.getframerate() == 44100
+        assert w.getnchannels() == 2 and w.getsampwidth() == 2
+        sr = w.getframerate()
+        raw = w.readframes(w.getnframes())
+    audio = np.frombuffer(raw, dtype="<i2").reshape(-1, 2).astype(np.float32)
+    first_10ms = audio[: int(sr * 0.01)]
+    assert float(np.sqrt((first_10ms ** 2).mean())) > 100
+
+    js = (root / "jparty" / "buzzer" / "static" / "buzzer.js").read_text(
+        encoding="utf-8"
+    )
+    assert '"- " + msg.game_started' not in js
+    assert '"- " + msg.session' not in js
+    assert 'els.sessionLabel.textContent = msg.game_started || "";' in js
+    assert 'els.sessionLabel.textContent = msg.session || "";' in js
+
+
+def test_fusion_disconnected_player_grace_then_drop(fusion_env):
+    import time
+
+    from jparty.controller import Device
+    from jparty.onboarding import connected_devices
+
+    game, controller, session, qapp = fusion_env
+    team = session.teams[0]
+    dev = Device("dev-grace", "Alice", "g" * 32, team.id)
+    dev.ws = object()
+    controller.devices[dev.token] = dev
+    assert game.start_game([session.boards[0]])
+    welcome = WelcomeScreen(game)
+    welcome.set_scale(1.0)
+    welcome.show()
+    game.devices_changed.emit()
+    qapp.processEvents()
+    assert welcome.roster._user_labels[(team.id, dev.id)].text() == "Alice"
+
+    # Brief disconnect (phone lock): keep the player visible as offline.
+    dev.ws = None
+    dev.disconnected_at = time.monotonic()
+    game.devices_changed.emit()
+    qapp.processEvents()
+    label = welcome.roster._user_labels[(team.id, dev.id)]
+    assert label.text() == "Alice"
+    assert bool(label.property("offline")) is True
+    assert label.toolTip() == "offline - reconnecting"
+    assert connected_devices(game) == [dev]
+
+    # Still disconnected after the grace period: remove from roster + controller.
+    dev.disconnected_at -= 61
+    controller.poll_events()
+    qapp.processEvents()
+    assert dev.token not in controller.devices
+    assert (team.id, dev.id) not in welcome.roster._user_labels
+    empty = welcome.roster._empty_labels.get(team.id)
+    assert empty is not None and empty.text() == "No players yet"
+    welcome.close()
+    welcome.deleteLater()
+
+
+def test_fusion_host_played_question_is_greyed_and_replay_confirms(fusion_env):
+    from PyQt6.QtGui import QColor, QPalette
+
+    from jparty.board_widget import BoardWidget
+    from jparty.game import Phase
+
+    game, controller, session, qapp = fusion_env
+    board = session.boards[0]
+    q = board.categories[0].questions[0]
+    host = BoardWidget(game, host=True)
+    display = BoardWidget(game, host=False)
+    assert game.start_game([board])
+    host.load_board(board)
+    display.load_board(board)
+    qapp.processEvents()
+
+    assert game.select_clue(q)
+    qapp.processEvents()
+    host.refresh()
+    display.refresh()
+    qapp.processEvents()
+    game.close_question()
+    qapp.processEvents()
+    host.refresh()
+    display.refresh()
+    qapp.processEvents()
+
+    assert q._played is True
+    hcard = host.card_for_question(q)
+    dcard = display.card_for_question(q)
+    assert hcard is not None and dcard is not None
+    assert hcard.text == str(q.value)
+    assert dcard.text == ""
+    assert hcard._is_host_played()
+    assert (
+        hcard.label.palette().color(QPalette.ColorRole.WindowText)
+        == QColor(theme.DISABLED)
+    )
+    assert f"color: {theme.DISABLED};" in hcard.label.styleSheet()
+
+    prompts = []
+    host._confirm_replay_question = lambda question: prompts.append(question) or False
+    host._on_card_clicked(q)
+    assert prompts == [q]
+    assert game.current_question is None
+    assert q._played is True
+
+    host._confirm_replay_question = lambda question: prompts.append(question) or True
+    host._on_card_clicked(q)
+    assert prompts == [q, q]
+    assert game.current_question is q
+    assert game.phase is Phase.PLAYING
+    assert q._played is True
+    assert controller.buzz_open is True
+    host.refresh()
+    qapp.processEvents()
+    assert hcard.label.styleSheet() == ""
+
+    assert game.current_question is q
+    assert "currently open question" in host._replay_confirmation_text(q)
+    game.close_question()
+    assert game.current_question is None
+    assert "currently open question" not in host._replay_confirmation_text(q)
+    host.refresh()
+    qapp.processEvents()
+    assert hcard.text == str(q.value)
+    host.deleteLater()
+    display.deleteLater()

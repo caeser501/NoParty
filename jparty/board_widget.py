@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QWidget,
@@ -177,11 +178,14 @@ class QuestionCard(CardLabel):
         self._update_text()
         self.update()
 
+    def is_played(self):
+        return self._question is not None and getattr(self._question, "_played", False)
+
     def is_active(self):
-        return (
-            self._question is not None
-            and not getattr(self._question, "_played", False)
-        )
+        return self._question is not None and not self.is_played()
+
+    def _is_host_played(self):
+        return self.host and self.is_played() and not self.is_selected()
 
     def is_selected(self) -> bool:
         return bool(
@@ -192,12 +196,30 @@ class QuestionCard(CardLabel):
         )
 
     def _value_text(self):
-        if not self.is_active() and not self.is_selected():
+        if (
+            not self.is_active()
+            and not self.is_selected()
+            and not self._is_host_played()
+        ):
             return ""
         return f"{self._question.value}"
 
     def _update_text(self):
         self.label.setText(self._value_text())
+        palette = self.label.palette()
+        color = QColor(
+            theme.DISABLED
+            if self._is_host_played()
+            else (theme.INK if theme.is_fusion() else theme.TILE_TEXT)
+        )
+        if palette.color(QPalette.ColorRole.WindowText) != color:
+            palette.setColor(QPalette.ColorRole.WindowText, color)
+            self.label.setPalette(palette)
+        # Inline stylesheet is required in fusion because the base
+        # QWidget { color: INK } rule otherwise overrides the label palette.
+        want_style = f"color: {theme.DISABLED};" if self._is_host_played() else ""
+        if self.label.styleSheet() != want_style:
+            self.label.setStyleSheet(want_style)
         font = self.label.font()
         want_underline = bool(
             self.host
@@ -214,11 +236,25 @@ class QuestionCard(CardLabel):
         self.update()
 
     def paintEvent(self, event):
-        if not self.is_active() and not self.is_selected():
+        played_host = self._is_host_played()
+        if not self.is_active() and not self.is_selected() and not played_host:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if theme.is_fusion():
+            if played_host:
+                hovered = bool(self._hover)
+                fill = "#D6D0C3" if hovered else "#E3DDD0"
+                theme.hard_shadow_draw(
+                    painter,
+                    QRectF(self.rect()),
+                    fill,
+                    offset=4,
+                    border=3,
+                    shadow_color="#C4BEB1",
+                    border_color=theme.DISABLED,
+                )
+                return
             hovered = bool(self.host and (self._hover or self.is_selected()))
             fill = theme.YELLOW if hovered else theme.CREAM
             offset = 4 if self.host else 6
@@ -234,6 +270,13 @@ class QuestionCard(CardLabel):
             radius = rect.height() / 2
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
+        if played_host:
+            painter.fillPath(path, QColor(theme.PANEL))
+            pen = QPen(QColor(theme.DISABLED))
+            pen.setWidthF(1.2)
+            painter.setPen(pen)
+            painter.drawPath(path)
+            return
         gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         if self.host and (self._hover or self.is_selected()):
             gradient.setColorAt(0, QColor(theme.TILE_HOVER_TOP))
@@ -250,14 +293,14 @@ class QuestionCard(CardLabel):
     def mousePressEvent(self, event):
         if (
             self.host
-            and self.is_active()
+            and (self.is_active() or self._is_host_played())
             and event.button() == Qt.MouseButton.LeftButton
         ):
             self.clicked.emit(self._question)
         super().mousePressEvent(event)
 
     def enterEvent(self, event):
-        if self.host and self.is_active():
+        if self.host and (self.is_active() or self._is_host_played()):
             self._hover = True
             self._update_palette()
         super().enterEvent(event)
@@ -616,12 +659,43 @@ class BoardWidget(QWidget):
             card.clear_overlay()
             self._overlay_attached = False
 
+    def _replay_confirmation_text(self, question) -> str:
+        text = (
+            f"Replay this {question.value}-point question?\n\n"
+            f"{question.question}\n\n"
+            "It will be shown again with buzzers and scoring active. "
+            "Existing scores stay unchanged."
+        )
+        if self.game.current_question is not None:
+            text += (
+                "\n\nThe currently open question will be closed "
+                "without scoring."
+            )
+        return text
+
+    def _confirm_replay_question(self, question) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Replay question")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(self._replay_confirmation_text(question))
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box.exec() == QMessageBox.StandardButton.Yes
+
     def _on_card_clicked(self, question):
         if not self.host or question is None:
             return
         if self.game.phase is not Phase.PLAYING:
             return
         if getattr(question, "_played", False):
+            if self.game.current_question is question:
+                return
+            if not self._confirm_replay_question(question):
+                return
+            self.game.replay_question(question)
             return
         self.game.select_clue(question)
 

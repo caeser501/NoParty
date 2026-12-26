@@ -44,6 +44,7 @@ _CLASSIC_TOKENS = {
     "BORDER": "#5b36b0",
     "TEXT": "#f7e5c5",
     "MUTED": "#c9b4ea",
+    "DISABLED": "#a99bd4",
     "ACCENT": "#f7c77e",
     "ACCENT_2": "#8b3dff",
     "GOOD": "#7be08a",
@@ -81,6 +82,7 @@ _FUSION_TOKENS = {
     "BORDER": "#101014",
     "TEXT": "#101014",
     "MUTED": "#4A4450",
+    "DISABLED": "#7A7480",
     "ACCENT": "#101014",
     "ACCENT_2": "#FF5252",
     "GOOD": "#0B7A4B",
@@ -235,6 +237,7 @@ def hard_shadow_draw(
     offset: int = 6,
     border: int = 4,
     shadow_color: str | None = None,
+    border_color: str | None = None,
 ) -> None:
     """Paint a flat neobrutalist block with a hard offset shadow.
 
@@ -257,7 +260,7 @@ def hard_shadow_draw(
     b = max(1, int(border))
     bw = max(1, ow - off)
     bh = max(1, oh - off)
-    ink = QColor(INK)
+    ink = QColor(border_color) if border_color else QColor(INK)
     shadow_q = QColor(shadow_color) if shadow_color else ink
 
     painter.save()
@@ -435,6 +438,9 @@ QLabel#rosterUser {{
     color: {_CLASSIC_TOKENS['MUTED']};
     font-weight: 600;
 }}
+QLabel#rosterUser[offline="true"] {{
+    color: #8f86b8;
+}}
 QLabel#rosterUser[lit="true"] {{
     color: #1a1427;
     background: {_CLASSIC_TOKENS['ACCENT']};
@@ -456,6 +462,9 @@ QLabel#buzzerPlayerPill {{
     border: 1px solid {_CLASSIC_TOKENS['BORDER']};
     border-radius: 12px;
     font-weight: 800;
+}}
+QLabel#buzzerPlayerPill[offline="true"] {{
+    color: #8f86b8;
 }}
 QLabel#buzzerPlayerPill[lit="true"] {{
     background: {_CLASSIC_TOKENS['ACCENT']};
@@ -761,6 +770,9 @@ QLabel#rosterUser {{
     color: {_FUSION_TOKENS['INK']};
     font-weight: 700;
 }}
+QLabel#rosterUser[offline="true"] {{
+    color: {_FUSION_TOKENS['MUTED']};
+}}
 QLabel#rosterUser[lit="true"] {{
     color: {_FUSION_TOKENS['INK']};
     background: {_FUSION_TOKENS['YELLOW']};
@@ -783,6 +795,9 @@ QLabel#buzzerPlayerPill {{
     border-radius: 0;
     padding: 2px 8px;
     font-weight: 700;
+}}
+QLabel#buzzerPlayerPill[offline="true"] {{
+    color: {_FUSION_TOKENS['MUTED']};
 }}
 QLabel#buzzerPlayerPill[lit="true"] {{
     background: {_FUSION_TOKENS['YELLOW']};

@@ -341,6 +341,7 @@ class Game(QObject):
     def _enter_onboarding_page(self, index: int, direction: int = 0, emit: bool = True) -> bool:
         if self.phase is not Phase.ONBOARDING:
             return False
+        self._clear_join_screen()
         index = max(0, min(int(index), len(ONBOARDING_PAGES) - 1))
         if direction == 0 and index != self.onboarding_index:
             direction = 1 if index > self.onboarding_index else -1
@@ -367,6 +368,7 @@ class Game(QObject):
         return self._enter_onboarding_page(index, direction=direction)
 
     def _leave_onboarding_to_board(self, board_index: int, direction: int = 1) -> None:
+        self._clear_join_screen()
         self.controller.close_buzzers()
         self.onboarding_index = 0
         self.nav_direction = direction
@@ -681,6 +683,35 @@ class Game(QObject):
         self.question_selected.emit(question, board)
         return True
 
+    def replay_question(self, question) -> bool:
+        """Reopen an already-played question on the current board."""
+        if self.phase is not Phase.PLAYING or question is None:
+            return False
+        if not getattr(question, "_played", False):
+            return False
+        if self.current_question is question:
+            return False
+        board = self.current_board
+        if board is None or not any(
+            q is question
+            for category in board.categories
+            for q in category.questions
+        ):
+            return False
+        if self.buzzer_test_active:
+            self.moderator_note.emit(
+                "Stop the buzzer test before replaying a question."
+            )
+            return False
+        if self.board_pending_advance:
+            self.board_pending_advance = False
+            self.board_pending_changed.emit()
+        question._played = False
+        if not self.select_clue(question):
+            question._played = True
+            return False
+        return True
+
     def cancel_boost(self):
         """Abandon the boost wager prompt; the clue continues as a normal one."""
         if not self.is_boost or self._boost_cancelled:
@@ -944,9 +975,9 @@ class Game(QObject):
         self.stage_changed.emit()
 
     def toggle_join_screen(self, force: bool | None = None):
-        """Show/hide the join QR screen on the player display (board view)."""
+        """Show/hide the join QR screen on the player display."""
         if (
-            self.phase is not Phase.PLAYING
+            self.phase not in (Phase.PLAYING, Phase.ONBOARDING)
             or self.current_question is not None
             or self.buzzer_test_active
         ):

@@ -17,11 +17,12 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty import theme
+from jparty.constants import DEVICE_OFFLINE_GRACE_SEC
 from jparty.utils import ElidedLabel
 
 
 def connected_devices(game) -> list:
-    """All currently-connected, non-kicked devices from the controller."""
+    """Connected non-kicked devices plus briefly offline ones in grace."""
     controller = getattr(game, "controller", None)
     if controller is None:
         return []
@@ -31,11 +32,18 @@ def connected_devices(game) -> list:
             devices = list(controller.devices.values())
     else:
         devices = list(getattr(controller, "devices", {}).values())
-    return [
-        dev
-        for dev in devices
-        if not getattr(dev, "kicked", False) and getattr(dev, "ws", None) is not None
-    ]
+    now = time.monotonic()
+    visible = []
+    for dev in devices:
+        if getattr(dev, "kicked", False):
+            continue
+        if getattr(dev, "ws", None) is not None:
+            visible.append(dev)
+            continue
+        since = getattr(dev, "disconnected_at", None)
+        if since is not None and now - since < DEVICE_OFFLINE_GRACE_SEC:
+            visible.append(dev)
+    return visible
 
 
 class _FusionRosterCard(QFrame):
@@ -226,6 +234,11 @@ class TeamRosterWidget(QWidget):
                     self._user_labels[(team_id, dev.id)] = label
                 elif label.text() != dev.name:
                     label.setText(dev.name)
+                offline = getattr(dev, "ws", None) is None
+                if bool(label.property("offline")) != offline:
+                    label.setProperty("offline", offline)
+                    label.setToolTip("offline - reconnecting" if offline else "")
+                    theme.repolish(label)
                 row, col = i // cols, i % cols
                 if len(users) == 1 or (i == len(users) - 1 and col == 0):
                     layout.addWidget(label, row, 0, 1, 2)
@@ -240,7 +253,9 @@ class TeamRosterWidget(QWidget):
             layout.addWidget(empty, 0, 0, 1, 2)
             layout.setAlignment(empty, Qt.AlignmentFlag.AlignCenter)
             self._empty_labels[team_id] = empty
-        self._team_user_sig[team_id] = tuple((d.id, d.name) for d in users)
+        self._team_user_sig[team_id] = tuple(
+            (d.id, d.name, d.ws is not None) for d in users
+        )
 
     def _rebuild(self, teams, by_team) -> None:
         while self._layout.count():
@@ -338,7 +353,7 @@ class TeamRosterWidget(QWidget):
         team_sig = tuple((team.id, team.name) for team in teams)
         device_sig = tuple(
             sorted(
-                (dev.id, dev.name, dev.team_id)
+                (dev.id, dev.name, dev.team_id, dev.ws is not None)
                 for dev in devices
             )
         )
@@ -352,7 +367,7 @@ class TeamRosterWidget(QWidget):
                 users = sorted(
                     by_team.get(team.id, []), key=lambda d: d.name.lower()
                 )
-                desired = tuple((d.id, d.name) for d in users)
+                desired = tuple((d.id, d.name, d.ws is not None) for d in users)
                 if self._team_user_sig.get(team.id) != desired:
                     self._populate_team_users(team.id, users)
         team_ids = {team.id for team in teams}
@@ -580,6 +595,11 @@ class BuzzerTestGrid(QWidget):
                     self._user_labels[(team_id, dev.id)] = label
                 elif label.text() != dev.name:
                     label.setText(dev.name)
+                offline = getattr(dev, "ws", None) is None
+                if bool(label.property("offline")) != offline:
+                    label.setProperty("offline", offline)
+                    label.setToolTip("offline - reconnecting" if offline else "")
+                    theme.repolish(label)
                 if cols == 1:
                     grid.addWidget(label, i, 0)
                 else:
@@ -601,7 +621,9 @@ class BuzzerTestGrid(QWidget):
             )
             grid.addWidget(empty, 0, 0, 1, cols)
             self._empty_labels[team_id] = empty
-        self._team_user_sig[team_id] = tuple((d.id, d.name) for d in users)
+        self._team_user_sig[team_id] = tuple(
+            (d.id, d.name, d.ws is not None) for d in users
+        )
         if theme.is_fusion():
             self._apply_label_styles()
 
@@ -690,7 +712,10 @@ class BuzzerTestGrid(QWidget):
             by_team.setdefault(dev.team_id, []).append(dev)
         team_sig = tuple((team.id, team.name) for team in teams)
         device_sig = tuple(
-            sorted((dev.id, dev.name, dev.team_id) for dev in devices)
+            sorted(
+                (dev.id, dev.name, dev.team_id, dev.ws is not None)
+                for dev in devices
+            )
         )
         if team_sig != self._team_sig:
             self._team_sig = team_sig
@@ -702,7 +727,7 @@ class BuzzerTestGrid(QWidget):
                 users = sorted(
                     by_team.get(team.id, []), key=lambda d: d.name.lower()
                 )
-                desired = tuple((d.id, d.name) for d in users)
+                desired = tuple((d.id, d.name, d.ws is not None) for d in users)
                 if self._team_user_sig.get(team.id) != desired:
                     self._populate_team_users(team.id, users)
         self._sync_highlights()

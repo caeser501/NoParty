@@ -272,7 +272,7 @@ class ModeratorPanel(QWidget):
 
         self._qr_btn = _icon(QPushButton("Show join QR"), "qr")
         self._qr_btn.setToolTip(
-            "Show the join QR and room code on the player display between questions"
+            "Show the join QR and room code on the player display"
         )
         self._qr_btn.clicked.connect(self._on_toggle_qr)
         self._tunnel_btn = _icon(QPushButton("Start tunnel"), "play")
@@ -945,14 +945,16 @@ class ModeratorPanel(QWidget):
         self._stage_combo.setEnabled(usable)
         prev_enabled = usable and index > 0
         self._prev_btn.setEnabled(prev_enabled)
-        self._prev_btn.setIcon(
-            get_icon("back", "#f7e5c5" if prev_enabled else "#a99bd4")
-        )
         next_enabled = usable and 0 <= index < len(stages) - 1
         self._next_btn.setEnabled(next_enabled)
-        self._next_btn.setIcon(
-            get_icon("next", "#1a1427" if next_enabled else "#a99bd4")
-        )
+        if theme.is_fusion():
+            prev_tint = theme.INK if prev_enabled else theme.DISABLED
+            next_tint = theme.INK if next_enabled else theme.DISABLED
+        else:
+            prev_tint = "#f7e5c5" if prev_enabled else theme.DISABLED
+            next_tint = "#1a1427" if next_enabled else theme.DISABLED
+        self._prev_btn.setIcon(get_icon("back", prev_tint))
+        self._next_btn.setIcon(get_icon("next", next_tint))
 
     def _refresh_header(self):
         g = self.game
@@ -1291,7 +1293,9 @@ class ModeratorPanel(QWidget):
             )
         )
         self._qr_btn.setEnabled(
-            g.phase is Phase.PLAYING and q is None and not testing
+            g.phase in (Phase.PLAYING, Phase.ONBOARDING)
+            and q is None
+            and not testing
         )
         self._qr_btn.setText(
             "Hide join QR" if g.join_screen_requested else "Show join QR"

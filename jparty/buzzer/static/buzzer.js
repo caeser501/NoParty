@@ -370,7 +370,7 @@
                 }
                 requestWakeLock();
                 if (msg.game_started) {
-                    els.sessionLabel.textContent = "- " + msg.game_started;
+                    els.sessionLabel.textContent = msg.game_started || "";
                     showPage("buzz");
                 } else {
                     showPage("waiting");
@@ -383,7 +383,7 @@
                 break;
 
             case "game_started":
-                els.sessionLabel.textContent = msg.session ? ("- " + msg.session) : "";
+                els.sessionLabel.textContent = msg.session || "";
                 if (state.joined) showPage("buzz");
                 break;
 

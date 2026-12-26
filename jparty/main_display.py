@@ -176,6 +176,11 @@ class DisplayWindow(QMainWindow):
             self.welcome.refresh()
             self._show_page(self.welcome, direction=-1)
             return
+        if join_shown:
+            # Host asked to show the join QR again (onboarding / board view).
+            self.welcome.refresh()
+            self._show_page(self.welcome, direction=-1)
+            return
         if phase is Phase.ONBOARDING:
             self._clear_board()
             index = max(
@@ -185,11 +190,6 @@ class DisplayWindow(QMainWindow):
             if hasattr(page, "refresh"):
                 page.refresh()
             self._show_page(page, direction=self._transition_direction(1))
-            return
-        if join_shown:
-            # Host asked to show the join QR again (board view / between clues)
-            self.welcome.refresh()
-            self._show_page(self.welcome, direction=-1)
             return
         if phase is Phase.PLAYING:
             if getattr(g, "buzzer_test_active", False):

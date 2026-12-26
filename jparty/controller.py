@@ -26,7 +26,12 @@ import tornado.websocket
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from jparty import theme
-from jparty.constants import EVENT_POLL_MS, PORT, ROOM_CODE_LENGTH
+from jparty.constants import (
+    DEVICE_OFFLINE_GRACE_SEC,
+    EVENT_POLL_MS,
+    PORT,
+    ROOM_CODE_LENGTH,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +108,7 @@ class Device:
         self.team_id = team_id
         self.captain = False
         self.ws: tornado.websocket.WebSocketHandler | None = None
+        self.disconnected_at: float | None = None
         self.kicked = False
 
     def snapshot(self) -> dict:
@@ -660,6 +666,7 @@ class BuzzerController(QObject):
         # close any previous socket for this device
         old_ws = device.ws
         device.ws = ws
+        device.disconnected_at = None
 
         # Work out any open prompt for this device before replying so joined
         # carries the authoritative prompt state and the client can keep drafts.
@@ -806,6 +813,7 @@ class BuzzerController(QObject):
         device = self._find_device(ws)
         if device is not None:
             device.ws = None
+            device.disconnected_at = time.monotonic()
             self._events.put(("leave", {"device": self._snapshot(device)}))
 
     # ------------------------------------------------------------------
@@ -879,6 +887,21 @@ class BuzzerController(QObject):
     # GUI-thread event pump
     # ------------------------------------------------------------------
 
+    def expire_disconnected_devices(self, now: float | None = None) -> list:
+        """Drop devices whose offline grace period has elapsed."""
+        now = time.monotonic() if now is None else float(now)
+        expired = []
+        with self._lock:
+            for token, dev in list(self.devices.items()):
+                if dev.kicked or dev.ws is not None:
+                    continue
+                since = getattr(dev, "disconnected_at", None)
+                if since is None or now - since < DEVICE_OFFLINE_GRACE_SEC:
+                    continue
+                del self.devices[token]
+                expired.append(self._snapshot(dev))
+        return expired
+
     def poll_events(self):
         """Drain pending events; called from the GUI thread on a QTimer.
 
@@ -887,6 +910,11 @@ class BuzzerController(QObject):
         the controller accepting a message and the next poll cannot hand the
         floor to a kicked device.
         """
+        for snapshot in self.expire_disconnected_devices():
+            try:
+                self.event.emit("leave", {"device": snapshot})
+            except RuntimeError:
+                logger.exception("failed to emit buzzer event leave")
         while True:
             try:
                 kind, payload = self._events.get_nowait()
@@ -1060,5 +1088,6 @@ class BuzzerSocketHandler(tornado.websocket.WebSocketHandler):
             if dev is None or dev.kicked:
                 return
             dev.ws = None
+            dev.disconnected_at = time.monotonic()
             controller._events.put(("leave", {"device": controller._snapshot(dev)}))
             logger.info("device disconnected: %s (%s)", dev.name, dev.id[:8])

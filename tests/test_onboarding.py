@@ -731,3 +731,62 @@ class TestLobbyAndTransitions:
         ) <= 1
         win.close()
         win.deleteLater()
+
+
+def test_show_join_qr_is_available_during_onboarding(setup, qapp):
+    game, controller, _media, _sounds, session = setup
+    display = DisplayWindow(game)
+    panel = ModeratorPanel(game, controller)
+    display.show()
+    qapp.processEvents()
+    assert game.start_onboarding(list(session.boards))
+    qapp.processEvents()
+
+    for idx in range(4):
+        if idx:
+            assert game.goto_onboarding(idx)
+            qapp.processEvents()
+        panel._refresh()
+        assert panel._qr_btn.isEnabled(), idx
+        assert panel._qr_btn.text() == "Show join QR"
+
+    assert game.goto_onboarding(1)
+    qapp.processEvents()
+    panel._refresh()
+    assert display.stack.currentWidget() is display.onboarding_pages[1]
+
+    panel._qr_btn.click()
+    qapp.processEvents()
+    assert game.join_screen_requested is True
+    assert display.current_page == "welcome"
+    assert not display.welcome.qr_label.pixmap().isNull()
+    assert panel._qr_btn.text() == "Hide join QR"
+
+    panel._qr_btn.click()
+    qapp.processEvents()
+    assert game.join_screen_requested is False
+    assert display.current_page == "onboarding"
+    assert display.stack.currentWidget() is display.onboarding_pages[1]
+    assert panel._qr_btn.text() == "Show join QR"
+
+    # Showing the overlay then moving to the next slide hides it again.
+    panel._qr_btn.click()
+    qapp.processEvents()
+    assert game.join_screen_requested is True
+    assert game.navigate_stage(1)
+    qapp.processEvents()
+    assert game.join_screen_requested is False
+    assert display.current_page == "onboarding"
+    assert display.stack.currentWidget() is display.onboarding_pages[2]
+
+    # Starting Board 1 from an onboarding QR overlay also clears it.
+    panel._qr_btn.click()
+    qapp.processEvents()
+    assert game.join_screen_requested is True
+    assert game.goto_stage(f"board:{session.boards[0].id}")
+    qapp.processEvents()
+    assert game.join_screen_requested is False
+    assert display.current_page == "board"
+    display.close()
+    panel.deleteLater()
+    display.deleteLater()
