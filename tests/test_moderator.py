@@ -132,7 +132,12 @@ class TestInitialState:
         assert not panel._wrong_btn.isEnabled()
         assert not panel._close_btn.isEnabled()
         assert not hasattr(panel, "_skip_board_btn")
-        assert not panel._pause_btn.isEnabled()
+        assert panel._read_btn.isHidden()
+        assert panel._pause_btn.isHidden()
+        assert panel._replay_btn.isHidden()
+        assert panel._stop_btn.isHidden()
+        assert panel._spotify_btn.isHidden()
+        assert panel._context_bar.isHidden()
         assert not panel._delta_spin.isEnabled()
         assert panel._buzzer_btn.text() == "Open buzzers"
 
@@ -173,7 +178,7 @@ class TestBuzzerToggle:
 
 
 class TestClueControls:
-    def test_question_read_button_confirm_and_disable(self, env):
+    def test_question_read_button_visible_only_until_confirmed(self, env):
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         assert game.select_clue(q)
@@ -181,6 +186,11 @@ class TestClueControls:
         assert not panel._read_btn.isHidden()
         assert panel._read_btn.isEnabled()
         assert panel._read_btn.text() == "Question read"
+        assert not panel._context_bar.isHidden()
+        assert panel._pause_btn.isHidden()
+        assert panel._replay_btn.isHidden()
+        assert panel._stop_btn.isHidden()
+        assert panel._spotify_btn.isHidden()
         assert "Question read" in panel._clue_status.text()
         assert q.question in panel._clue_text.text()
         assert q.answer in panel._answer_label.text()
@@ -189,9 +199,8 @@ class TestClueControls:
 
         panel._on_read_clicked()
         assert game.read_confirmed is True
-        assert not panel._read_btn.isEnabled()
-        assert panel._read_btn.text() == "Question read"
-        assert panel._read_btn.toolTip() == "Question reading confirmed"
+        assert panel._read_btn.isHidden()
+        assert panel._context_bar.isHidden()
         assert q.question in panel._clue_text.text()
 
     def test_judging_buttons_enabled_only_after_read_then_buzz(self, env):
@@ -385,14 +394,22 @@ class TestMediaControls:
         game, controller, media, panel = play(env)
         game.select_clue(non_boost_text_clue(game.session))
         panel._refresh()
-        assert not panel._pause_btn.isEnabled()  # text clue -> no media
+        # text clue -> no media controls visible
+        assert panel._pause_btn.isHidden()
+        assert panel._stop_btn.isHidden()
+        assert panel._replay_btn.isHidden()
+        assert panel._spotify_btn.isHidden()
+        assert not panel._read_btn.isHidden()
 
         media.has_media = True
         panel._refresh()
+        assert not panel._pause_btn.isHidden()
+        assert not panel._stop_btn.isHidden()
+        assert not panel._replay_btn.isHidden()
         assert panel._pause_btn.isEnabled()
         assert panel._stop_btn.isEnabled()
         assert panel._replay_btn.isEnabled()
-        assert not panel._spotify_btn.isEnabled()  # text clue, not Spotify
+        assert panel._spotify_btn.isHidden()  # text clue, not Spotify
         assert panel._replay_btn.text() == "Replay"
         assert panel._stop_btn.text() == "Stop"
         assert panel._spotify_btn.text() == "Spotify"
@@ -610,11 +627,14 @@ def test_transport_buttons_respect_controls_available(env):
     media.has_media = True
     media.controls_available = False
     panel._refresh()
-    assert not panel._pause_btn.isEnabled()
-    assert not panel._stop_btn.isEnabled()
-    assert not panel._replay_btn.isEnabled()
+    assert panel._pause_btn.isHidden()
+    assert panel._stop_btn.isHidden()
+    assert panel._replay_btn.isHidden()
     media.controls_available = True
     panel._refresh()
+    assert not panel._pause_btn.isHidden()
+    assert not panel._stop_btn.isHidden()
+    assert not panel._replay_btn.isHidden()
     assert panel._pause_btn.isEnabled()
     assert panel._stop_btn.isEnabled()
     assert panel._replay_btn.isEnabled()

@@ -754,7 +754,8 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert game.read_confirmed is True
     assert game.pending_buzz is None
     assert display.question_widget.question_label.text() == q1.question
-    assert panel._read_btn.isEnabled() is False
+    assert panel._read_btn.isHidden() is True
+    assert panel._context_bar.isHidden() is True
     assert game.buzz_device_name == "Alice"
     assert game.buzz_device_id == c.devices[token_a].id
     assert c.buzz_open is False
@@ -1025,9 +1026,12 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media._video_revealed is False
     assert media.controls_available is False
     assert media._answer_caption.isHidden() is True
-    assert panel._pause_btn.isEnabled() is False
+    assert panel._pause_btn.isHidden() is True
+    assert panel._replay_btn.isHidden() is True
+    assert panel._stop_btn.isHidden() is True
+    assert panel._spotify_btn.isHidden() is True
+    assert panel._context_bar.isHidden() is True
     assert display.question_widget.answer_label.text() == ""
-    assert game.read_confirmed is True
     assert panel._read_btn.isHidden() is True
 
     _click(panel._reveal_btn, qapp, visible=True)
@@ -1041,9 +1045,12 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert qiv.answer in display.question_widget.answer_label.text()
     controls = host.board_widget._controls
     assert media.controls_available is True
-    assert panel._pause_btn.isEnabled() is True
-    assert panel._replay_btn.isEnabled() is True
-    assert panel._stop_btn.isEnabled() is True
+    assert not panel._context_bar.isHidden()
+    assert not panel._pause_btn.isHidden() and panel._pause_btn.isEnabled()
+    assert not panel._replay_btn.isHidden() and panel._replay_btn.isEnabled()
+    assert not panel._stop_btn.isHidden() and panel._stop_btn.isEnabled()
+    assert panel._context_bar.isHidden() is False
+    assert panel._spotify_btn.isHidden() is True
     assert host.board_widget._control_card is card_iv
     assert controls.pause_btn.isVisible() and controls.replay_btn.isVisible()
     assert panel._pause_btn.text() == "Pause"
@@ -1056,6 +1063,17 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
     assert media._answer_caption.isHidden() is True
+    assert panel._context_bar.isHidden() is True
+    assert all(
+        button.isHidden()
+        for button in (
+            panel._read_btn,
+            panel._pause_btn,
+            panel._replay_btn,
+            panel._stop_btn,
+            panel._spotify_btn,
+        )
+    )
 
     qav = _question(night, "b1c4q4")
     assert qav.type == "audio_video_reveal" and qav.value == 400
@@ -1143,7 +1161,11 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert not hasattr(media, "_spotify_label")
     assert not hasattr(media, "_spotify_button")
     assert not media._visualizer.isHidden()
+    assert not panel._spotify_btn.isHidden()
     assert panel._spotify_btn.isEnabled()
+    assert panel._pause_btn.isHidden()
+    assert panel._replay_btn.isHidden()
+    assert panel._stop_btn.isHidden()
     assert night.opened_urls == []
     assert night.media_toggles == []
 

@@ -295,9 +295,8 @@ class TestJudgingClicks:
         assert ui.panel._read_btn.isEnabled()
         assert ui.display.question_widget.question_label.text() == q.question
         _confirm_read(ui)
-        assert not ui.panel._read_btn.isEnabled()
-        assert ui.panel._read_btn.text() == "Question read"
-        assert ui.panel._read_btn.toolTip() == "Question reading confirmed"
+        assert ui.panel._read_btn.isHidden()
+        assert ui.panel._context_bar.isHidden()
         assert ui.display.question_widget.question_label.text() == q.question
         _click(ui.panel._close_btn, ui.qapp)
 
@@ -322,6 +321,8 @@ class TestJudgingClicks:
         assert ui.game.read_confirmed is True
         assert ui.game.pending_buzz is None
         assert ui.game.buzz_team_id == team_id
+        assert ui.panel._read_btn.isHidden()
+        assert ui.panel._context_bar.isHidden()
         assert ui.display.question_widget.question_label.text() == q.question
         assert ui.panel._correct_btn.isEnabled()
         _click(ui.panel._close_btn, ui.qapp)
@@ -434,7 +435,11 @@ class TestMediaAndBoostClicks:
             if q.type == "pixel_image" and not q._played
         )
         _click(_card_for(ui.host, q2), ui.qapp)
+        assert not ui.panel._pause_btn.isHidden()
         assert ui.panel._pause_btn.isEnabled()
+        assert not ui.panel._replay_btn.isHidden()
+        assert not ui.panel._stop_btn.isHidden()
+        assert ui.panel._spotify_btn.isHidden()
         _click(ui.panel._pause_btn, ui.qapp)
         assert ui.media.paused is True
         _click(ui.panel._pause_btn, ui.qapp)
@@ -443,6 +448,11 @@ class TestMediaAndBoostClicks:
         _click(ui.panel._stop_btn, ui.qapp)
         _click(ui.panel._close_btn, ui.qapp)
         assert ui.game.current_question is None
+        assert ui.panel._pause_btn.isHidden()
+        assert ui.panel._replay_btn.isHidden()
+        assert ui.panel._stop_btn.isHidden()
+        assert ui.panel._spotify_btn.isHidden()
+        assert ui.panel._context_bar.isHidden()
 
     def test_boost_assign_wager_floor_and_judge_by_click(self, ui):
         _start_game_by_click(ui)

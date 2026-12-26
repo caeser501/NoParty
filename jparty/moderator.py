@@ -354,12 +354,6 @@ class ModeratorPanel(QWidget):
             )
             clue_lay.setAlignment(self._clue_status, Qt.AlignmentFlag.AlignLeft)
 
-        self._read_btn = _icon(QPushButton("Question read"), "check")
-        self._read_btn.setToolTip(
-            "Confirm the question has been read aloud (or press Space)"
-        )
-        self._read_btn.clicked.connect(self._on_read_clicked)
-        add_balanced_button_row(clue_lay, self._read_btn)
         self._close_btn = _icon(QPushButton("Close question"), "back")
         self._close_btn.clicked.connect(self._on_close_clue)
         self._reveal_btn = _icon(QPushButton("Show answer"), "eye")
@@ -459,6 +453,11 @@ class ModeratorPanel(QWidget):
                 f"QPushButton:hover {{ background: {theme.YELLOW}; color: {theme.INK}; }}"
                 f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: #7A7480; }}"
             )
+        self._read_btn = _icon(QPushButton("Question read"), "check")
+        self._read_btn.setToolTip(
+            "Confirm the question has been read aloud (or press Space)"
+        )
+        self._read_btn.clicked.connect(self._on_read_clicked)
         self._pause_btn = _icon(QPushButton("Pause"), "pause")
         self._pause_btn.setToolTip("Pause media")
         self._pause_btn.clicked.connect(self._on_pause_resume)
@@ -473,11 +472,29 @@ class ModeratorPanel(QWidget):
             "Open this question's link directly in the Spotify desktop app"
         )
         self._spotify_btn.clicked.connect(self.game.open_spotify)
-        for row_buttons in (
-            (self._buzzer_btn, self._pause_btn, self._replay_btn),
-            (self._stop_btn, self._spotify_btn),
-        ):
-            add_balanced_button_row(controls_lay, *row_buttons)
+        add_balanced_button_row(controls_lay, self._buzzer_btn)
+        # Reading confirmation and media controls share one contextual row and
+        # are only visible while usable; this keeps unused actions out of the
+        # panel instead of leaving permanent disabled rows.
+        self._context_bar = QWidget(self._controls_bar)
+        context_lay = QHBoxLayout(self._context_bar)
+        context_lay.setContentsMargins(0, 0, 0, 0)
+        context_lay.setSpacing(6)
+        self._context_buttons = (
+            self._read_btn,
+            self._pause_btn,
+            self._replay_btn,
+            self._stop_btn,
+            self._spotify_btn,
+        )
+        for button in self._context_buttons:
+            button.setProperty("compact", True)
+            button.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+            )
+            context_lay.addWidget(button, 1)
+        controls_lay.addWidget(self._context_bar)
+        self._sync_context_bar_visibility()
         right.addWidget(self._controls_bar)
 
         teams_header = QHBoxLayout()
@@ -613,6 +630,11 @@ class ModeratorPanel(QWidget):
     def _on_controller_event(self, kind: str, payload: dict):
         if kind in ("join", "leave"):
             self._refresh()
+
+    def _sync_context_bar_visibility(self):
+        self._context_bar.setVisible(
+            any(not button.isHidden() for button in self._context_buttons)
+        )
 
     def _on_question_selected(self, question, board):
         self._boost_combo.setCurrentIndex(0)
@@ -1078,15 +1100,15 @@ class ModeratorPanel(QWidget):
             and q.type == "text"
             and not is_boost
             and not g.answer_revealed
+            and not g.read_confirmed
         )
         self._read_btn.setVisible(show_read)
-        self._read_btn.setEnabled(show_read and not g.read_confirmed)
+        self._read_btn.setEnabled(show_read)
         self._read_btn.setText("Question read")
         self._read_btn.setToolTip(
-            "Question reading confirmed"
-            if g.read_confirmed
-            else "Confirm the question has been read aloud (or press Space)"
+            "Confirm the question has been read aloud (or press Space)"
         )
+        self._sync_context_bar_visibility()
 
         can_judge = (
             q is not None
@@ -1373,10 +1395,16 @@ class ModeratorPanel(QWidget):
             media_ready = bool(getattr(g.media, "has_media", False))
         media_controls = q is not None and bool(media_ready) and visible
         has_transport = media_controls and not is_spotify
+        show_spotify = is_spotify and visible
+        self._pause_btn.setVisible(media_controls)
+        self._stop_btn.setVisible(has_transport)
+        self._replay_btn.setVisible(has_transport)
+        self._spotify_btn.setVisible(show_spotify)
         self._pause_btn.setEnabled(media_controls)
         self._stop_btn.setEnabled(has_transport)
         self._replay_btn.setEnabled(has_transport)
-        self._spotify_btn.setEnabled(is_spotify and visible)
+        self._spotify_btn.setEnabled(show_spotify)
+        self._sync_context_bar_visibility()
         paused = g.media.paused
         self._pause_btn.setText("Resume" if paused else "Pause")
         self._pause_btn.setToolTip("Resume media" if paused else "Pause media")

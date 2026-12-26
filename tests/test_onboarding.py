@@ -677,40 +677,88 @@ class TestLobbyAndTransitions:
         container.close()
         container.deleteLater()
 
-    def test_moderator_controls_are_two_balanced_rows(self, setup, qapp):
+    def test_moderator_controls_share_contextual_row_and_hide_unused(
+        self, setup, qapp
+    ):
         game, controller, media, _sounds, session = setup
         win = HostWindow(game, controller)
         win.show()
-        buttons = [
-            win.moderator._buzzer_btn,
-            win.moderator._pause_btn,
-            win.moderator._replay_btn,
-            win.moderator._stop_btn,
-            win.moderator._spotify_btn,
-        ]
+        qapp.processEvents()
+        panel = win.moderator
+        bar = panel._controls_bar
+        contextual = (
+            panel._read_btn,
+            panel._pause_btn,
+            panel._replay_btn,
+            panel._stop_btn,
+            panel._spotify_btn,
+        )
         for size in ((1500, 950), (1080, 700)):
             win.resize(*size)
             qapp.processEvents()
-            bar = win.moderator._controls_bar
-            ys = [b.geometry().y() for b in buttons]
-            assert len(set(ys)) == 2
-            assert ys[0] == ys[1] == ys[2]
-            assert ys[3] == ys[4]
-            assert ys[0] < ys[3]
-            # Each row stretches across the full panel width with equal slots.
-            row1 = buttons[:3]
-            row2 = buttons[3:]
-            assert row1[0].geometry().left() == 0
-            assert row1[-1].geometry().right() == bar.width() - 1
-            assert row2[0].geometry().left() == 0
-            assert row2[-1].geometry().right() == bar.width() - 1
-            widths1 = {b.width() for b in row1}
-            widths2 = {b.width() for b in row2}
-            assert max(widths1) - min(widths1) <= 1
-            assert max(widths2) - min(widths2) <= 1
-            assert max(widths1) < min(widths2)
-            for b in buttons:
-                assert b.geometry().right() < bar.width()
+            # Lobby: no contextual actions are shown; only the buzzer row.
+            assert all(button.isHidden() for button in contextual)
+            assert panel._context_bar.isHidden()
+            assert panel._buzzer_btn.geometry().left() == 0
+            assert panel._buzzer_btn.geometry().right() == bar.width() - 1
+
+        # Start a game: an unread text question shows only Question read in the
+        # shared contextual row, then the row disappears once confirmed.
+        assert game.start_game(list(session.boards))
+        text_q = next(
+            q
+            for cat in game.current_board.categories
+            for q in cat.questions
+            if q.type == "text" and not q.boost
+        )
+        game.select_clue(text_q)
+        panel._refresh()
+        qapp.processEvents()
+        assert not panel._read_btn.isHidden()
+        assert all(button.isHidden() for button in contextual[1:])
+        assert not panel._context_bar.isHidden()
+        assert panel._read_btn.geometry().left() == 0
+        assert panel._read_btn.geometry().right() == panel._context_bar.width() - 1
+        panel.confirm_read()
+        qapp.processEvents()
+        assert panel._read_btn.isHidden()
+        assert panel._context_bar.isHidden()
+        game.close_question()
+        panel._refresh()
+
+        # A media/effect question shows its transport buttons in that same row.
+        effect_q = next(
+            q
+            for board in session.boards
+            for cat in board.categories
+            for q in cat.questions
+            if q.type == "pixel_image" and not q.boost
+        )
+        game.select_clue(effect_q)
+        panel._refresh()
+        qapp.processEvents()
+        assert panel._read_btn.isHidden()
+        assert panel._spotify_btn.isHidden()
+        visible = [panel._pause_btn, panel._replay_btn, panel._stop_btn]
+        assert all(not button.isHidden() for button in visible)
+        assert all(button.isEnabled() for button in visible)
+        assert not panel._context_bar.isHidden()
+        assert len({button.geometry().y() for button in visible}) == 1
+        assert visible[0].geometry().left() == 0
+        assert (
+            visible[-1].geometry().right()
+            == panel._context_bar.width() - 1
+        )
+        widths = {button.width() for button in visible}
+        assert max(widths) - min(widths) <= 1
+        game.close_question()
+        panel._refresh()
+        qapp.processEvents()
+        assert all(button.isHidden() for button in contextual)
+        assert panel._context_bar.isHidden()
+        assert panel._buzzer_btn.geometry().left() == 0
+        assert panel._buzzer_btn.geometry().right() == bar.width() - 1
+
         # Other formerly left-aligned button groups fill their container too.
         qr = [
             win.moderator._qr_btn,
