@@ -994,6 +994,47 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media._timer.isActive() is False
     assert media._image_label.isHidden() is True
 
+    qiv = _question(night, "b1c4q1")
+    assert qiv.type == "image_video_reveal" and qiv.value == 100
+    card_iv = _card_for(host, qiv)
+    _click(card_iv, qapp, visible=True)
+    assert game.current_question is qiv
+    assert display.current_page == "question"
+    assert media._full_pixmap is not None
+    assert media._image_label.isHidden() is False
+    assert media._video_widget.isHidden() is True
+    assert media._video_revealed is False
+    assert media.controls_available is False
+    assert media._answer_caption.isHidden() is True
+    assert panel._pause_btn.isEnabled() is False
+    assert display.question_widget.answer_label.text() == ""
+
+    _click(panel._reveal_btn, qapp, visible=True)
+    assert game.answer_revealed is True
+    assert media._video_revealed is True
+    assert media._image_label.isHidden() is True
+    assert media._video_widget.isHidden() is False
+    assert media._answer_caption.isHidden() is False
+    assert media._answer_caption.text() == qiv.answer
+    assert qiv.answer in display.question_widget.answer_label.text()
+    controls = host.board_widget._controls
+    assert media.controls_available is True
+    assert panel._pause_btn.isEnabled() is True
+    assert panel._replay_btn.isEnabled() is True
+    assert panel._stop_btn.isEnabled() is True
+    assert host.board_widget._control_card is card_iv
+    assert controls.pause_btn.isVisible() and controls.replay_btn.isVisible()
+    assert panel._pause_btn.text() == "Pause"
+    _click(panel._pause_btn, qapp, visible=True)
+    assert media.paused is True
+    assert panel._pause_btn.text() == "Resume"
+    _click(panel._pause_btn, qapp, visible=True)
+    assert media.paused is False
+    assert panel._pause_btn.text() == "Pause"
+    _click(panel._close_btn, qapp, visible=True)
+    assert game.current_question is None
+    assert media._answer_caption.isHidden() is True
+
     qav = _question(night, "b1c4q4")
     assert qav.type == "audio_video_reveal" and qav.value == 400
     assert qav.boost is False
@@ -1044,6 +1085,8 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert night.reveal_calls[-1] == qav.id
     assert media._video_revealed is True
     assert media._video_widget.isHidden() is False
+    assert media._answer_caption.isHidden() is False
+    assert media._answer_caption.text() == qav.answer
     assert qav.answer in display.question_widget.answer_label.text()
     _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None

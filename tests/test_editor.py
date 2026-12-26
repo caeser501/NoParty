@@ -174,6 +174,31 @@ class TestQuestionEditor:
         assert not dlg.video_row.isHidden()
         assert dlg.url_row.isHidden()
 
+        dlg.type_combo.setCurrentText("image_video_reveal")
+        assert not dlg.image_row.isHidden()
+        assert not dlg.video_row.isHidden()
+        assert dlg.audio_row.isHidden()
+        assert dlg.url_row.isHidden()
+        dlg.image_edit.setText("media/pic.png")
+        dlg.video_edit.setText("media/clip.mp4")
+        collected = dlg.collect()
+        assert collected["type"] == "image_video_reveal"
+        assert collected["image"] == "media/pic.png"
+        assert collected["video"] == "media/clip.mp4"
+        assert "audio" not in collected
+        assert dlg.validate_collected(collected) == []
+        collected["image"] = ""
+        assert any(
+            "'image' is required" in e
+            for e in dlg.validate_collected(collected)
+        )
+        collected["image"] = "media/pic.png"
+        collected["video"] = ""
+        assert any(
+            "'video' is required" in e
+            for e in dlg.validate_collected(collected)
+        )
+
         dlg.type_combo.setCurrentText("spotify")
         assert not dlg.url_row.isHidden()
         assert dlg.image_row.isHidden()

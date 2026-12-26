@@ -15,7 +15,8 @@ directly on it:
 - **3 boards** at ×1.0 / ×1.5 / ×2.0 - test skipping/reordering them in the
   host lobby before starting.
 - **75 questions** using every question type: `text`, `image`, `pixel_image`,
-  `zoom_image`, `video`, `audio`, `audio_video_reveal`, `spotify`.
+  `zoom_image`, `video`, `audio`, `audio_video_reveal`, `image_video_reveal`,
+  `spotify`.
 - **Boost questions** on every board - across the session they cover text, image,
   audio and audio-video-reveal boosts.
 - A deliberately **missing audio file** (`optional_missing_audio.wav`) to
@@ -40,8 +41,9 @@ directly on it:
 | Audio 300 | Missing audio → warning only, placeholder on display |
 | Audio 400 | **Boost** audio question |
 | Audio 500 | Pause / Resume / Stop / Replay controls |
-| Video & Reveal 100–300 | `video` clip (`video_clip.mp4`); buzz pauses at frame, resume/replay |
-| Video & Reveal 400 | `audio_video_reveal`: audio first; the answer video appears after a correct answer or “Show answer” (not on a wrong answer) |
+| Video & Reveal 100 | `image_video_reveal`: image first; the answer video appears after a correct answer or “Show answer” (not on a wrong answer), with the answer caption beneath it |
+| Video & Reveal 200–300 | `video` clip (`video_clip.mp4`); buzz pauses at frame, resume/replay |
+| Video & Reveal 400 | `audio_video_reveal`: audio first; the answer video appears after a correct answer or “Show answer” (not on a wrong answer), with the answer caption beneath it |
 | Video & Reveal 500 | **Boost** `audio_video_reveal` |
 | Spotify & Controls 100–200 | `spotify`: **Spotify** opens the `spotify:` URI directly in the desktop app; buzz explicitly pauses Spotify (Windows media session) and judging/resume continues it; closing the question pauses it |
 | Spotify & Controls 300–500 | Custom point adjust, mixed image, wrong-answer flow (answer hidden, other teams can still buzz; host decides “Show answer” / Close question) |
@@ -56,8 +58,8 @@ directly on it:
   judging (or the host Pause/Resume) continues from there.
 - **Wrong answers don't reveal the answer.** The buzzed team is locked out of
   that question and the buzzers reopen for the remaining teams; the answer (and any
-  `audio_video_reveal` video) only appears on a correct answer or when the host
-  presses **Show answer**.
+  `audio_video_reveal` / `image_video_reveal` video) only appears on a correct
+  answer or when the host presses **Show answer**.
 - **Boosts skip the buzz and hide the question:** assign the boost, let the
   captain wager; the team has the floor immediately, but the question (and its
   media) stay hidden on the player display until the host presses **Reveal

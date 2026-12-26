@@ -67,6 +67,9 @@ folder; see :data:`QUESTION_TYPES`):
     missing audio file is only a *warning* so sessions still load).
   - ``audio_video_reveal``- ``audio`` + ``video`` (required); audio plays
     during the question, the video is revealed when the answer resolves.
+  - ``image_video_reveal`` - ``image`` + ``video`` (required); image shows
+    during the question, the video is revealed when the answer resolves.
+    The answer caption stays visible under the media.
   - ``spotify``           - ``url`` (required); opened manually on the host.
 
 Usage::
@@ -106,6 +109,7 @@ QUESTION_TYPES = (
     "video",
     "audio",
     "audio_video_reveal",
+    "image_video_reveal",
     "spotify",
 )
 
@@ -376,6 +380,7 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
         "video": ("video",),
         "audio": ("audio",),
         "audio_video_reveal": ("audio", "video"),
+        "image_video_reveal": ("image", "video"),
         "spotify": ("url",),
         "text": (),
     }[qtype]
@@ -605,7 +610,9 @@ def session_to_dict(session: Session) -> dict:
                     "answer": q.answer,
                     "boost": bool(q.boost),
                 }
-                if q.type in ("image", "pixel_image", "zoom_image"):
+                if q.type in (
+                    "image", "pixel_image", "zoom_image", "image_video_reveal"
+                ):
                     if q.image:
                         qd["image"] = q.image
                 if q.type in ("pixel_image", "zoom_image"):
@@ -617,7 +624,7 @@ def session_to_dict(session: Session) -> dict:
                     qd["end_zoom"] = q.end_zoom
                     qd["focus_x"] = q.focus_x
                     qd["focus_y"] = q.focus_y
-                if q.type in ("video", "audio_video_reveal"):
+                if q.type in ("video", "audio_video_reveal", "image_video_reveal"):
                     if q.video:
                         qd["video"] = q.video
                 if q.type in ("audio", "audio_video_reveal"):

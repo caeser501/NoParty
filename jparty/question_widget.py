@@ -1,11 +1,12 @@
 """Player-facing question stage.
 
-Shows the question inside a large cream card on the deep-purple page: the
-card scales up from the selected board pill, displays the question text (and
-shared media below it), then flips to show only the answer when the host
-reveals it. Normal questions are visible immediately; boost questions stay
-hidden (with their media) until the wager is accepted and the host reveals
-the question. Any buzz pauses media/effects immediately.
+Shows the question inside a large card on the page: the card scales up from
+the selected board pill, displays the question text (and shared media), then
+shows the answer on reveal. Text answers flip the card; media answers stay
+visible with a compact answer caption beneath them. Normal questions are
+visible immediately; boost questions stay hidden (with their media) until the
+wager is accepted and the host reveals the question. Any buzz pauses
+media/effects immediately.
 """
 
 from __future__ import annotations
@@ -941,6 +942,11 @@ class QuestionWidget(QWidget):
         super().showEvent(event)
         QTimer.singleShot(0, self._sync_media_geometry)
 
+    def _media_caption_available(self) -> bool:
+        return self.media is not None and hasattr(
+            self.media, "set_answer_caption"
+        )
+
     def _sync_media_visibility(self):
         if self.media is None:
             return
@@ -948,19 +954,28 @@ class QuestionWidget(QWidget):
         q = g.current_question
         if q is None:
             self.media.setVisible(True)
+            if self._media_caption_available():
+                self.media.set_answer_caption("")
             self.media.setGeometry(QRect())
             return
         visible = bool(getattr(g, "question_visible", True))
+        answer_caption = ""
         if q.type == "text":
             show = visible
+        elif self._media_caption_available():
+            # Media stays visible for the answer and gets a caption beneath
+            # it, so the answer text and the visual media are shown together.
+            show = visible
+            if visible and g.answer_revealed:
+                answer_caption = q.answer
         else:
-            # Media fills the tile for the question; on answer reveal the
-            # card flips to the answer text, except audio_video_reveal whose
-            # answer is the newly revealed video.
+            # Fallback for lightweight media doubles: the card flips to text.
             show = visible and (
                 not g.answer_revealed or q.type == "audio_video_reveal"
             )
         self.media.setVisible(show)
+        if self._media_caption_available():
+            self.media.set_answer_caption(answer_caption)
         self._sync_media_geometry()
 
     def _sync_media_geometry(self):
@@ -1012,6 +1027,7 @@ class QuestionWidget(QWidget):
             self.status_label.hide()
             self.boost_badge.hide()
             self.card.reset_front()
+            self.card.set_front_color(None)
             self.card.set_front("")
             self.card.set_back("")
             self.overlay.hide()
@@ -1051,26 +1067,49 @@ class QuestionWidget(QWidget):
         else:
             front_text = q.question if visible else ""
 
-        # Card faces + answer flip.
+        # Card faces + answer flip. Text questions flip to the answer face;
+        # media questions keep media visible with a caption and tint the
+        # card as the answer state without covering it with answer text.
         is_new = q is not self._shown_question
-        if is_new:
-            self._shown_question = q
-            self._answer_shown = False
-            self.card.reset_front()
-            self.overlay.hide()
-            self._card_opacity.setOpacity(1.0)
-            self.card.set_front(front_text)
-            self.card.set_back(q.answer)
-        elif not self._answer_shown:
-            self.card.set_front(front_text)
+        if q.type != "text" and self._media_caption_available():
+            if is_new:
+                self._shown_question = q
+                self._answer_shown = False
+                self.card.reset_front()
+                self.overlay.hide()
+                self._card_opacity.setOpacity(1.0)
+                self.card.set_front(front_text)
+                self.card.set_back(q.answer)
+            elif not self._answer_shown:
+                self.card.set_front(front_text)
+            self.card.set_front_color(
+                theme.MINT if g.answer_revealed else None
+            )
+            if g.answer_revealed:
+                self._answer_shown = True
+                self._on_scale_finished()
+            else:
+                self._answer_shown = False
+        else:
+            self.card.set_front_color(None)
+            if is_new:
+                self._shown_question = q
+                self._answer_shown = False
+                self.card.reset_front()
+                self.overlay.hide()
+                self._card_opacity.setOpacity(1.0)
+                self.card.set_front(front_text)
+                self.card.set_back(q.answer)
+            elif not self._answer_shown:
+                self.card.set_front(front_text)
 
-        if g.answer_revealed and not self._answer_shown:
-            self._answer_shown = True
-            self._on_scale_finished()
-            self.card.set_back(q.answer)
-            self.card.show_back(q.answer, animate=True)
-        elif not g.answer_revealed:
-            self._answer_shown = False
+            if g.answer_revealed and not self._answer_shown:
+                self._answer_shown = True
+                self._on_scale_finished()
+                self.card.set_back(q.answer)
+                self.card.show_back(q.answer, animate=True)
+            elif not g.answer_revealed:
+                self._answer_shown = False
 
         # Simple result status only (the host panel has the detailed state).
         status = ""

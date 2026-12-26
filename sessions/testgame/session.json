@@ -170,11 +170,12 @@
           "questions": [
             {
               "id": "b1c4q1",
-              "type": "video",
-              "question": "Watch the clip. What words are shown in the video?",
-              "answer": "TEST VIDEO CLIP",
+              "type": "image_video_reveal",
+              "question": "Guess the hidden clip from the image. The answer video and caption appear only after judging or Show answer.",
+              "answer": "MYSTERY SHOW",
               "boost": false,
-              "video": "media/video_clip.mp4"
+              "image": "media/image_rainbow.png",
+              "video": "media/mystery_reveal.mp4"
             },
             {
               "id": "b1c4q2",

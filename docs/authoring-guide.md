@@ -165,7 +165,14 @@ validator**, so don't add fields a type doesn't use (for example, an
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
 | `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
+| `image_video_reveal` | `image` + `video` (both required): the image is shown during the question, and the video is revealed when the answer resolves. |
 | `spotify`            | `url` (required): must start with `https://open.spotify.com/` or `spotify:`. The host plays it manually on their own device; the app only stores the link. An optional timestamp (`?t=15`, `?t=1m30s`, or `#0:15`) is applied best-effort on Windows by seeking Spotify through Windows media controls once the target track is active; unsupported clients start at 0:00. |
+
+For any non-text media question, the media stays visible when the answer is
+revealed and the answer text appears as a compact caption underneath it
+(the caption sits under the image, video, visualizer, or revealed video).
+The two reveal types only swap in their hidden video (and play it) on a
+correct answer or **Show answer**, never on a wrong answer.
 
 A few examples:
 
@@ -198,6 +205,17 @@ A few examples:
 
 ```json
 {
+  "id": "b1c4q1",
+  "type": "image_video_reveal",
+  "question": "Guess the hidden clip from the image. What is the name of the show?",
+  "answer": "MYSTERY SHOW",
+  "image": "media/clue.png",
+  "video": "media/reveal.mp4"
+}
+```
+
+```json
+{
   "id": "b2c4q2",
   "type": "text",
   "question": "In bowling, how many pins are set up on the lane?",
@@ -212,7 +230,8 @@ A few examples:
   folder. Absolute paths and paths containing `..` are rejected, so a
   session folder stays self-contained and portable.
 - **Non-audio media must exist** when the session loads. A missing image
-  or video file is an error and the session will not load.
+  or video file is an error and the session will not load (including both
+  fields of `audio_video_reveal` and `image_video_reveal`).
 - **Missing audio files are only a warning.** The session still loads and
   the question simply plays without sound, so placeholder or optional audio is
   safe to reference.
@@ -320,8 +339,9 @@ The editor has three tabs:
   category header to rename it, and click any question cell to edit the
   question. The question editor exposes the type picker, question/answer, the
   boost flag, media pickers (chosen files are copied into the session's
-  `media/` folder), the Spotify link field, and the pixelation/zoom
-  parameters. The grid always previews the computed question values for the
+  `media/` folder), the Spotify link field, the image/video fields for
+  reveal questions, and the pixelation/zoom parameters. The grid always
+  previews the computed question values for the
   current multiplier.
 - **Final Question** - category, question and answer.
 

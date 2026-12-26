@@ -28,6 +28,7 @@ from jparty.session import (  # noqa: E402
     SessionError,
     list_sessions,
     load_session,
+    session_to_dict,
     warn_missing_media,
 )
 
@@ -315,6 +316,58 @@ class TestValidationFailures:
         assert_rejected(
             tmp_path, data, "relative path inside the session folder"
         )
+
+    def test_image_video_reveal_requires_both_media_fields(self, tmp_path):
+        data = minimal_session_data()
+        media_dir = tmp_path / "media"
+        media_dir.mkdir()
+        (media_dir / "x.png").write_bytes(b"image")
+        (media_dir / "clip.mp4").write_bytes(b"video")
+
+        missing_video = minimal_session_data()
+        q = missing_video["boards"][0]["categories"][0]["questions"][0]
+        q.update({
+            "type": "image_video_reveal",
+            "image": "media/x.png",
+        })
+        assert_rejected(tmp_path, missing_video, "'video' is required")
+
+        missing_image = minimal_session_data()
+        q = missing_image["boards"][0]["categories"][0]["questions"][0]
+        q.update({
+            "type": "image_video_reveal",
+            "video": "media/clip.mp4",
+        })
+        assert_rejected(tmp_path, missing_image, "'image' is required")
+
+        extra_audio = minimal_session_data()
+        q = extra_audio["boards"][0]["categories"][0]["questions"][0]
+        q.update({
+            "type": "image_video_reveal",
+            "image": "media/x.png",
+            "video": "media/clip.mp4",
+            "audio": "media/clip.mp4",
+        })
+        assert_rejected(tmp_path, extra_audio, "unknown field 'audio'")
+
+        valid = minimal_session_data()
+        q = valid["boards"][0]["categories"][0]["questions"][0]
+        q.update({
+            "type": "image_video_reveal",
+            "image": "media/x.png",
+            "video": "media/clip.mp4",
+        })
+        loaded = load_session(write_session(tmp_path, valid))
+        loaded_q = loaded.boards[0].categories[0].questions[0]
+        assert loaded_q.type == "image_video_reveal"
+        assert (loaded_q.image, loaded_q.video) == (
+            "media/x.png", "media/clip.mp4"
+        )
+        raw = session_to_dict(loaded)
+        raw_q = raw["boards"][0]["categories"][0]["questions"][0]
+        assert raw_q["image"] == "media/x.png"
+        assert raw_q["video"] == "media/clip.mp4"
+        assert "audio" not in raw_q
 
     def test_media_path_escape_refused_at_runtime(self):
         """Even on a loaded session, media_path() refuses to escape."""

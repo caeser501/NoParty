@@ -6,7 +6,7 @@ host laptop, a second display, at least two phones per team (one to act as
 captain), and a test session containing one question of every type plus a
 boost question and a Final Question (`sessions/sample` covers text,
 image, pixel_image, zoom_image, audio and boosts, but not video,
-audio_video_reveal or spotify).
+audio_video_reveal, image_video_reveal or spotify).
 
 ## 0. Before you start
 
@@ -76,13 +76,14 @@ audio_video_reveal or spotify).
 ## 5. Question types (one question of each, on the player display)
 
 - [ ] `text` - Expected: question text shows on the display; answer visible only in the host panel until judged/closed.
-- [ ] `image` - Expected: the picture is shown alongside the question for the whole question.
+- [ ] `image` - Expected: the picture is shown alongside the question for the whole question; after reveal it stays visible with the answer as a compact caption beneath it.
+- [ ] `image_video_reveal` - Expected: the image is shown during the question; the answer video appears and plays only when the answer resolves (correct or **Show answer**), never on a wrong answer. The answer text stays visible as a compact caption under the video, and Pause/Replay/Stop become available once the video is revealed.
 - [ ] `pixel_image` - Expected: image starts as large blocks (`pixel_size`) and progressively resolves to a clear picture over `duration` seconds.
 - [ ] `zoom_image` - Expected: image starts zoomed in at `start_zoom`, focused on `focus_x`/`focus_y`, and zooms out to `end_zoom` over `duration` seconds.
 - [ ] Edit a `pixel_image` or `zoom_image` question in the session editor. - Expected: a full-height preview pane opens on the right with a play/pause button and scrubbable timeline; scrubbing updates the image immediately; `zoom_image` also shows a focus map where clicking or dragging chooses the starting zoom area.
 - [ ] `video` - Expected: clip plays on the display with the question (sound via host speakers).
 - [ ] `audio` - Expected: clip plays while the question is live; with a deliberately missing audio file the session still loads (warning only) and the question runs silently without blocking the game.
-- [ ] `audio_video_reveal` - Expected: audio plays during the question; the video is revealed only when the answer resolves (judged/closed path), not before.
+- [ ] `audio_video_reveal` - Expected: audio plays during the question; the video is revealed only when the answer resolves (judged/closed path), not before, with the answer caption beneath it.
 - [ ] `spotify` - Expected: select the question, then press **Spotify** in the host panel - it opens the track in the Spotify desktop app (falls back to the web link if the handler is missing). If the URL has a `?t=` timestamp, Spotify should seek to that position once the track becomes active (best-effort via Windows media controls; otherwise playback starts at 0:00). The game flow is not blocked.
 - [ ] Non-audio media file missing from a session. - Expected: session load fails with the validator error naming the missing file (contrast with the audio case above).
 
@@ -93,10 +94,10 @@ audio_video_reveal or spotify).
 - [ ] Close buzzers, then buzz. - Expected: buzz rejected with reason `closed` on the phone; no winner is recorded.
 - [ ] Try to open buzzers with no question live, after answering, or after a winner. - Expected: moderator note explains buzzers can only open while a question waits for a buzz; state unchanged.
 - [ ] Buzz during a playing video/audio clip (and during pixel/zoom effects). - Expected: all question media/effects pause at the buzz moment immediately (pause-on-buzz); progress does not advance while the answer is judged.
-- [ ] Judge ✓ Correct. - Expected: winning team gains the question value on host and display scoreboards; answer is revealed on the display (and an `audio_video_reveal` video plays); winning team's phones get positive feedback; question status says to close the question.
+- [ ] Judge ✓ Correct. - Expected: winning team gains the question value on host and display scoreboards; the answer is revealed on the display (media stays visible with the answer caption beneath it, and an `audio_video_reveal` or `image_video_reveal` video plays); winning team's phones get positive feedback; question status says to close the question.
 - [ ] Judge ✗ Wrong. - Expected: buzzing team loses the question value; the answer is **not** revealed on the display or sent to phones; that team is locked out and the buzzers reopen for the other teams so they can still buzz. Once all teams have answered wrong (or on a boost question) the buzzers close and the question stays open.
 - [ ] After a wrong answer, try buzzing from the same team, then from another team. - Expected: same team ignored/locked; another team's buzz wins the floor; judging correctly then reveals the answer.
-- [ ] Press "Show answer" on the host panel while a question is open. - Expected: the answer appears on the player display (and an unrevealed `audio_video_reveal` video plays); "Show answer" then disables.
+- [ ] Press "Show answer" on the host panel while a question is open. - Expected: the answer appears on the player display (media answers keep the media and add the answer caption beneath it; an unrevealed `audio_video_reveal` or `image_video_reveal` video plays); "Show answer" then disables.
 - [ ] "Close question" (with and without judging). - Expected: returns to the board on both windows; the question tile is spent/marked played; no score change when closed unjudged.
 - [ ] Open a question, then use the media Pause/Resume while it is buzz-paused. - Expected: pause state flips cleanly and playback resumes from where it stopped (see also §10).
 
@@ -146,7 +147,7 @@ audio_video_reveal or spotify).
 - [ ] Set Adjust points to a custom value (e.g. 250) and use +/− on a team during play. - Expected: button labels update to +250/−250; only that team's score changes, identically on host card, host scoreboard and display scoreboard; scores may go negative.
 - [ ] Use extremes (1 and 1,000,000). - Expected: spinbox clamps to its 1–1,000,000 range; adjustments apply exactly.
 - [ ] During lobby/FJ phases, check the adjust controls. - Expected: point-adjust spinbox and +/− buttons are disabled.
-- [ ] On a media question (video/audio), use Pause → Resume → Stop → Replay. - Expected: Pause freezes playback and flips to "Resume", Resume continues in place; Stop halts playback; **Replay** restarts the question media from the beginning (even after it ended).
+- [ ] On a media question (video/audio, and an `image_video_reveal` after its answer video is revealed), use Pause → Resume → Stop → Replay. - Expected: Pause freezes playback and flips to "Resume", Resume continues in place; Stop halts playback; **Replay** restarts the question media from the beginning (even after it ended).
 - [ ] On a text question (or with no question open), check the media buttons. - Expected: Pause/Replay/Stop and Spotify are disabled. Action groups fill the host panel in balanced equal-width rows: top actions, question actions, team controls, and the two-row media bar (Open buzzers / Pause / Replay, then Stop / Spotify).
 - [ ] Buzz-pause a media question (§6), then press Resume. - Expected: playback resumes from the buzz point; no restart or jump to the end.
 - [ ] Toggle "Open buzzers"/"Close buzzers" repeatedly. - Expected: label flips each time and phones receive the matching open/closed state.

@@ -80,6 +80,22 @@ def env(qapp, monkeypatch):
 
 
 class TestQuestionWidget:
+    def test_image_question_answer_keeps_media_visible_with_caption(self, env):
+        game, _controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="image")
+        game.select_clue(q)
+        assert media._answer_caption.isHidden() is True
+        game.reveal_answer()
+        assert q.answer in widget.answer_label.text()
+        assert media.isHidden() is False
+        assert media._image_label.isHidden() is False
+        assert media._answer_caption.isHidden() is False
+        assert media._answer_caption.text() == q.answer
+        assert widget.card._show_back is False
+        widget.deleteLater()
+
     def test_question_visible_and_buzz_pauses_media(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
@@ -555,6 +571,33 @@ def _audio_video_question(tmp_path):
     return session, q
 
 
+def _image_video_question(tmp_path):
+    from PyQt6.QtGui import QColor, QPixmap
+
+    pix = QPixmap(80, 60)
+    pix.fill(QColor("#336699"))
+    assert pix.save(str(tmp_path / "image.png"))
+    (tmp_path / "clip.mp4").write_bytes(b"fake")
+    session = Session(
+        path=tmp_path,
+        name="s",
+        schema_version=1,
+        teams=[],
+        boards=[],
+        final_jeopardy=FinalJeopardy("", "", ""),
+    )
+    q = Question(
+        id="iv",
+        type="image_video_reveal",
+        question="q",
+        answer="The hidden answer",
+        value=100,
+        image="image.png",
+        video="clip.mp4",
+    )
+    return session, q
+
+
 class TestSpotifyUri:
     def test_converts_web_links_to_app_uri_and_reads_timestamp(self):
         assert (
@@ -726,6 +769,65 @@ class TestMediaStateMachine:
         assert fake.state == fake.PlaybackState.PlayingState
         media.deleteLater()
 
+    def test_image_video_reveal_shows_image_then_reveals_video_and_caption(
+        self, qapp, tmp_path
+    ):
+        session, q = _image_video_question(tmp_path)
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        media.resize(900, 560)
+        media.show()
+        qapp.processEvents()
+        media.load(q, session)
+        assert media._image_label.isHidden() is False
+        assert media._video_widget.isHidden() is True
+        assert media._video_revealed is False
+        assert media.controls_available is False
+        assert media._answer_caption.isHidden() is True
+
+        media.pause()  # buzz while the still image is showing
+        assert media.paused is True
+        media.reveal()
+        assert media.paused is False
+        assert media._video_revealed is True
+        assert media._image_label.isHidden() is True
+        assert media._video_widget.isHidden() is False
+        assert media._answer_caption.isHidden() is False
+        assert media._answer_caption.text() == q.answer
+        assert fake.source() == QUrl.fromLocalFile(str(tmp_path / "clip.mp4"))
+        assert fake.state == fake.PlaybackState.PlayingState
+        assert media.controls_available is True
+
+        media.pause()
+        assert media.paused is True
+        assert fake.state == fake.PlaybackState.PausedState
+        media.resume()
+        assert media.paused is False
+        assert fake.state == fake.PlaybackState.PlayingState
+        media.restart()
+        assert fake.calls[-3:] == ["stop", ("setPosition", 0), "play"]
+        media.clear()
+        assert media._answer_caption.isHidden() is True
+        assert media._answer_caption.text() == ""
+        media.close()
+        media.deleteLater()
+
+    def test_image_video_reveal_missing_video_does_not_crash(
+        self, qapp, tmp_path
+    ):
+        session, q = _image_video_question(tmp_path)
+        (tmp_path / "clip.mp4").unlink()
+        media = QuestionMediaWidget()
+        fake = FakeMediaPlayer()
+        media._player = fake
+        media.load(q, session)
+        media.reveal()
+        assert media._video_revealed is False
+        assert media.controls_available is False
+        assert media._answer_caption.text() == q.answer
+        media.deleteLater()
+
     def test_reveal_starts_video_even_after_buzz_pause(self, qapp, tmp_path):
         session, q = _audio_video_question(tmp_path)
         media = QuestionMediaWidget()
@@ -742,6 +844,8 @@ class TestMediaStateMachine:
         assert media.paused is False
         assert media._video_revealed is True
         assert not media._video_widget.isHidden()
+        assert media._answer_caption.isHidden() is False
+        assert media._answer_caption.text() == q.answer
         assert fake.source() == QUrl.fromLocalFile(str(tmp_path / "video.mp4"))
         assert fake.state == fake.PlaybackState.PlayingState
         media.deleteLater()

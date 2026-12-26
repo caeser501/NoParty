@@ -312,6 +312,13 @@ def reveal(question, answer, boost=False):
     )
 
 
+def image_reveal(question, answer, boost=False):
+    return spec(
+        "image_video_reveal", question, answer, boost,
+        image="media/image_rainbow.png", video="media/mystery_reveal.mp4",
+    )
+
+
 def spotify(question, answer, url):
     return spec("spotify", question, answer, url=url)
 
@@ -405,8 +412,11 @@ def make_boards():
             ),
         ]),
         ("Video & Reveal", [
-            video("Watch the clip. What words are shown in the video?",
-                  "TEST VIDEO CLIP"),
+            image_reveal(
+                "Guess the hidden clip from the image. The answer video and "
+                "caption appear only after judging or Show answer.",
+                "MYSTERY SHOW",
+            ),
             video(
                 "Watch the clip, then buzz: media pauses immediately at that "
                 "frame until judged or resumed.",

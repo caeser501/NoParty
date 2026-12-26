@@ -11,7 +11,9 @@ moderator panel:
 
 Supported question types (see :mod:`jparty.session`): ``image``,
 ``pixel_image``, ``zoom_image``, ``video``, ``audio``,
-``audio_video_reveal`` and ``spotify``. ``text`` questions show no media.
+``audio_video_reveal``, ``image_video_reveal`` and ``spotify``. ``text``
+questions show no media. On answer reveal, non-text media stays visible and
+the answer text is shown in a compact caption beneath it.
 
 All effects are driven by a QTimer on the GUI thread, so pausing is just
 stopping the timer - there is no native code to race with.
@@ -30,10 +32,11 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from PyQt6.QtCore import QRectF, Qt, QTimer, QUrl
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
     QColor,
     QDesktopServices,
+    QFontMetrics,
     QLinearGradient,
     QPainter,
     QPainterPath,
@@ -45,6 +48,7 @@ from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import (
     QLabel,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -714,6 +718,91 @@ class _AudioVisualizer(QWidget):
             painter.fillPath(path, gradient)
 
 
+class _AnswerCaption(QWidget):
+    """Compact auto-fitting answer caption shown below revealed media."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._text = ""
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.hide()
+
+    def text(self) -> str:
+        return self._text
+
+    def set_text(self, text: str) -> None:
+        self._text = str(text or "").strip()
+        self.setVisible(bool(self._text))
+        self.update()
+
+    def paintEvent(self, event):
+        if not self._text:
+            return
+        from jparty.question_widget import _wrap_text
+
+        rect = self.rect().adjusted(10, 3, -10, -3)
+        if rect.width() < 2 or rect.height() < 2:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        display = self._text.upper()
+        lo = 12
+        hi = max(lo, min(34, int(rect.height() * 0.55)))
+        best = None
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            font = theme.display_font(mid)
+            metrics = QFontMetrics(font)
+            lines = _wrap_text(display, metrics, rect.width())
+            pitch = max(
+                1,
+                int(round((metrics.ascent() + metrics.descent()) * 1.0)),
+            )
+            fits = (
+                all(
+                    metrics.horizontalAdvance(line) <= rect.width()
+                    for line in lines
+                )
+                and len(lines) * pitch <= rect.height() - 12
+            )
+            if fits:
+                best = (font, metrics, lines, pitch)
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        if best is None:
+            font = theme.display_font(12)
+            metrics = QFontMetrics(font)
+            lines = _wrap_text(display, metrics, rect.width())
+            pitch = max(
+                1,
+                int(round((metrics.ascent() + metrics.descent()) * 1.0)),
+            )
+            best = (font, metrics, lines, pitch)
+        font, metrics, lines, pitch = best
+        total = len(lines) * pitch
+        top = rect.top() + (rect.height() - total) / 2.0
+        painter.setFont(font)
+        painter.setPen(QColor(theme.CARD_TEXT))
+        for i, line in enumerate(lines):
+            if not line:
+                continue
+            line_width = metrics.horizontalAdvance(line)
+            x = rect.left() + (rect.width() - line_width) / 2.0
+            baseline = (
+                top
+                + i * pitch
+                + metrics.ascent()
+                + max(0, (pitch - (metrics.ascent() + metrics.descent())) / 2.0)
+            )
+            painter.drawText(int(round(x)), int(round(baseline)), line)
+        painter.end()
+
+
 class QuestionMediaWidget(QWidget):
     """Displays the media belonging to one question.
 
@@ -728,6 +817,7 @@ class QuestionMediaWidget(QWidget):
 
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
 
         # image / effect surface
         self._image_label = QLabel(self)
@@ -750,6 +840,11 @@ class QuestionMediaWidget(QWidget):
         self._video_widget = QVideoWidget(self)
         self._video_widget.hide()
         self._layout.addWidget(self._video_widget, 1)
+
+        # answer caption (shown under media when the answer is revealed)
+        self._answer_caption = _AnswerCaption(self)
+        self._answer_caption.setFixedHeight(64)
+        self._layout.addWidget(self._answer_caption, 0)
 
         # playback
         self._player: QMediaPlayer | None = None
@@ -790,14 +885,19 @@ class QuestionMediaWidget(QWidget):
         self._media_available = False
         qtype = question.type
 
-        if qtype in ("image", "pixel_image", "zoom_image"):
+        if qtype in (
+            "image",
+            "pixel_image",
+            "zoom_image",
+            "image_video_reveal",
+        ):
             pixmap = self._load_image(question)
             if pixmap is None:
                 self._show_message("Image unavailable")
                 return
             self._full_pixmap = pixmap
             self._image_label.show()
-            if qtype == "image":
+            if qtype in ("image", "image_video_reveal"):
                 self._render_image_frame()
             else:
                 # start the effect from its initial state
@@ -806,7 +906,10 @@ class QuestionMediaWidget(QWidget):
                 self._render_effect_frame()
                 self._effect_running = True
                 self._timer.start()
-            self._media_available = True
+            # image_video_reveal's transport becomes available when its
+            # answer video is revealed.
+            if qtype != "image_video_reveal":
+                self._media_available = True
         elif qtype in ("video", "audio_video_reveal"):
             player = self._ensure_player()
             if player is None:
@@ -895,6 +998,7 @@ class QuestionMediaWidget(QWidget):
         self._video_widget.hide()
         self._image_label.hide()
         self._image_label.setPixmap(QPixmap())
+        self._answer_caption.set_text("")
         self._visualizer.stop()
         self._question = None
         self._session = None
@@ -1007,6 +1111,12 @@ class QuestionMediaWidget(QWidget):
 
     def restart(self) -> None:
         """Restart the current question's media/effects from the beginning."""
+        if (
+            self._question is not None
+            and self._question.type == "image_video_reveal"
+            and not self._video_revealed
+        ):
+            return
         self._paused = False
         self._want_playing = True
         self._resume_playback = False
@@ -1041,20 +1151,30 @@ class QuestionMediaWidget(QWidget):
                 logger.warning("error restarting media", exc_info=True)
 
     def reveal(self) -> None:
-        """Reveal (and play) the hidden video of an ``audio_video_reveal``
+        """Show the answer caption and reveal the hidden video of a reveal
         question when the answer resolves."""
-        if self._question is None or self._question.type != "audio_video_reveal":
+        q = self._question
+        if q is None or q.type == "text":
             return
-        if self._video_revealed or self._player_broken or self._player is None:
+        self.set_answer_caption(q.answer)
+        if q.type not in ("audio_video_reveal", "image_video_reveal"):
             return
-        path = self._question.media_path(self._session, "video")
+        if self._video_revealed:
+            return
+        path = q.media_path(self._session, "video")
         if path is None or not os.path.isfile(str(path)):
             logger.warning(
-                "video file missing for audio_video_reveal question %s",
-                self._question.id,
+                "video file missing for %s question %s", q.type, q.id
             )
             return
+        player = self._ensure_player()
+        if player is None or self._player_broken:
+            self._image_label.clear()
+            self._show_message("Video unavailable")
+            return
         self._video_revealed = True
+        self._full_pixmap = None
+        self._image_label.clear()
         self._image_label.hide()
         self._visualizer.stop()
         self._video_widget.show()
@@ -1064,11 +1184,39 @@ class QuestionMediaWidget(QWidget):
             self._paused = False
             self._want_playing = True
             self._resume_playback = False
-            self._player.setVideoOutput(self._video_widget)
-            self._player.setSource(QUrl.fromLocalFile(str(path)))
-            self._player.play()
+            self._media_available = True
+            player.setVideoOutput(self._video_widget)
+            player.setSource(QUrl.fromLocalFile(str(path)))
+            player.play()
         except Exception:
             logger.warning("error revealing video", exc_info=True)
+
+    def set_answer_caption(self, text: str) -> None:
+        """Show the answer text beneath the media, or hide it when empty."""
+        caption = str(text or "").strip()
+        changed = caption != self._answer_caption.text()
+        self._answer_caption.set_text(caption)
+        self._update_caption_height()
+        if not changed:
+            return
+        self._layout.activate()
+        if self._full_pixmap is None or self._question is None:
+            return
+        if self._question.type in ("image", "image_video_reveal"):
+            self._render_image_frame()
+        elif self._question.type in ("pixel_image", "zoom_image"):
+            self._render_effect_frame()
+
+    def _update_caption_height(self) -> None:
+        height = max(46, min(112, int(round(self.height() * 0.16))))
+        if self._answer_caption.height() != height:
+            self._answer_caption.setFixedHeight(height)
+
+    def _content_size(self) -> QSize:
+        height = self.height()
+        if not self._answer_caption.isHidden():
+            height -= self._answer_caption.height()
+        return QSize(max(1, self.width()), max(1, height))
 
     def _on_playback_state_changed(self, state):
         """Keep a late-starting play() from leaking through a pause/stop."""
@@ -1121,6 +1269,8 @@ class QuestionMediaWidget(QWidget):
             return False
         if q.type == "spotify":
             return bool(self._spotify_started)
+        if q.type == "image_video_reveal":
+            return bool(self._video_revealed and self._media_available)
         return bool(self._media_available)
 
     # ------------------------------------------------------------------
@@ -1167,7 +1317,7 @@ class QuestionMediaWidget(QWidget):
     def _target_rect(self):
         """Aspect-preserving rectangle of the full pixmap inside this widget."""
         return self._full_pixmap.size().scaled(
-            self.size(), Qt.AspectRatioMode.KeepAspectRatio
+            self._content_size(), Qt.AspectRatioMode.KeepAspectRatio
         )
 
     def _render_smooth_frame(self, source: QRectF) -> QPixmap:
@@ -1200,10 +1350,17 @@ class QuestionMediaWidget(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._update_caption_height()
         if self._full_pixmap is not None:
-            if self._question is not None and self._question.type == "image":
+            if self._question is not None and self._question.type in (
+                "image",
+                "image_video_reveal",
+            ):
                 self._render_image_frame()
-            elif self._question is not None:
+            elif self._question is not None and self._question.type in (
+                "pixel_image",
+                "zoom_image",
+            ):
                 # paused or running effect: redraw the current progress frame
                 self._render_effect_frame()
 

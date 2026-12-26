@@ -270,6 +270,7 @@ _REQUIRED_MEDIA = {
     "video": ("video",),
     "audio": ("audio",),
     "audio_video_reveal": ("audio", "video"),
+    "image_video_reveal": ("image", "video"),
     "spotify": ("url",),
 }
 
@@ -282,6 +283,10 @@ _MEDIA_TYPES = {
     "audio_video_reveal": (
         "audio",
         ("Audio (*.wav *.mp3 *.ogg *.flac *.m4a)",),
+    ),
+    "image_video_reveal": (
+        "image",
+        ("Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp)",),
     ),
     "spotify": ("url", None),
 }
@@ -1121,7 +1126,7 @@ class QuestionEditorDialog(QDialog):
 
     def _browse_media(self, field: str):
         qtype = self.type_combo.currentText()
-        if qtype == "audio_video_reveal" and field == "video":
+        if qtype in ("audio_video_reveal", "image_video_reveal") and field == "video":
             filt = "Videos (*.mp4 *.webm *.mov *.mkv *.avi)"
         else:
             _, filters = _MEDIA_TYPES.get(qtype, ("image", ("All files (*)",)))
@@ -1152,9 +1157,11 @@ class QuestionEditorDialog(QDialog):
             "focus_x", "focus_y",
         ):
             d.pop(key, None)
-        if qtype in ("image", "pixel_image", "zoom_image"):
+        if qtype in (
+            "image", "pixel_image", "zoom_image", "image_video_reveal"
+        ):
             d["image"] = self.image_edit.text().strip()
-        if qtype in ("video", "audio_video_reveal"):
+        if qtype in ("video", "audio_video_reveal", "image_video_reveal"):
             d["video"] = self.video_edit.text().strip()
         if qtype in ("audio", "audio_video_reveal"):
             d["audio"] = self.audio_edit.text().strip()
