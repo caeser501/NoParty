@@ -920,6 +920,21 @@ class QuestionMediaWidget(QWidget):
             self.size(), Qt.AspectRatioMode.KeepAspectRatio
         )
 
+    def _render_smooth_frame(self, source: QRectF) -> QPixmap:
+        """Draw a source region into the fixed target at full resolution."""
+        target = self._target_rect()
+        frame = QPixmap(target)
+        frame.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(frame)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.drawPixmap(
+            QRectF(0.0, 0.0, float(target.width()), float(target.height())),
+            self._full_pixmap,
+            source,
+        )
+        painter.end()
+        return frame
+
     def _render_pixel_frame(self):
         """Progressive pixelation: block size interpolates start->1."""
         full = self._full_pixmap
@@ -930,19 +945,21 @@ class QuestionMediaWidget(QWidget):
         start_block = max(2, self._question.pixel_size)
         block = int(round(start_block + (1 - start_block) * t))
         if block <= 1:
+            # Every frame stays exactly target-sized so QLabel never re-centers
+            # a shifting pixmap and the image edges remain pinned in place.
             frame = full.scaled(
-                target, Qt.AspectRatioMode.KeepAspectRatio,
+                target, Qt.AspectRatioMode.IgnoreAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
         else:
-            w = max(1, target.width() // block)
-            h = max(1, target.height() // block)
+            w = max(1, int(round(target.width() / block)))
+            h = max(1, int(round(target.height() / block)))
             small = full.scaled(
-                w, h, Qt.AspectRatioMode.KeepAspectRatio,
+                w, h, Qt.AspectRatioMode.IgnoreAspectRatio,
                 Qt.TransformationMode.FastTransformation,
             )
             frame = small.scaled(
-                target, Qt.AspectRatioMode.KeepAspectRatio,
+                target, Qt.AspectRatioMode.IgnoreAspectRatio,
                 Qt.TransformationMode.FastTransformation,
             )
         self._image_label.setPixmap(frame)
@@ -957,17 +974,11 @@ class QuestionMediaWidget(QWidget):
         z0 = max(1.0, self._question.start_zoom)
         z1 = max(1.0, self._question.end_zoom)
         zoom = z0 + (z1 - z0) * t
-        iw, ih = full.width(), full.height()
-        sw = max(1, int(iw / zoom))
-        sh = max(1, int(ih / zoom))
-        x = (iw - sw) // 2
-        y = (ih - sh) // 2
-        crop = full.copy(x, y, sw, sh)
-        frame = crop.scaled(
-            target, Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self._image_label.setPixmap(frame)
+        iw, ih = float(full.width()), float(full.height())
+        sw = max(1.0, iw / zoom)
+        sh = max(1.0, ih / zoom)
+        source = QRectF((iw - sw) / 2.0, (ih - sh) / 2.0, sw, sh)
+        self._image_label.setPixmap(self._render_smooth_frame(source))
 
     def _render_image_frame(self):
         if self._full_pixmap is None:
@@ -975,12 +986,12 @@ class QuestionMediaWidget(QWidget):
         target = self._target_rect()
         if target.isEmpty():
             return
-        self._image_label.setPixmap(
-            self._full_pixmap.scaled(
-                target, Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+        source = QRectF(
+            0.0, 0.0,
+            float(self._full_pixmap.width()),
+            float(self._full_pixmap.height()),
         )
+        self._image_label.setPixmap(self._render_smooth_frame(source))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

@@ -847,3 +847,33 @@ class TestMediaStateMachine:
         assert media._effect_elapsed == 0.0
         assert not media._timer.isActive()
         media.deleteLater()
+
+    def test_effect_frames_keep_fixed_target_geometry(self, qapp):
+        from PyQt6.QtGui import QColor, QPixmap
+
+        media = QuestionMediaWidget()
+        media.resize(801, 599)
+        media.show()
+        qapp.processEvents()
+        full = QPixmap(1000, 600)
+        full.fill(QColor("#336699"))
+        media._full_pixmap = full
+        media._effect_duration = 10.0
+        for qtype, extra in (
+            ("pixel_image", {"pixel_size": 40}),
+            ("zoom_image", {"start_zoom": 6.0, "end_zoom": 1.0}),
+        ):
+            media._question = SimpleNamespace(
+                type=qtype, duration=10.0, **extra
+            )
+            target = media._target_rect()
+            for step in range(21):
+                media._effect_elapsed = 10.0 * step / 20.0
+                media._render_effect_frame()
+                frame = media._image_label.pixmap()
+                assert not frame.isNull()
+                assert (frame.width(), frame.height()) == (
+                    target.width(), target.height()
+                ), qtype
+        media.close()
+        media.deleteLater()
