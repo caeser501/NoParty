@@ -371,6 +371,44 @@ class TestJudgingClicks:
         assert ui.game.read_confirmed is False
         _click(ui.panel._close_btn, ui.qapp)
 
+    def test_space_does_not_activate_focused_host_button_enter_does(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        _confirm_read(ui)
+        reveal_btn = ui.panel._reveal_btn
+        assert reveal_btn.isEnabled()
+        ui.host.raise_()
+        ui.host.activateWindow()
+        reveal_btn.setFocus()
+        ui.qapp.processEvents()
+        assert ui.qapp.focusWidget() is reveal_btn
+        QTest.keyClick(reveal_btn, Qt.Key.Key_Space)
+        ui.qapp.processEvents()
+        assert ui.game.answer_revealed is False
+        assert ui.game.current_question is q
+        QTest.keyClick(reveal_btn, Qt.Key.Key_Return)
+        ui.qapp.processEvents()
+        assert ui.game.answer_revealed is True
+        assert q.answer in ui.display.question_widget.answer_label.text()
+        _click(ui.panel._close_btn, ui.qapp)
+
+    def test_space_on_focused_button_confirms_read_instead_of_clicking(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        close_btn = ui.panel._close_btn
+        ui.host.raise_()
+        ui.host.activateWindow()
+        close_btn.setFocus()
+        ui.qapp.processEvents()
+        assert ui.qapp.focusWidget() is close_btn
+        QTest.keyClick(close_btn, Qt.Key.Key_Space)
+        ui.qapp.processEvents()
+        assert ui.game.current_question is q
+        assert ui.game.read_confirmed is True
+        _click(close_btn, ui.qapp)
+
     def test_wrong_answer_keeps_answer_hidden_then_show_answer_click(self, ui):
         _start_game_by_click(ui)
         q = _first_clue(ui.host, type_="text", boost=False)

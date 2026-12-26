@@ -713,6 +713,37 @@ def test_fusion_editor_category_header_shrinks_text_to_fit(fusion_env):
     assert QFontMetrics(font).horizontalAdvance(btn.text()) <= text_w
 
 
+def test_fusion_primary_buttons_define_hover_styles(fusion_env):
+    from PyQt6.QtWidgets import QPushButton
+
+    from jparty.controller import Device
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, qapp = fusion_env
+    panel = ModeratorPanel(game, controller)
+    team = session.teams[0]
+    dev = Device("dev-hover", "Alice", "t" * 32, team.id)
+    dev.ws = object()
+    controller.devices[dev.token] = dev
+    panel._refresh()
+    qapp.processEvents()
+    for button in (panel._correct_btn, panel._wrong_btn, panel._reset_btn):
+        assert "QPushButton:hover" in button.styleSheet()
+    remove_btn = next(
+        button
+        for button in panel.findChildren(QPushButton)
+        if button.text() == "Remove"
+    )
+    captain_btn = next(
+        button
+        for button in panel.findChildren(QPushButton)
+        if button.text() == "Make captain"
+    )
+    assert "QPushButton:hover" in remove_btn.styleSheet()
+    assert "QPushButton:hover" in captain_btn.styleSheet()
+    panel.deleteLater()
+
+
 def test_fusion_tile_controls_respect_media_availability(fusion_env):
     from types import SimpleNamespace
 

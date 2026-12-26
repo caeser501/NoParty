@@ -12,6 +12,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QAbstractButton,
     QAbstractSpinBox,
     QApplication,
     QComboBox,
@@ -443,15 +444,36 @@ class HostWindow(QMainWindow):
         self.moderator.confirm_read()
         return True
 
+    def _focus_host_button(self) -> QAbstractButton | None:
+        if QApplication.activeModalWidget() is not None:
+            return None
+        focus = QApplication.focusWidget()
+        if isinstance(focus, QAbstractButton) and focus.window() is self:
+            return focus
+        return None
+
     def eventFilter(self, obj, event):
-        if (
-            event.type() == QEvent.Type.KeyPress
-            and event.key() == Qt.Key.Key_Space
-            and event.modifiers() == Qt.KeyboardModifier.NoModifier
-            and self.confirm_read_shortcut()
-        ):
-            event.accept()
-            return True
+        if event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            mods = event.modifiers()
+            if key == Qt.Key.Key_Space and mods == Qt.KeyboardModifier.NoModifier:
+                if self.confirm_read_shortcut():
+                    event.accept()
+                    return True
+                # Space is reserved for confirming the question reading; it
+                # must never click a focused host button by accident.
+                if self._focus_host_button() is not None:
+                    event.accept()
+                    return True
+            elif (
+                key in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and mods == Qt.KeyboardModifier.NoModifier
+            ):
+                button = self._focus_host_button()
+                if button is not None and button.isEnabled():
+                    button.click()
+                    event.accept()
+                    return True
         return super().eventFilter(obj, event)
 
     @property

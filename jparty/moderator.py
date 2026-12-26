@@ -369,11 +369,13 @@ class ModeratorPanel(QWidget):
             self._correct_btn.setStyleSheet(
                 f"QPushButton {{ background: {theme.MINT}; color: {theme.INK};"
                 f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #7BEFBA; }}"
                 f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
             )
             self._wrong_btn.setStyleSheet(
                 f"QPushButton {{ background: #FFFFFF; color: {theme.INK};"
                 f" border: 3px solid {theme.CORAL}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #FFD6D6; }}"
                 f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
             )
         add_balanced_button_row(clue_lay, self._correct_btn, self._wrong_btn)
@@ -436,6 +438,7 @@ class ModeratorPanel(QWidget):
             self._reset_btn.setStyleSheet(
                 f"QPushButton {{ background: {theme.CORAL}; color: {theme.INK};"
                 f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #FF7B7B; }}"
                 f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
             )
 
@@ -1566,6 +1569,7 @@ class ModeratorPanel(QWidget):
             remove_btn.setStyleSheet(
                 f"QPushButton {{ background: {theme.CORAL}; color: {theme.INK};"
                 f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #FF7B7B; }}"
                 f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
             )
         if theme.is_fusion():
@@ -1656,6 +1660,7 @@ class ModeratorPanel(QWidget):
             cap_btn.setStyleSheet(
                 f"QPushButton {{ background: {theme.YELLOW}; color: {theme.INK};"
                 f" border: 3px solid {theme.INK}; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: #FFE07A; }}"
                 f"QPushButton:disabled {{ background: {theme.CREAM}; color: #7A7480; border-color: {theme.INK}; }}"
             )
         cap_btn.clicked.connect(
