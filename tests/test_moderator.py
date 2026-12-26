@@ -260,6 +260,34 @@ class TestClueControls:
         assert panel._read_btn.isHidden()
         assert game.read_confirmed is True
 
+    def test_read_button_hidden_for_media_and_effect_questions(self, env):
+        game, controller, media, panel = play(env)
+        media_clues = []
+        for board in game.session.boards:
+            for cat in board.categories:
+                for clue in cat.questions:
+                    if clue.type in ("image", "pixel_image", "zoom_image", "audio"):
+                        media_clues.append(clue)
+        seen = set()
+        for clue in media_clues:
+            if clue.type in seen:
+                continue
+            seen.add(clue.type)
+            game.select_clue(clue)
+            panel._refresh()
+            assert game.read_confirmed is True
+            assert panel._read_btn.isHidden()
+            game.handle_event(
+                "buzz", {"device": make_device("quokkas", "Alice")}
+            )
+            panel._refresh()
+            assert game.buzz_team_id == "quokkas"
+            assert game.pending_buzz is None
+            assert panel._correct_btn.isEnabled()
+            game.close_question()
+            panel._refresh()
+        assert seen == {"image", "pixel_image", "zoom_image", "audio"}
+
     def test_close_clue_returns_to_board(self, env):
         game, controller, media, panel = play(env)
         game.select_clue(non_boost_text_clue(game.session))

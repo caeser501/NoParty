@@ -382,24 +382,26 @@ class TestClueFlow:
         assert media.paused is True
         assert controller.buzz_open is False
 
-    def test_media_question_pending_buzz_pauses_media(self, env):
+    @pytest.mark.parametrize(
+        "qtype", ["image", "pixel_image", "zoom_image", "audio"]
+    )
+    def test_media_question_buzz_skips_read_confirmation(self, env, qtype):
         game, controller, media = env
         start(env)
         q = next(
             clue
-            for cat in game.session.boards[0].categories
+            for board in game.session.boards
+            for cat in board.categories
             for clue in cat.questions
-            if clue.type != "text" and not clue.boost
+            if clue.type == qtype and not clue.boost
         )
         game.select_clue(q)
-        assert game.read_confirmed is False
+        assert game.read_confirmed is True
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
-        assert game.pending_buzz is not None
-        assert media.paused is True
-        assert game.question_visible is True
-        game.confirm_read()
+        assert game.pending_buzz is None
         assert game.buzz_team_id == TEAM_A
         assert media.paused is True
+        assert game.question_visible is True
         assert controller.buzz_open is False
 
     def test_boost_question_starts_read_confirmed(self, env):

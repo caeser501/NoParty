@@ -18,11 +18,11 @@ Clue flow (moderator-driven - there is no "player in control" logic):
    visible on the player display. Boost clues instead stay hidden (with
    their media paused) until the captain's wager is accepted and the host
    calls :meth:`Game.reveal_boost_question`.
-2. The host confirms the question has been read (:meth:`Game.confirm_read`,
-   via the panel button or Space). A buzz before confirmation pauses
-   media/effects and is held; a text question also hides its text on the
-   player display until confirmation. Confirming hands the held buzz the
-   floor. After confirmation a buzz claims the floor normally.
+2. For text questions the host confirms the reading (:meth:`Game.confirm_read`,
+   via the panel button or Space); a buzz before confirmation pauses media and
+   is held while the text card hides, then confirmation hands the held buzz
+   the floor. Media/effect questions skip read confirmation: a buzz immediately
+   claims the floor and pauses media/effects as usual.
 3. The host judges correct/wrong (:meth:`Game.resolve_answer`):
    ``+value`` / ``-value`` (negative scoring), or ``±wager`` for a resolved
    boost question.
@@ -654,9 +654,12 @@ class Game(QObject):
         question._played = True  # consumed the moment it is picked
         self._question_opened = True
         self.current_question = question
-        # Boost clues never accept phone buzzes; normal clues start unread and
-        # wait for the host's confirm_read (button or Space) before a buzz wins.
-        self.read_confirmed = bool(question.boost)
+        # Only normal text questions use read confirmation. Media/effect
+        # questions buzz normally (pausing media on buzz); boost questions use
+        # their own Reveal question step.
+        self.read_confirmed = bool(
+            question.boost or question.type != "text"
+        )
         self.pending_buzz = None
         self.answered = False
         self.locked_out_team_ids = set()
@@ -752,7 +755,12 @@ class Game(QObject):
         had_pending = self.pending_buzz is not None
         self.pending_buzz = None
         self._boost_cancelled = True
-        self.read_confirmed = False
+        # A cancelled text boost becomes a normal text question and needs its
+        # reading confirmed; media/effect questions never do.
+        self.read_confirmed = bool(
+            self.current_question is not None
+            and self.current_question.type != "text"
+        )
         self.read_confirmed_changed.emit()
         if had_pending:
             self.pending_buzz_changed.emit()

@@ -430,6 +430,7 @@ class HostWindow(QMainWindow):
         return bool(
             g.phase is Phase.PLAYING
             and q is not None
+            and q.type == "text"
             and not getattr(g, "read_confirmed", True)
             and not (q.boost and not g._boost_cancelled)
             and not g.answer_revealed

@@ -1027,7 +1027,8 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media._answer_caption.isHidden() is True
     assert panel._pause_btn.isEnabled() is False
     assert display.question_widget.answer_label.text() == ""
-    assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
+    assert game.read_confirmed is True
+    assert panel._read_btn.isHidden() is True
 
     _click(panel._reveal_btn, qapp, visible=True)
     assert game.answer_revealed is True
@@ -1067,6 +1068,8 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media._video_widget.isHidden() is True
     assert media.paused is False
     assert c.buzz_open is True
+    assert game.read_confirmed is True
+    assert panel._read_btn.isHidden() is True
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card_av
     assert controls.pause_btn.isVisible()
@@ -1075,22 +1078,13 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     alice.drain()
     alice.send({"type": "buzz"})
     assert alice.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
-    night.wait_for(
-        lambda: game.pending_buzz is not None,
-        message="early media buzz to be held",
-    )
-    assert game.buzz_team_id is None
-    assert media.paused is True
-    assert media._video_revealed is False
-    assert media._video_widget.isHidden() is True
-    assert display.question_widget.status_label.text() == ""
-    assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
-    assert panel._wrong_btn.isEnabled() is False
-    _click(panel._read_btn, qapp, visible=True)
     night.wait_for(lambda: game.buzz_team_id == "alpha", message="reveal buzz")
+    assert game.pending_buzz is None
     assert media.paused is True
     assert media._video_revealed is False
     assert media._video_widget.isHidden() is True
+    assert panel._wrong_btn.isEnabled() is True
+    assert panel._read_btn.isHidden() is True
     assert display.question_widget.status_label.text() == ""
 
     # Wrong from the moderator panel: answer/video stay hidden.
@@ -1171,8 +1165,9 @@ def test_full_game_night_end_to_end(night, monkeypatch):
         qs.url,
     ]
     assert media._spotify_started is True
+    assert game.read_confirmed is True
+    assert panel._read_btn.isHidden() is True
 
-    _click(panel._read_btn, qapp, visible=True)
     bob.drain()
     bob.send({"type": "buzz"})
     assert bob.expect("buzz_result") == {"type": "buzz_result", "accepted": True}

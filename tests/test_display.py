@@ -140,23 +140,19 @@ class TestQuestionWidget:
         assert media.paused is True
         widget.deleteLater()
 
-    def test_pending_buzz_keeps_media_visible(self, env):
+    def test_media_buzz_claims_floor_without_read_confirm(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
         do_play(game)
         q = first_clue(game.session, type_="image")
         game.select_clue(q)
+        assert game.read_confirmed is True
         game.handle_event("buzz", {"device": make_device()})
-        assert game.pending_buzz is not None
-        assert game.read_confirmed is False
+        assert game.pending_buzz is None
+        assert game.buzz_team_id == TEAM_A
         assert game.question_visible is True
         assert media.isHidden() is False
         assert media._image_label.isHidden() is False
-        assert media.paused is True
-        assert widget.status_label.text() == ""
-        game.confirm_read()
-        assert game.buzz_team_id == TEAM_A
-        assert media.isHidden() is False
         assert media.paused is True
         assert widget.status_label.text() == ""
         widget.deleteLater()

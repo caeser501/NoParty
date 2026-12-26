@@ -1075,6 +1075,7 @@ class ModeratorPanel(QWidget):
         show_read = (
             q is not None
             and playing
+            and q.type == "text"
             and not is_boost
             and not g.answer_revealed
         )
