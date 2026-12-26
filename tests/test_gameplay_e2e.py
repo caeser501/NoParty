@@ -735,35 +735,29 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert panel._correct_btn.isEnabled() is False
     assert panel._wrong_btn.isEnabled() is False
 
-    # Early buzz before the reading is confirmed: held, text hidden, media
-    # paused, and judging stays disabled until the host confirms the reading.
+    # Early buzz before the reading is confirmed still starts a real answer:
+    # the buzzer sounds, the text hides, and the host can judge right away.
+    alice.drain()
     alice.send({"type": "buzz"})
     assert alice.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
     night.wait_for(
-        lambda: game.pending_buzz is not None,
-        message="Alice early buzz to be held",
+        lambda: game.pending_buzz is not None and game.buzz_team_id == "alpha",
+        message="Alice early buzz to start answering",
     )
-    assert game.buzz_team_id is None
+    assert game.read_confirmed is False
     assert display.question_widget.question_label.text() == ""
     assert display.question_widget.card._front == ""
-    assert panel._correct_btn.isEnabled() is False
-    assert panel._wrong_btn.isEnabled() is False
-
-    _click(panel._read_btn, qapp, visible=True)
-    night.wait_for(lambda: game.buzz_team_id == "alpha", message="Alice to get floor")
-    assert game.read_confirmed is True
-    assert game.pending_buzz is None
-    assert display.question_widget.question_label.text() == q1.question
-    assert panel._read_btn.isHidden() is True
-    assert panel._context_bar.isHidden() is True
+    assert panel._correct_btn.isEnabled()
+    assert panel._wrong_btn.isEnabled()
+    assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
+    assert night.sounds[-1] == "buzzer.wav"
     assert game.buzz_device_name == "Alice"
     assert game.buzz_device_id == c.devices[token_a].id
     assert c.buzz_open is False
     assert media.paused is True
-    assert panel._wrong_btn.isEnabled() and panel._correct_btn.isEnabled()
     assert display.question_widget.status_label.text() == ""
 
-    # Host judges Wrong from the moderator panel.
+    # Host judges Wrong directly while the question is still unread.
     bob.drain()
     _click(panel._wrong_btn, qapp, visible=True)
     expected_scores["alpha"] -= q1.value
@@ -771,9 +765,13 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert game.answer_revealed is False
     assert game.answered is False
     assert game.awaiting_rebuzz is True
+    assert game.read_confirmed is False
+    assert game.pending_buzz is None
     assert game.last_judgment is False
     assert game.buzz_team_id is None
     assert "alpha" in game.locked_out_team_ids
+    assert display.question_widget.question_label.text() == q1.question
+    assert display.question_widget.card._front == q1.question
     assert display.question_widget.answer_label.text() == ""
     assert display.question_widget.status_label.property("result") == "wrong"
     assert night.sounds[-1] == "wrong.wav"
@@ -799,31 +797,42 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     night.pump(0.03)
     assert game.buzz_team_id is None
 
-    # Team B can still buzz and win the floor.
+    # Team B buzzes early too (reading still not confirmed) and gets to answer.
     bob.send({"type": "buzz"})
     assert bob.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
-    night.wait_for(lambda: game.buzz_team_id == "beta", message="Bob to buzz in")
+    night.wait_for(
+        lambda: game.pending_buzz is not None and game.buzz_team_id == "beta",
+        message="Bob early buzz to start answering",
+    )
+    assert game.read_confirmed is False
+    assert display.question_widget.question_label.text() == ""
+    assert display.question_widget.card._front == ""
     assert game.buzz_device_name == "Bob"
     assert game.buzz_device_id == c.devices[token_b].id
     assert c.buzz_open is False
     assert media.paused is True
+    assert panel._correct_btn.isEnabled()
+    assert panel._wrong_btn.isEnabled()
+    assert night.sounds[-1] == "buzzer.wav"
 
     # Host judges Correct from the moderator panel; the clicked tile only
     # carries media-specific controls (none for this text clue).
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card1
     assert controls.isVisible() is False
-    assert panel._correct_btn.isEnabled()
-    assert panel._wrong_btn.isEnabled()
     alice.drain()
     _click(panel._correct_btn, qapp, visible=True)
     expected_scores["beta"] += q1.value
     assert game.scores["beta"] == q1.value == expected_scores["beta"]
-    assert game.answer_revealed is True
+    assert game.answer_revealed is False
     assert game.answered is True
     assert game.last_judgment is True
+    assert game.read_confirmed is True
+    assert game.pending_buzz is None
     assert game.buzz_team_id is None
-    assert q1.answer in display.question_widget.answer_label.text()
+    assert display.question_widget.question_label.text() == q1.question
+    assert display.question_widget.card._front == q1.question
+    assert display.question_widget.answer_label.text() == ""
     assert display.question_widget.status_label.property("result") == "correct"
     assert night.sounds[-1] == "right.wav"
     assert c.buzz_open is False
@@ -836,6 +845,14 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert not any(
         m.get("type") == "answer_result" for m in alice.collect(0.08)
     ), "correct answer result must only go to the answering team"
+
+    # Show answer now reveals the answer after the re-shown question.
+    assert panel._reveal_btn.isEnabled()
+    assert panel._read_btn.isHidden()
+    _click(panel._reveal_btn, qapp, visible=True)
+    assert game.answer_revealed is True
+    assert q1.answer in display.question_widget.answer_label.text()
+    assert not panel._reveal_btn.isEnabled()
 
     # Close the clue from the moderator panel.
     _click(panel._close_btn, qapp, visible=True)

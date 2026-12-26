@@ -115,7 +115,7 @@ class TestQuestionWidget:
         assert media.paused is True
         widget.deleteLater()
 
-    def test_pending_buzz_hides_text_until_read_confirmed(self, env):
+    def test_early_buzz_hides_text_and_starts_answer(self, env):
         game, controller, media = env
         widget = QuestionWidget(game)
         do_play(game)
@@ -123,7 +123,7 @@ class TestQuestionWidget:
         game.select_clue(q)
         assert widget.question_label.text() == q.question
         game.handle_event("buzz", {"device": make_device()})
-        assert game.buzz_team_id is None
+        assert game.buzz_team_id == TEAM_A
         assert game.pending_buzz is not None
         assert game.read_confirmed is False
         assert widget.question_label.text() == ""
@@ -138,6 +138,27 @@ class TestQuestionWidget:
         assert widget.question_label.text() == q.question
         assert widget.card._front == q.question
         assert media.paused is True
+        widget.deleteLater()
+
+    def test_early_buzz_correct_shows_question_until_show_answer(self, env):
+        game, controller, media = env
+        widget = QuestionWidget(game)
+        do_play(game)
+        q = first_clue(game.session, type_="text")
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": make_device()})
+        assert widget.card._front == ""
+        game.resolve_answer(True)
+        assert game.answer_revealed is False
+        assert widget.question_label.text() == q.question
+        assert widget.card._front == q.question
+        assert widget.answer_label.text() == ""
+        assert widget.status_label.text() == "Correct"
+        assert widget.status_label.property("result") == "correct"
+
+        game.reveal_answer()
+        assert q.answer in widget.answer_label.text()
+        assert widget.card._show_back is True
         widget.deleteLater()
 
     def test_media_buzz_claims_floor_without_read_confirm(self, env):

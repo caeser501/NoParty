@@ -18,11 +18,14 @@ Clue flow (moderator-driven - there is no "player in control" logic):
    visible on the player display. Boost clues instead stay hidden (with
    their media paused) until the captain's wager is accepted and the host
    calls :meth:`Game.reveal_boost_question`.
-2. For text questions the host confirms the reading (:meth:`Game.confirm_read`,
-   via the panel button or Space); a buzz before confirmation pauses media and
-   is held while the text card hides, then confirmation hands the held buzz
-   the floor. Media/effect questions skip read confirmation: a buzz immediately
-   claims the floor and pauses media/effects as usual.
+2. For text questions an early buzz before the host confirms the reading
+   (:meth:`Game.confirm_read`, via the panel button or Space) still starts the
+   answer immediately: the buzzer sounds, the text card clears while the team
+   answers, and Correct/Wrong are available. If judged correct, the question
+   text reappears so the host can finish reading before using Show answer. A
+   wrong early answer reopens the buzzers; confirming the reading at any time
+   reveals the text again. Media/effect questions skip read confirmation: a
+   buzz claims the floor and pauses media/effects as usual.
 3. The host judges correct/wrong (:meth:`Game.resolve_answer`):
    ``+value`` / ``-value`` (negative scoring), or ``±wager`` for a resolved
    boost question.
@@ -705,13 +708,11 @@ class Game(QObject):
             return
         self.read_confirmed = True
         self.read_confirmed_changed.emit()
-        device = self.pending_buzz
-        if device is not None:
-            # Someone buzzed before the reading was confirmed: release the
-            # held buzz to that team now that the reading is confirmed.
+        if self.pending_buzz is not None:
+            # An early buzz already owns the floor and can be judged; confirming
+            # the reading simply restores the hidden question text.
             self.pending_buzz = None
             self.pending_buzz_changed.emit()
-            self._start_answering(device)
 
     def replay_question(self, question) -> bool:
         """Reopen an already-played question on the current board."""
@@ -794,26 +795,42 @@ class Game(QObject):
             delta = self.active_wager
         else:
             delta = question.value
+        early_buzz = (
+            question.type == "text"
+            and not self.read_confirmed
+            and self.pending_buzz is not None
+        )
         self.scores[team_id] = self.scores.get(team_id, 0) + (delta if correct else -delta)
         self.last_judgment = bool(correct)
         self.buzz_team_id = None
         self.buzz_device_name = None
         self.buzz_device_id = None
+        had_pending = self.pending_buzz is not None
+        self.pending_buzz = None
+        if had_pending:
+            self.pending_buzz_changed.emit()
 
         if correct:
             self.answered = True
             self.awaiting_rebuzz = False
-            self.answer_revealed = True
             self.controller.send_answer_result(team_id, True, question.answer)
-            try:
-                self.media.reveal()  # audio_video_reveal: video appears now
-            except Exception:
-                logger.exception("media reveal failed")
+            if early_buzz:
+                # Keep the answer hidden: show the question again so the host
+                # can finish reading it, then Show answer reveals the answer.
+                self.read_confirmed = True
+                self.read_confirmed_changed.emit()
+            else:
+                self.answer_revealed = True
+                try:
+                    self.media.reveal()  # audio_video_reveal: video appears now
+                except Exception:
+                    logger.exception("media reveal failed")
             self._resume_buzz_paused_media()
             play_wave("right.wav")
             self.answer_resolved.emit(True, question)
             self.scores_changed.emit()
-            self.answer_revealed_changed.emit()
+            if not early_buzz:
+                self.answer_revealed_changed.emit()
         else:
             # Wrong: never reveal the answer yet - other teams may still buzz.
             self.controller.send_answer_result(team_id, False, "")
@@ -1215,8 +1232,8 @@ class Game(QObject):
         ) == device_id:
             self.pending_buzz = None
             self.pending_buzz_changed.emit()
-            self._resume_buzz_paused_media()
-            if self.buzz_team_id is None:
+            if self.buzz_team_id is None or self.buzz_device_id != device_id:
+                self._resume_buzz_paused_media()
                 self.controller.clear_buzz_winner()
                 self.moderator_note.emit(
                     "Held buzz released - the kicked device is out."
@@ -1380,14 +1397,12 @@ class Game(QObject):
             # A boost question never accepts a phone buzz: the assigned team
             # gets the floor directly when its captain's wager is accepted.
             return
-        if not self.read_confirmed:
-            # Hold the buzz until the host confirms the reading. Media pauses
-            # immediately (buzz rule 2.3); the player display also hides text
-            # questions until confirmation.
-            self._pause_media_for_buzz()
+        if not self.read_confirmed and question.type == "text":
+            # Mark the early buzz (hides the text while the player answers),
+            # but start the answer immediately with the buzzer sound and allow
+            # the host to judge Correct/Wrong right away.
             self.pending_buzz = device
             self.pending_buzz_changed.emit()
-            return
         self._start_answering(device)
 
     def _start_answering(self, device):

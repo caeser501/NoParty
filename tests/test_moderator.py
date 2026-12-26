@@ -203,7 +203,7 @@ class TestClueControls:
         assert panel._context_bar.isHidden()
         assert q.question in panel._clue_text.text()
 
-    def test_judging_buttons_enabled_only_after_read_then_buzz(self, env):
+    def test_early_buzz_enables_judging_and_read_still_available(self, env):
         game, controller, media, panel = play(env)
         q = non_boost_text_clue(game.session)
         game.select_clue(q)
@@ -212,18 +212,26 @@ class TestClueControls:
         game.handle_event("buzz", {"device": make_device("quokkas", "Alice")})
         panel._refresh()
         assert game.pending_buzz is not None
-        assert not panel._correct_btn.isEnabled()
-        assert not panel._wrong_btn.isEnabled()
-        assert "Question read" in panel._clue_status.text()
-        assert not panel._buzzer_btn.isEnabled()
-        panel._on_read_clicked()
         assert game.buzz_team_id == "quokkas"
         assert panel._correct_btn.isEnabled()
         assert panel._wrong_btn.isEnabled()
+        assert "Question read" in panel._clue_status.text()
+        assert not panel._buzzer_btn.isEnabled()
+        assert not panel._read_btn.isHidden()
+        assert panel._read_btn.isEnabled()
+        panel._on_read_clicked()
+        assert game.read_confirmed is True
+        assert game.pending_buzz is None
+        assert game.buzz_team_id == "quokkas"
+        assert panel._correct_btn.isEnabled()
+        assert panel._wrong_btn.isEnabled()
+        assert panel._read_btn.isHidden()
         panel._judge_clue(True)
         assert game.scores["quokkas"] == q.value
         assert not panel._correct_btn.isEnabled()
         assert game.current_question is q
+        assert game.answer_revealed is True
+        assert not panel._reveal_btn.isEnabled()
 
     def test_wrong_answer_reopens_buzzers_and_hides_answer(self, env):
         game, controller, media, panel = play(env)

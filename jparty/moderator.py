@@ -1280,8 +1280,8 @@ class ModeratorPanel(QWidget):
         if g.pending_buzz is not None:
             name = getattr(g.pending_buzz, "name", "A player")
             return (
-                f"{name} buzzed before the reading was confirmed - press "
-                "Question read or Space to continue."
+                f"{name} buzzed before the question was fully read - judge "
+                "Correct/Wrong, or press Question read or Space."
             )
         if not g.read_confirmed:
             return (

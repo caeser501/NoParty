@@ -308,10 +308,12 @@ class TestJudgingClicks:
         ui.game.handle_event("buzz", {"device": _device(team_id, "Alice")})
         ui.qapp.processEvents()
         assert ui.game.pending_buzz is not None
-        assert ui.game.buzz_team_id is None
+        assert ui.game.buzz_team_id == team_id
         assert ui.display.question_widget.question_label.text() == ""
         assert ui.display.question_widget.card._front == ""
-        assert not ui.panel._correct_btn.isEnabled()
+        assert ui.panel._correct_btn.isEnabled()
+        assert ui.panel._wrong_btn.isEnabled()
+        assert ui.panel._read_btn.isEnabled()
 
         ui.host.raise_()
         ui.host.activateWindow()
@@ -325,6 +327,36 @@ class TestJudgingClicks:
         assert ui.panel._context_bar.isHidden()
         assert ui.display.question_widget.question_label.text() == q.question
         assert ui.panel._correct_btn.isEnabled()
+        _click(ui.panel._close_btn, ui.qapp)
+
+    def test_early_buzz_correct_shows_question_then_show_answer(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        team_id = ui.game.session.teams[0].id
+        ui.game.handle_event("buzz", {"device": _device(team_id, "Alice")})
+        ui.qapp.processEvents()
+        assert ui.game.pending_buzz is not None
+        assert ui.display.question_widget.question_label.text() == ""
+        assert ui.panel._correct_btn.isEnabled()
+        assert ui.panel._wrong_btn.isEnabled()
+
+        _click(ui.panel._correct_btn, ui.qapp)
+        assert ui.game.scores[team_id] == q.value
+        assert ui.game.answer_revealed is False
+        assert ui.game.read_confirmed is True
+        assert ui.display.question_widget.question_label.text() == q.question
+        assert ui.display.question_widget.card._front == q.question
+        assert ui.display.question_widget.answer_label.text() == ""
+        assert ui.panel._read_btn.isHidden()
+        assert not ui.panel._correct_btn.isEnabled()
+        assert not ui.panel._wrong_btn.isEnabled()
+        assert ui.panel._reveal_btn.isEnabled()
+
+        _click(ui.panel._reveal_btn, ui.qapp)
+        assert ui.game.answer_revealed is True
+        assert q.answer in ui.display.question_widget.answer_label.text()
+        assert not ui.panel._reveal_btn.isEnabled()
         _click(ui.panel._close_btn, ui.qapp)
 
     def test_spacebar_does_not_steal_typing_in_team_name(self, ui):

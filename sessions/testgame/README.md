@@ -58,9 +58,11 @@ directly on it:
   judging (or the host Pause/Resume) continues from there.
 - **Text question reading confirmation:** text questions show **Question read** in
   the host panel (or press Spacebar when the host window is focused). An early
-  buzz is held and pauses media/effects; the text card clears until the host
-  confirms. Media, effect, image and Spotify questions buzz immediately with no
-  read step; boost questions use **Reveal question** instead.
+  buzz hides the text card, plays the buzzer immediately, and still lets the
+  host judge Correct/Wrong. A correct early answer shows the question again for
+  reading before **Show answer** reveals it; a wrong one reopens the buzzers.
+  Media, effect, image and Spotify questions buzz immediately with no read
+  step; boost questions use **Reveal question** instead.
 - **Wrong answers don't reveal the answer.** The buzzed team is locked out of
   that question and the buzzers reopen for the remaining teams; the answer (and any
   `audio_video_reveal` / `image_video_reveal` video) only appears on a correct

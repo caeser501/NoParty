@@ -316,7 +316,9 @@ class TestClueFlow:
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         assert game.buzz_team_id is None
 
-    def test_buzz_before_read_confirmed_is_held(self, env):
+    def test_buzz_before_read_confirmed_starts_answer_and_plays_sound(
+        self, env, sounds
+    ):
         game, controller, media = env
         start(env)
         game.select_clue(first_clue(game))
@@ -325,23 +327,28 @@ class TestClueFlow:
         pending_events = []
         game.pending_buzz_changed.connect(lambda: pending_events.append(True))
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
-        assert game.buzz_team_id is None
-        assert game.read_confirmed is False
+        assert game.buzz_team_id == TEAM_A
+        assert game.buzz_device_name == "Alice"
         assert game.pending_buzz is not None
         assert game.pending_buzz.team_id == TEAM_A
+        assert game.read_confirmed is False
         assert media.paused is True
-        assert controller.buzz_open is True
-        assert winners == []
+        assert controller.buzz_open is False
+        assert winners == [(TEAM_A, "Alice")]
         assert pending_events == [True]
+        assert sounds[-1] == "buzzer.wav"
 
-    def test_confirm_read_resolves_pending_buzz(self, env):
+    def test_confirm_read_reveals_question_during_early_buzz(self, env):
         game, controller, media = env
         start(env)
         game.select_clue(first_clue(game))
         winners = []
         game.buzz_winner.connect(lambda team, name: winners.append((team, name)))
+        pending_events = []
+        game.pending_buzz_changed.connect(lambda: pending_events.append(True))
         game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
         assert game.pending_buzz is not None
+        assert game.buzz_team_id == TEAM_A
         read_events = []
         game.read_confirmed_changed.connect(lambda: read_events.append(True))
         game.confirm_read()
@@ -353,6 +360,58 @@ class TestClueFlow:
         assert controller.buzz_open is False
         assert winners == [(TEAM_A, "Alice")]
         assert read_events == [True]
+        assert pending_events == [True, True]
+
+    def test_early_buzz_correct_shows_question_before_show_answer(
+        self, env, sounds
+    ):
+        game, controller, media = env
+        start(env)
+        q = first_clue(game)
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.pending_buzz is not None
+        game.resolve_answer(True)
+        assert game.scores[TEAM_A] == q.value
+        assert game.last_judgment is True
+        assert game.answered is True
+        assert game.answer_revealed is False
+        assert game.read_confirmed is True
+        assert game.pending_buzz is None
+        assert game.buzz_team_id is None
+        assert game.question_visible is True
+        assert media.paused is False
+        assert "reveal" not in media.calls
+        assert sounds[-1] == "right.wav"
+
+        game.reveal_answer()
+        assert game.answer_revealed is True
+        assert game.answered is True
+        assert "reveal" in media.calls
+
+    def test_early_buzz_wrong_reopens_buzzers_and_keeps_reading_gate(
+        self, env
+    ):
+        game, controller, media = env
+        start(env)
+        q = first_clue(game)
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        game.resolve_answer(False)
+        assert game.scores[TEAM_A] == -q.value
+        assert game.answer_revealed is False
+        assert game.read_confirmed is False
+        assert game.pending_buzz is None
+        assert game.buzz_team_id is None
+        assert game.awaiting_rebuzz is True
+        assert controller.buzz_open is True
+        assert media.paused is False
+
+        game.handle_event("buzz", {"device": device("Bob", TEAM_B)})
+        assert game.pending_buzz is not None
+        assert game.pending_buzz.team_id == TEAM_B
+        assert game.buzz_team_id == TEAM_B
+        assert controller.buzz_open is False
 
     def test_confirm_read_without_buzz_just_marks_read(self, env):
         game, controller, media = env
@@ -419,11 +478,14 @@ class TestClueFlow:
         game.cancel_boost()
         assert game.read_confirmed is False
         game.handle_event("buzz", {"device": device("Cara", TEAM_C)})
-        assert game.buzz_team_id is None
+        assert game.buzz_team_id == TEAM_C
         assert game.pending_buzz is not None
         assert media.paused is True
+        assert controller.buzz_open is False
         game.confirm_read()
         assert game.buzz_team_id == TEAM_C
+        assert game.pending_buzz is None
+        assert game.read_confirmed is True
         assert controller.buzz_open is False
 
     def test_forget_team_pending_buzz_releases_controller_lock(self, env):
@@ -440,7 +502,7 @@ class TestClueFlow:
         game.confirm_read()
         assert game.buzz_team_id is None
 
-    def test_kick_releases_pending_buzz(self, env):
+    def test_kick_releases_early_buzz(self, env):
         game, controller, media = env
         start(env)
         game.select_clue(first_clue(game))
@@ -449,11 +511,13 @@ class TestClueFlow:
         game.buzz_released.connect(lambda: released.append(True))
         game.handle_event("buzz", {"device": alice})
         assert game.pending_buzz is not None
+        assert game.buzz_team_id == TEAM_A
         game.handle_device_kicked(alice.id)
         assert game.pending_buzz is None
-        assert controller.clear_buzz_winner_calls == 1
+        assert game.buzz_team_id is None
         assert media.paused is False
         assert len(released) == 1
+        assert controller.buzz_open is True
         game.confirm_read()
         assert game.buzz_team_id is None
 
