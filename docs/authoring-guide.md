@@ -161,7 +161,7 @@ validator**, so don't add fields a type doesn't use (for example, an
 | `text`               | - none.                                                                      |
 | `image`              | `image` (required): path to the picture shown with the question.                 |
 | `pixel_image`        | `image` (required); optional `pixel_size` (int >= 2, default `40`) and `duration` (seconds > 0, default `12`) - the picture starts as large blocks and resolves over `duration` seconds. |
-| `zoom_image`         | `image` (required); optional `start_zoom` (default `6`), `end_zoom` (default `1`) and `duration` (default `12`), with `start_zoom > end_zoom >= 1` - the picture slowly zooms in over `duration` seconds. |
+| `zoom_image`         | `image` (required); optional `start_zoom` (default `6`), `end_zoom` (default `1`), `duration` (default `12`), and normalized focus point `focus_x` / `focus_y` (`0`..`1`, default `0.5` = centre), with `start_zoom > end_zoom >= 1` - the picture starts zoomed in on the focus point and zooms out over `duration` seconds. |
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
 | `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
@@ -190,7 +190,9 @@ A few examples:
   "image": "media/zoom.png",
   "start_zoom": 8,
   "end_zoom": 1.5,
-  "duration": 10
+  "duration": 10,
+  "focus_x": 0.38,
+  "focus_y": 0.55
 }
 ```
 

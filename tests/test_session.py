@@ -254,6 +254,44 @@ class TestValidationFailures:
         question["end_zoom"] = 3.0
         assert_rejected(tmp_path, data, "zoom", "start_zoom")
 
+    def test_zoom_focus_point_loads_and_validates(self, tmp_path):
+        media_dir = tmp_path / "media"
+        media_dir.mkdir()
+        (media_dir / "x.png").write_bytes(b"x")
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question.update({
+            "type": "zoom_image",
+            "image": "media/x.png",
+            "start_zoom": 4.0,
+            "end_zoom": 1.0,
+            "focus_x": 0.25,
+            "focus_y": 0.75,
+        })
+        write_session(tmp_path, data)
+        loaded = load_session(tmp_path)
+        q = loaded.boards[0].categories[0].questions[0]
+        assert (q.focus_x, q.focus_y) == (0.25, 0.75)
+
+        for bad in (-0.1, 1.1, True, "0.5"):
+            bad_data = minimal_session_data()
+            bad_q = bad_data["boards"][0]["categories"][0]["questions"][0]
+            bad_q.update({
+                "type": "zoom_image",
+                "image": "media/x.png",
+                "focus_x": bad,
+            })
+            assert_rejected(tmp_path, bad_data, "focus_x")
+
+        wrong_type = minimal_session_data()
+        wrong_q = wrong_type["boards"][0]["categories"][0]["questions"][0]
+        wrong_q.update({
+            "type": "pixel_image",
+            "image": "media/x.png",
+            "focus_x": 0.5,
+        })
+        assert_rejected(tmp_path, wrong_type, "unknown field 'focus_x'")
+
     def test_pixel_size_below_two(self, tmp_path):
         data = minimal_session_data()
         question = data["boards"][0]["categories"][0]["questions"][0]

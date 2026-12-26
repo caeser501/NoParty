@@ -59,8 +59,9 @@ folder; see :data:`QUESTION_TYPES`):
     (starting block size in px, >= 2, default 40) and ``duration``
     (seconds for the full reveal, default 12).
   - ``zoom_image``        - ``image`` (required); optional ``start_zoom``
-    (> ``end_zoom``, default 6), ``end_zoom`` (>= 1, default 1) and
-    ``duration`` (default 12).
+    (> ``end_zoom``, default 6), ``end_zoom`` (>= 1, default 1),
+    ``duration`` (default 12), and normalized focus point
+    ``focus_x`` / ``focus_y`` (0..1, default 0.5 = image centre).
   - ``video``             - ``video`` (required).
   - ``audio``             - ``audio`` (required at authoring time, but a
     missing audio file is only a *warning* so sessions still load).
@@ -151,6 +152,8 @@ class Question:
     duration: float = 12.0  # pixel_image/zoom_image: reveal time in seconds
     start_zoom: float = 6.0  # zoom_image
     end_zoom: float = 1.0  # zoom_image
+    focus_x: float = 0.5  # zoom_image: normalized start focus (0..1)
+    focus_y: float = 0.5  # zoom_image: normalized start focus (0..1)
 
     def media_path(self, session: "Session", which: str) -> Path | None:
         """Absolute path of the ``which`` media file, or None if unset."""
@@ -386,7 +389,7 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
     if qtype in ("pixel_image", "zoom_image"):
         allowed |= {"pixel_size", "duration"}
     if qtype == "zoom_image":
-        allowed |= {"start_zoom", "end_zoom"}
+        allowed |= {"start_zoom", "end_zoom", "focus_x", "focus_y"}
     for key in q:
         if key in ("id", "type", "question", "answer", "boost"):
             continue
@@ -425,6 +428,20 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
                 f"{where}: zoom requires start_zoom > end_zoom >= 1.0 (got "
                 f"start_zoom={sz!r}, end_zoom={ez!r})"
             )
+    if qtype == "zoom_image":
+        for key in ("focus_x", "focus_y"):
+            if key not in q:
+                continue
+            value = q[key]
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(value)
+                or not (0.0 <= float(value) <= 1.0)
+            ):
+                errors.append(
+                    f"{where}: '{key}' must be a finite number between 0 and 1"
+                )
 
     # media paths must stay inside the session folder (checked structurally
     # here; existence is checked by the loader)
@@ -541,6 +558,8 @@ def build_session(folder: Path, data: dict) -> Session:
                         duration=float(q.get("duration", 12.0)),
                         start_zoom=float(q.get("start_zoom", 6.0)),
                         end_zoom=float(q.get("end_zoom", 1.0)),
+                        focus_x=float(q.get("focus_x", 0.5)),
+                        focus_y=float(q.get("focus_y", 0.5)),
                     )
                 )
             categories.append(Category(name=category_data["name"], questions=questions))
@@ -596,6 +615,8 @@ def session_to_dict(session: Session) -> dict:
                 if q.type == "zoom_image":
                     qd["start_zoom"] = q.start_zoom
                     qd["end_zoom"] = q.end_zoom
+                    qd["focus_x"] = q.focus_x
+                    qd["focus_y"] = q.focus_y
                 if q.type in ("video", "audio_video_reveal"):
                     if q.video:
                         qd["video"] = q.video

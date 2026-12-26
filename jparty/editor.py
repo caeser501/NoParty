@@ -16,12 +16,23 @@ so every save goes through the same validator as the loader.
 from __future__ import annotations
 
 import copy
+import math
 import re
 import shutil
+import time
 from pathlib import Path
 
-from PyQt6.QtCore import QRectF, QSize, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
@@ -44,6 +55,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -376,6 +388,263 @@ def new_session_data(name: str) -> dict:
 # --------------------------------------------------------------------------
 
 
+
+
+def _preview_content_rect(widget) -> QRectF:
+    """Inner image area of a painted preview card for the active theme."""
+    rect = QRectF(widget.rect())
+    if theme.is_fusion():
+        return rect.adjusted(3 + 8, 3 + 8, -(4 + 3 + 8), -(4 + 3 + 8))
+    return rect.adjusted(8, 8, -8, -8)
+
+
+def _paint_preview_card(painter: QPainter, widget) -> QRectF:
+    rect = QRectF(widget.rect())
+    if theme.is_fusion():
+        theme.hard_shadow_draw(
+            painter, rect, theme.PAPER, offset=4, border=3
+        )
+        return _preview_content_rect(widget)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(QPen(QColor(theme.BORDER), 1.5))
+    painter.setBrush(QColor(theme.PANEL))
+    painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 10, 10)
+    return _preview_content_rect(widget)
+
+
+class _EffectPreviewCanvas(QWidget):
+    """Preview stage showing the pixelation / zoom effect at a scrub position."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._source: QPixmap | None = None
+        self._message = "Choose an image to preview"
+        self._qtype = "pixel_image"
+        self._progress = 0.0
+        self._pixel_size = 40
+        self._start_zoom = 6.0
+        self._end_zoom = 1.0
+        self._focus_x = 0.5
+        self._focus_y = 0.5
+        self.setMinimumSize(400, 250)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+
+    def set_source(self, pixmap: QPixmap | None, message: str = "") -> None:
+        self._source = pixmap
+        self._message = message or "Choose an image to preview"
+        self.update()
+
+    def set_state(
+        self,
+        *,
+        qtype: str,
+        progress: float,
+        pixel_size: int,
+        start_zoom: float,
+        end_zoom: float,
+        focus_x: float,
+        focus_y: float,
+    ) -> None:
+        self._qtype = qtype
+        self._progress = float(progress)
+        self._pixel_size = int(pixel_size)
+        self._start_zoom = float(start_zoom)
+        self._end_zoom = float(end_zoom)
+        self._focus_x = float(focus_x)
+        self._focus_y = float(focus_y)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        content = _paint_preview_card(painter, self)
+        if self._source is None or self._source.isNull():
+            painter.setFont(theme.body_font(14))
+            painter.setPen(QColor(theme.MUTED))
+            painter.drawText(
+                content.toRect(),
+                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                self._message,
+            )
+            painter.end()
+            return
+        available = QSize(
+            max(1, int(content.width())), max(1, int(content.height()))
+        )
+        target = self._source.size().scaled(
+            available, Qt.AspectRatioMode.KeepAspectRatio
+        )
+        if target.isEmpty():
+            painter.end()
+            return
+        from jparty.media import render_effect_frame
+
+        frame = render_effect_frame(
+            self._source,
+            target,
+            self._qtype,
+            self._progress,
+            pixel_size=self._pixel_size,
+            start_zoom=self._start_zoom,
+            end_zoom=self._end_zoom,
+            focus_x=self._focus_x,
+            focus_y=self._focus_y,
+        )
+        x = content.x() + (content.width() - frame.width()) / 2.0
+        y = content.y() + (content.height() - frame.height()) / 2.0
+        painter.drawPixmap(int(round(x)), int(round(y)), frame)
+        painter.end()
+
+
+class _ZoomFocusPicker(QWidget):
+    """Click/drag map for choosing the zoom image's starting focus point."""
+
+    focusChanged = pyqtSignal(float, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._source: QPixmap | None = None
+        self._focus_x = 0.5
+        self._focus_y = 0.5
+        self._start_zoom = 6.0
+        self.setFixedHeight(150)
+        self.setMinimumWidth(390)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setToolTip(
+            "Click or drag to choose where the zoom starts. "
+            "Arrow keys nudge the focus point."
+        )
+
+    def set_source(self, pixmap: QPixmap | None) -> None:
+        self._source = pixmap
+        self.update()
+
+    def set_state(self, focus_x: float, focus_y: float, start_zoom: float) -> None:
+        self._focus_x = max(0.0, min(1.0, float(focus_x)))
+        self._focus_y = max(0.0, min(1.0, float(focus_y)))
+        self._start_zoom = max(1.0, float(start_zoom))
+        self.update()
+
+    def set_focus(self, focus_x: float, focus_y: float, emit: bool = True) -> None:
+        fx = max(0.0, min(1.0, float(focus_x)))
+        fy = max(0.0, min(1.0, float(focus_y)))
+        changed = fx != self._focus_x or fy != self._focus_y
+        self._focus_x, self._focus_y = fx, fy
+        self.update()
+        if emit and changed:
+            self.focusChanged.emit(fx, fy)
+
+    def _image_rect(self) -> QRectF:
+        if self._source is None or self._source.isNull():
+            return QRectF()
+        content = _preview_content_rect(self)
+        size = self._source.size().scaled(
+            QSize(max(1, int(content.width())), max(1, int(content.height()))),
+            Qt.AspectRatioMode.KeepAspectRatio,
+        )
+        if size.isEmpty():
+            return QRectF()
+        x = content.x() + (content.width() - size.width()) / 2.0
+        y = content.y() + (content.height() - size.height()) / 2.0
+        return QRectF(float(x), float(y), float(size.width()), float(size.height()))
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        _paint_preview_card(painter, self)
+        image_rect = self._image_rect()
+        if image_rect.isEmpty():
+            painter.setFont(theme.body_font(12))
+            painter.setPen(QColor(theme.MUTED))
+            painter.drawText(
+                _preview_content_rect(self).toRect(),
+                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                "Choose an image to place the zoom focus",
+            )
+            painter.end()
+            return
+        source_rect = QRectF(self._source.rect())
+        painter.drawPixmap(image_rect, self._source, source_rect)
+        iw, ih = float(self._source.width()), float(self._source.height())
+        zoom = max(1.0, min(self._start_zoom, max(iw, ih)))
+        sw = max(1.0, iw / zoom)
+        sh = max(1.0, ih / zoom)
+        cx = min(max(self._focus_x * iw, sw / 2.0), iw - sw / 2.0)
+        cy = min(max(self._focus_y * ih, sh / 2.0), ih - sh / 2.0)
+        sx = image_rect.x() + ((cx - sw / 2.0) / iw) * image_rect.width()
+        sy = image_rect.y() + ((cy - sh / 2.0) / ih) * image_rect.height()
+        rw = (sw / iw) * image_rect.width()
+        rh = (sh / ih) * image_rect.height()
+        crop = QRectF(sx, sy, rw, rh)
+        outside_path = QPainterPath()
+        outside_path.addRect(image_rect)
+        inside_path = QPainterPath()
+        inside_path.addRect(crop)
+        painter.fillPath(
+            outside_path.subtracted(inside_path), QColor(0, 0, 0, 100)
+        )
+        outline = (
+            QColor(theme.YELLOW) if theme.is_fusion() else QColor(theme.ACCENT)
+        )
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(theme.INK), 4.0))
+        painter.drawRect(crop)
+        painter.setPen(QPen(outline, 2.0))
+        painter.drawRect(crop)
+        handle = QColor(theme.YELLOW) if theme.is_fusion() else QColor(theme.ACCENT)
+        painter.setBrush(handle)
+        painter.setPen(QPen(QColor(theme.INK), 2.0))
+        painter.drawEllipse(crop.center(), 4.5, 4.5)
+        painter.end()
+
+    def _set_from_pos(self, pos) -> None:
+        image_rect = self._image_rect()
+        if image_rect.isEmpty():
+            return
+        fx = (pos.x() - image_rect.x()) / image_rect.width()
+        fy = (pos.y() - image_rect.y()) / image_rect.height()
+        self.set_focus(round(max(0.0, min(1.0, fx)), 3),
+                       round(max(0.0, min(1.0, fy)), 3))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._set_from_pos(event.position())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._set_from_pos(event.position())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def keyPressEvent(self, event):
+        step = 0.02
+        fx, fy = self._focus_x, self._focus_y
+        if event.key() == Qt.Key.Key_Left:
+            fx -= step
+        elif event.key() == Qt.Key.Key_Right:
+            fx += step
+        elif event.key() == Qt.Key.Key_Up:
+            fy -= step
+        elif event.key() == Qt.Key.Key_Down:
+            fy += step
+        else:
+            super().keyPressEvent(event)
+            return
+        self.set_focus(round(max(0.0, min(1.0, fx)), 3),
+                       round(max(0.0, min(1.0, fy)), 3))
+        event.accept()
+
+
 class QuestionEditorDialog(QDialog):
     """Edit one question's JSON dict."""
 
@@ -383,10 +652,16 @@ class QuestionEditorDialog(QDialog):
         super().__init__(parent)
         self.session_dir = Path(session_dir)
         self.data = copy.deepcopy(data)
+        self.focus_x = self._safe_focus_value("focus_x")
+        self.focus_y = self._safe_focus_value("focus_y")
         self.setWindowTitle(f"Edit question - {self.data.get('id', '')}")
         self.setMinimumWidth(620)
 
         root = QVBoxLayout(self)
+        main_row = QHBoxLayout()
+        main_row.setSpacing(16)
+        left = QVBoxLayout()
+        left.setSpacing(6)
 
         top = QFormLayout()
         self.type_combo = QComboBox()
@@ -400,17 +675,17 @@ class QuestionEditorDialog(QDialog):
         self.boost_check = QCheckBox("Boost question (captain wagers on phone)")
         self.boost_check.setChecked(bool(self.data.get("boost", False)))
         top.addRow("", self.boost_check)
-        root.addLayout(top)
+        left.addLayout(top)
 
-        root.addWidget(QLabel("Question"))
+        left.addWidget(QLabel("Question"))
         self.question_edit = QPlainTextEdit(self.data.get("question", ""))
         self.question_edit.setFixedHeight(90)
-        root.addWidget(self.question_edit)
+        left.addWidget(self.question_edit)
 
-        root.addWidget(QLabel("Answer"))
+        left.addWidget(QLabel("Answer"))
         self.answer_edit = QPlainTextEdit(self.data.get("answer", ""))
         self.answer_edit.setFixedHeight(64)
-        root.addWidget(self.answer_edit)
+        left.addWidget(self.answer_edit)
 
         # ---- media rows ---------------------------------------------------
         self.media_group = QGroupBox("Media & options")
@@ -430,6 +705,7 @@ class QuestionEditorDialog(QDialog):
         media_lay.addWidget(self.url_row)
 
         effect_form = QFormLayout()
+        self.effect_form = effect_form
         self.pixel_size_spin = QSpinBox()
         self.pixel_size_spin.setRange(2, 1_000_000)
         self.pixel_size_spin.setValue(int(self.data.get("pixel_size", 40)))
@@ -463,8 +739,122 @@ class QuestionEditorDialog(QDialog):
         self.end_zoom_row = self._form_row(
             effect_form, "End zoom", self.end_zoom_spin
         )
+
+        # ---- effect preview workspace ------------------------------------
+        self._preview_playing = False
+        self._preview_progress = 0.0
+        self._preview_source_key: str | None = None
+        self._preview_pixmap: QPixmap | None = None
+        self._preview_syncing_slider = False
+        self._preview_last_tick = time.monotonic()
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setInterval(40)
+        self._preview_timer.timeout.connect(self._preview_tick)
+
+        self.preview_canvas = _EffectPreviewCanvas(self)
+        self.preview_play_btn = _icon(QPushButton("Play"), "play", 14)
+        self.preview_play_btn.setToolTip("Play effect preview")
+        self.preview_play_btn.setMinimumHeight(32)
+        self.preview_play_btn.clicked.connect(self._toggle_preview_play)
+        self.preview_slider = QSlider(Qt.Orientation.Horizontal)
+        self.preview_slider.setRange(0, 1000)
+        self.preview_slider.setValue(0)
+        self.preview_slider.setToolTip("Drag to scrub the effect preview")
+        if theme.is_fusion():
+            self.preview_slider.setStyleSheet(
+                f"QSlider {{ min-height: 24px; }}"
+                f"QSlider::groove:horizontal {{ height: 8px; background: {theme.PAPER}; border: 2px solid {theme.INK}; }}"
+                f"QSlider::sub-page:horizontal {{ background: {theme.YELLOW}; border: 2px solid {theme.INK}; margin: -2px; }}"
+                f"QSlider::handle:horizontal {{ width: 16px; background: {theme.INK}; border: 2px solid {theme.INK}; margin: -7px 0; }}"
+            )
+        else:
+            self.preview_slider.setStyleSheet(
+                "QSlider { min-height: 22px; }"
+                f"QSlider::groove:horizontal {{ height: 8px; background: {theme.PANEL}; border: 1px solid {theme.BORDER}; border-radius: 4px; }}"
+                f"QSlider::sub-page:horizontal {{ background: {theme.ACCENT}; border-radius: 4px; }}"
+                f"QSlider::handle:horizontal {{ width: 16px; background: {theme.TEXT}; border: 1px solid {theme.BORDER}; border-radius: 8px; margin: -5px 0; }}"
+            )
+        self.preview_slider.valueChanged.connect(self._on_preview_slider_changed)
+        self.preview_slider.sliderPressed.connect(self._pause_preview)
+        self.preview_time_label = QLabel("0.00 / 12.00 s")
+        self.preview_time_label.setMinimumWidth(112)
+        self.preview_time_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        timeline = QHBoxLayout()
+        timeline.setSpacing(8)
+        timeline.addWidget(self.preview_play_btn)
+        timeline.addWidget(self.preview_slider, 1)
+        timeline.addWidget(self.preview_time_label)
+
         media_lay.addLayout(effect_form)
-        root.addWidget(self.media_group)
+
+        self.focus_panel = QWidget(self)
+        self.focus_panel.setMinimumWidth(0)
+        focus_lay = QVBoxLayout(self.focus_panel)
+        focus_lay.setContentsMargins(0, 0, 0, 0)
+        focus_lay.setSpacing(5)
+        focus_title = QLabel("Zoom start focus")
+        title_font = focus_title.font()
+        title_font.setBold(True)
+        focus_title.setFont(title_font)
+        title_color = theme.INK if theme.is_fusion() else theme.TEXT
+        focus_title.setStyleSheet(
+            f"color: {title_color}; font-weight: 700;"
+        )
+        focus_lay.addWidget(focus_title)
+        self.focus_picker = _ZoomFocusPicker(self)
+        self.focus_picker.focusChanged.connect(self._on_focus_changed)
+        focus_lay.addWidget(self.focus_picker)
+        focus_controls = QHBoxLayout()
+        focus_controls.setContentsMargins(0, 0, 0, 0)
+        self.focus_readout = QLabel("50%, 50%")
+        self.focus_readout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.focus_reset_btn = QPushButton("Center")
+        self.focus_reset_btn.setToolTip("Reset zoom start focus to the image center")
+        self.focus_reset_btn.clicked.connect(lambda: self._set_focus(0.5, 0.5))
+        focus_controls.addWidget(self.focus_readout, 1)
+        focus_controls.addWidget(self.focus_reset_btn)
+        focus_lay.addLayout(focus_controls)
+        focus_hint = QLabel(
+            "Click or drag on the image to choose where the zoom starts."
+        )
+        focus_hint.setWordWrap(True)
+        focus_hint.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
+        focus_lay.addWidget(focus_hint)
+        focus_lay.addStretch(1)
+
+        self.effect_side_panel = QFrame(self)
+        self.effect_side_panel.setObjectName("effectPreviewSide")
+        self.effect_side_panel.setFrameShape(QFrame.Shape.NoFrame)
+        self.effect_side_panel.setMinimumWidth(460)
+        if theme.is_fusion():
+            self.effect_side_panel.setStyleSheet(
+                f"QFrame#effectPreviewSide {{ background: transparent;"
+                f" border-left: 3px solid {theme.INK}; }}"
+            )
+        else:
+            self.effect_side_panel.setStyleSheet(
+                f"QFrame#effectPreviewSide {{ background: transparent;"
+                f" border-left: 1px solid {theme.BORDER}; }}"
+            )
+        side_lay = QVBoxLayout(self.effect_side_panel)
+        side_lay.setContentsMargins(16, 0, 0, 0)
+        side_lay.setSpacing(8)
+        side_lay.addWidget(self.preview_canvas, 1)
+        side_lay.addLayout(timeline)
+        side_lay.addWidget(self.focus_panel)
+        self.effect_editor = self.effect_side_panel
+        left.addWidget(self.media_group)
+
+        self.image_edit.textChanged.connect(self._refresh_preview_image)
+        for spin in (
+            self.pixel_size_spin,
+            self.duration_spin,
+            self.start_zoom_spin,
+            self.end_zoom_spin,
+        ):
+            spin.valueChanged.connect(self._on_effect_settings_changed)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -474,10 +864,14 @@ class QuestionEditorDialog(QDialog):
         _style_dialog_buttons(buttons)
         buttons.accepted.connect(self._on_save)
         buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
+        left.addWidget(buttons)
         _reorder_dialog_buttons(buttons)
+        main_row.addLayout(left, 1)
+        main_row.addWidget(self.effect_side_panel, 0)
+        root.addLayout(main_row)
 
         self._sync_type(self.type_combo.currentText())
+        self.question_edit.setFocus()
 
     # ------------------------------------------------------------------
     # construction helpers
@@ -512,17 +906,42 @@ class QuestionEditorDialog(QDialog):
     # behaviour
     # ------------------------------------------------------------------
 
+    def _safe_focus_value(self, key: str) -> float:
+        value = self.data.get(key, 0.5)
+        if isinstance(value, bool):
+            return 0.5
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return 0.5
+        if not math.isfinite(number):
+            return 0.5
+        return max(0.0, min(1.0, number))
+
     def _sync_type(self, qtype: str):
         required = _REQUIRED_MEDIA.get(qtype, ())
+        is_effect = qtype in ("pixel_image", "zoom_image")
         self.image_row.setVisible("image" in required)
         self.audio_row.setVisible("audio" in required)
         self.video_row.setVisible("video" in required)
         self.url_row.setVisible(qtype == "spotify")
         self.pixel_size_spin.setVisible(qtype == "pixel_image")
-        self.duration_spin.setVisible(qtype in ("pixel_image", "zoom_image"))
+        self.duration_spin.setVisible(is_effect)
         self.start_zoom_spin.setVisible(qtype == "zoom_image")
         self.end_zoom_spin.setVisible(qtype == "zoom_image")
+        self.effect_editor.setVisible(is_effect)
+        self.focus_panel.setVisible(qtype == "zoom_image")
         self._hide_form_labels(qtype)
+        target_min = 1080 if is_effect else 620
+        self.setMinimumWidth(target_min)
+        if not is_effect:
+            self._pause_preview()
+        self._refresh_preview_image()
+        if self.isVisible():
+            if is_effect and self.width() < target_min:
+                self.resize(target_min, self.height())
+            elif not is_effect and self.width() > 720:
+                self.resize(640, self.height())
 
     def _hide_form_labels(self, qtype: str):
         # hide labels paired with the effect spin boxes
@@ -540,14 +959,165 @@ class QuestionEditorDialog(QDialog):
                 label.setVisible(not widget.isHidden())
 
     def _effect_form(self) -> QFormLayout | None:
-        lay = self.media_group.layout()
-        if lay is None:
-            return None
-        for i in range(lay.count()):
-            item = lay.itemAt(i)
-            if isinstance(item.layout(), QFormLayout):
-                return item.layout()
-        return None
+        return getattr(self, "effect_form", None)
+
+    # ---- effect preview / timeline ------------------------------------
+
+    def _preview_duration(self) -> float:
+        return max(0.01, float(self.duration_spin.value()))
+
+    def _update_focus_readout(self) -> None:
+        self.focus_readout.setText(
+            f"{int(round(self.focus_x * 100))}%, "
+            f"{int(round(self.focus_y * 100))}%"
+        )
+
+    def _push_preview_state(self) -> None:
+        qtype = self.type_combo.currentText()
+        self.preview_canvas.set_state(
+            qtype=qtype,
+            progress=self._preview_progress,
+            pixel_size=int(self.pixel_size_spin.value()),
+            start_zoom=float(self.start_zoom_spin.value()),
+            end_zoom=float(self.end_zoom_spin.value()),
+            focus_x=self.focus_x,
+            focus_y=self.focus_y,
+        )
+        self.focus_picker.set_state(
+            self.focus_x,
+            self.focus_y,
+            float(self.start_zoom_spin.value()),
+        )
+        self._update_focus_readout()
+        duration = self._preview_duration()
+        elapsed = self._preview_progress * duration
+        self.preview_time_label.setText(f"{elapsed:.2f} / {duration:.2f} s")
+
+    def _preview_source_path(self) -> tuple[Path | None, str]:
+        rel = (self.image_edit.text() or "").strip()
+        if not rel:
+            return None, "Choose an image to preview"
+        path = Path(rel)
+        if path.is_absolute() or ".." in path.parts:
+            return None, "Image unavailable"
+        base = self.session_dir.resolve()
+        candidate = (base / path).resolve()
+        try:
+            candidate.relative_to(base)
+        except ValueError:
+            return None, "Image unavailable"
+        if not candidate.is_file():
+            return None, "Image unavailable"
+        return candidate, ""
+
+    def _refresh_preview_image(self, *_args) -> None:
+        if not hasattr(self, "preview_canvas"):
+            return
+        path, message = self._preview_source_path()
+        key = str(path) if path is not None else None
+        if key == self._preview_source_key and self._preview_pixmap is not None:
+            self._push_preview_state()
+            return
+        if path is not None:
+            pixmap = QPixmap(str(path))
+            if pixmap.isNull():
+                key, message = None, "Image unavailable"
+            else:
+                self._preview_source_key = key
+                self._preview_pixmap = pixmap
+                self.preview_canvas.set_source(pixmap)
+                self.focus_picker.set_source(pixmap)
+                self._push_preview_state()
+                return
+        self._preview_source_key = None
+        self._preview_pixmap = None
+        self.preview_canvas.set_source(None, message)
+        self.focus_picker.set_source(None)
+        self._push_preview_state()
+
+    def _on_effect_settings_changed(self, *_args) -> None:
+        if hasattr(self, "preview_canvas"):
+            self._push_preview_state()
+
+    def _pause_preview(self) -> None:
+        if hasattr(self, "_preview_timer"):
+            self._preview_timer.stop()
+            self._preview_playing = False
+            self._update_play_button()
+
+    def _update_play_button(self) -> None:
+        if not hasattr(self, "preview_play_btn"):
+            return
+        if self._preview_playing:
+            text, icon, tip = "Pause", "pause", "Pause effect preview"
+        elif self._preview_progress >= 1.0:
+            text, icon, tip = "Replay", "replay", "Replay effect preview"
+        else:
+            text, icon, tip = "Play", "play", "Play effect preview"
+        if self.preview_play_btn.text() != text:
+            self.preview_play_btn.setText(text)
+            self.preview_play_btn.setIcon(get_icon(icon))
+            self.preview_play_btn.setToolTip(tip)
+
+    def _set_preview_progress(self, progress: float) -> None:
+        self._preview_progress = max(0.0, min(1.0, float(progress)))
+        self._preview_syncing_slider = True
+        self.preview_slider.setValue(int(round(self._preview_progress * 1000)))
+        self._preview_syncing_slider = False
+        self._push_preview_state()
+        self._update_play_button()
+
+    def _on_preview_slider_changed(self, value: int) -> None:
+        if self._preview_syncing_slider:
+            return
+        self._pause_preview()
+        self._preview_progress = max(0.0, min(1.0, value / 1000.0))
+        self._push_preview_state()
+        self._update_play_button()
+
+    def _preview_tick(self) -> None:
+        now = time.monotonic()
+        dt = max(0.0, now - self._preview_last_tick)
+        self._preview_last_tick = now
+        nxt = self._preview_progress + dt / self._preview_duration()
+        if nxt >= 1.0:
+            self._set_preview_progress(1.0)
+            self._pause_preview()
+        else:
+            self._set_preview_progress(nxt)
+
+    def _toggle_preview_play(self) -> None:
+        if self._preview_playing:
+            self._pause_preview()
+            return
+        if self._preview_progress >= 1.0:
+            self._set_preview_progress(0.0)
+        self._preview_playing = True
+        self._preview_last_tick = time.monotonic()
+        self._preview_timer.start()
+        self._update_play_button()
+
+    def _on_focus_changed(self, focus_x: float, focus_y: float) -> None:
+        self._set_focus(focus_x, focus_y, update_picker=False)
+
+    def _set_focus(self, focus_x: float, focus_y: float, update_picker: bool = True) -> None:
+        self.focus_x = round(max(0.0, min(1.0, float(focus_x))), 3)
+        self.focus_y = round(max(0.0, min(1.0, float(focus_y))), 3)
+        if update_picker:
+            self.focus_picker.set_focus(
+                self.focus_x, self.focus_y, emit=False
+            )
+        else:
+            self.focus_picker.set_state(
+                self.focus_x,
+                self.focus_y,
+                float(self.start_zoom_spin.value()),
+            )
+        self._push_preview_state()
+
+    def hideEvent(self, event):
+        self._pause_preview()
+        super().hideEvent(event)
 
     def _browse_media(self, field: str):
         qtype = self.type_combo.currentText()
@@ -579,6 +1149,7 @@ class QuestionEditorDialog(QDialog):
         for key in (
             "image", "audio", "video", "url",
             "pixel_size", "duration", "start_zoom", "end_zoom",
+            "focus_x", "focus_y",
         ):
             d.pop(key, None)
         if qtype in ("image", "pixel_image", "zoom_image"):
@@ -596,6 +1167,8 @@ class QuestionEditorDialog(QDialog):
             d["duration"] = float(self.duration_spin.value())
             d["start_zoom"] = float(self.start_zoom_spin.value())
             d["end_zoom"] = float(self.end_zoom_spin.value())
+            d["focus_x"] = round(float(self.focus_x), 3)
+            d["focus_y"] = round(float(self.focus_y), 3)
         return d
 
     def validate_collected(self, d: dict) -> list[str]:
@@ -620,6 +1193,17 @@ class QuestionEditorDialog(QDialog):
         if d["type"] == "zoom_image":
             if not (d.get("start_zoom", 0) > d.get("end_zoom", 0) >= 1.0):
                 errs.append("Zoom requires start zoom > end zoom >= 1.0.")
+            for key in ("focus_x", "focus_y"):
+                if key not in d:
+                    continue
+                value = d[key]
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not math.isfinite(value)
+                    or not (0.0 <= float(value) <= 1.0)
+                ):
+                    errs.append(f"{key} must be between 0 and 1.")
         if d["type"] in ("pixel_image", "zoom_image") and d.get("duration", 0) <= 0:
             errs.append("Reveal duration must be greater than 0.")
         return errs

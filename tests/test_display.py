@@ -877,3 +877,30 @@ class TestMediaStateMachine:
                 ), qtype
         media.close()
         media.deleteLater()
+
+
+def test_render_effect_frame_respects_zoom_focus(qapp):
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QColor, QPainter, QPixmap
+
+    from jparty.media import render_effect_frame
+
+    source = QPixmap(100, 60)
+    painter = QPainter(source)
+    painter.fillRect(0, 0, 50, 60, QColor("#ff0000"))
+    painter.fillRect(50, 0, 50, 60, QColor("#0000ff"))
+    painter.end()
+    target = QSize(100, 60)
+    left = render_effect_frame(
+        source, target, "zoom_image", 0.0,
+        start_zoom=2.0, end_zoom=1.0, focus_x=0.25, focus_y=0.5,
+    )
+    right = render_effect_frame(
+        source, target, "zoom_image", 0.0,
+        start_zoom=2.0, end_zoom=1.0, focus_x=0.75, focus_y=0.5,
+    )
+    assert left.size() == target and right.size() == target
+    lc = QColor(left.toImage().pixel(50, 30))
+    rc = QColor(right.toImage().pixel(50, 30))
+    assert lc.red() > lc.blue()
+    assert rc.blue() > rc.red()

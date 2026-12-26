@@ -68,11 +68,13 @@ class TestSerialization:
         new_qs = [q for b in again.boards for c in b.categories for q in c.questions]
         assert [
             (q.id, q.type, q.question, q.answer, q.boost, q.image, q.audio,
-             q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom)
+             q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom,
+             q.focus_x, q.focus_y)
             for q in orig_qs
         ] == [
             (q.id, q.type, q.question, q.answer, q.boost, q.image, q.audio,
-             q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom)
+             q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom,
+             q.focus_x, q.focus_y)
             for q in new_qs
         ]
 
@@ -157,11 +159,15 @@ class TestQuestionEditor:
         assert not dlg.pixel_size_spin.isHidden()
         assert not dlg.duration_spin.isHidden()
         assert dlg.start_zoom_spin.isHidden()
+        assert not dlg.effect_editor.isHidden()
+        assert dlg.focus_panel.isHidden()
 
         dlg.type_combo.setCurrentText("zoom_image")
         assert not dlg.start_zoom_spin.isHidden()
         assert not dlg.end_zoom_spin.isHidden()
         assert dlg.pixel_size_spin.isHidden()
+        assert not dlg.effect_editor.isHidden()
+        assert not dlg.focus_panel.isHidden()
 
         dlg.type_combo.setCurrentText("audio_video_reveal")
         assert not dlg.audio_row.isHidden()
@@ -278,6 +284,9 @@ class TestQuestionEditor:
         errs = dlg.validate_collected(dlg.collect())
         assert any("image" in e for e in errs)
         assert any("zoom" in e.lower() for e in errs)
+        bad_focus = dlg.collect()
+        bad_focus["focus_x"] = 1.2
+        assert any("focus_x" in e for e in dlg.validate_collected(bad_focus))
         dlg._on_save()  # shows warning, does not accept
         assert warnings
         assert dlg.result() == 0
@@ -289,6 +298,130 @@ class TestQuestionEditor:
         assert any("Spotify" in e for e in errs)
         dlg.url_edit.setText("https://open.spotify.com/track/abc")
         assert dlg.validate_collected(dlg.collect()) == []
+        dlg.deleteLater()
+
+    def test_zoom_preview_scrub_focus_and_collect(self, qapp, tmp_path):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtGui import QColor, QPixmap
+        from PyQt6.QtTest import QTest
+
+        session_dir = tmp_path / "zoom-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(200, 100)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "zoom.png"))
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-z",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "start_zoom": 4.0,
+                "end_zoom": 1.0,
+                "focus_x": 0.2,
+                "focus_y": 0.3,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        QTest.qWait(30)
+        assert not dlg.effect_editor.isHidden()
+        assert not dlg.focus_panel.isHidden()
+        assert dlg.preview_canvas._source is not None
+        assert dlg.effect_side_panel.width() >= 460
+        assert dlg.preview_canvas.width() >= 400
+        assert dlg.preview_canvas.height() >= 250
+        assert (dlg.focus_x, dlg.focus_y) == pytest.approx((0.2, 0.3))
+        assert dlg.preview_slider.value() == 0
+        assert dlg.preview_time_label.text() == "0.00 / 10.00 s"
+
+        dlg.preview_slider.setValue(500)
+        qapp.processEvents()
+        assert dlg._preview_progress == pytest.approx(0.5)
+        assert dlg.preview_time_label.text() == "5.00 / 10.00 s"
+
+        rect = dlg.focus_picker._image_rect()
+        assert not rect.isEmpty()
+        point = QPoint(
+            int(round(rect.x() + rect.width() * 0.75)),
+            int(round(rect.y() + rect.height() * 0.25)),
+        )
+        QTest.mouseClick(
+            dlg.focus_picker, Qt.MouseButton.LeftButton, pos=point
+        )
+        qapp.processEvents()
+        assert dlg.focus_x == pytest.approx(0.75, abs=0.03)
+        assert dlg.focus_y == pytest.approx(0.25, abs=0.03)
+        assert dlg.focus_readout.text() == (
+            f"{int(round(dlg.focus_x * 100))}%, "
+            f"{int(round(dlg.focus_y * 100))}%"
+        )
+        collected = dlg.collect()
+        assert collected["focus_x"] == dlg.focus_x
+        assert collected["focus_y"] == dlg.focus_y
+        assert dlg.validate_collected(collected) == []
+
+        dlg.focus_reset_btn.click()
+        qapp.processEvents()
+        assert (dlg.focus_x, dlg.focus_y) == (0.5, 0.5)
+
+        dlg.preview_slider.setValue(1000)
+        qapp.processEvents()
+        assert dlg.preview_play_btn.text() == "Replay"
+        dlg.preview_slider.setValue(0)
+        dlg.preview_play_btn.click()
+        qapp.processEvents()
+        assert dlg._preview_playing is True
+        assert dlg._preview_timer.isActive()
+        assert dlg.preview_play_btn.text() == "Pause"
+        dlg.preview_play_btn.click()
+        qapp.processEvents()
+        assert dlg._preview_playing is False
+        assert not dlg._preview_timer.isActive()
+        dlg.close()
+        dlg.deleteLater()
+
+    def test_pixel_image_preview_and_missing_image_state(self, qapp, tmp_path):
+        from PyQt6.QtGui import QColor, QPixmap
+
+        session_dir = tmp_path / "pix-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(120, 80)
+        pix.fill(QColor("#cc8844"))
+        assert pix.save(str(session_dir / "media" / "pixel.png"))
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-p",
+                "type": "pixel_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pixel.png",
+                "pixel_size": 12,
+                "duration": 4.0,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        assert not dlg.effect_editor.isHidden()
+        assert dlg.focus_panel.isHidden()
+        assert dlg.preview_canvas._source is not None
+        assert dlg.preview_canvas.width() >= 400
+        assert dlg.preview_canvas.height() >= 300
+        dlg.preview_slider.setValue(250)
+        qapp.processEvents()
+        assert dlg.preview_time_label.text() == "1.00 / 4.00 s"
+        collected = dlg.collect()
+        assert "focus_x" not in collected and "focus_y" not in collected
+
+        dlg.image_edit.setText("media/missing.png")
+        qapp.processEvents()
+        assert dlg.preview_canvas._source is None
+        assert dlg.preview_canvas._message == "Image unavailable"
+        dlg.close()
         dlg.deleteLater()
 
     def test_browse_media_copies_file(self, qapp, tmp_path, monkeypatch):

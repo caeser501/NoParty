@@ -63,6 +63,72 @@ _SPOTIFY_KINDS = {
 }
 
 
+def render_effect_frame(
+    full: QPixmap,
+    target,
+    qtype: str,
+    progress: float,
+    *,
+    pixel_size: int = 40,
+    start_zoom: float = 6.0,
+    end_zoom: float = 1.0,
+    focus_x: float = 0.5,
+    focus_y: float = 0.5,
+) -> QPixmap:
+    """Render one pixelation/zoom frame at an exact target size.
+
+    Both playback and the editor preview call this, so scrubbed previews and
+    the player display use identical geometry and focus behaviour.
+    """
+    if target.isEmpty():
+        return QPixmap()
+    t = max(0.0, min(1.0, float(progress)))
+    if qtype == "pixel_image":
+        start_block = max(2, int(pixel_size))
+        block = int(round(start_block + (1 - start_block) * t))
+        if block <= 1:
+            return full.scaled(
+                target,
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        w = max(1, int(round(target.width() / block)))
+        h = max(1, int(round(target.height() / block)))
+        small = full.scaled(
+            w, h,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.FastTransformation,
+        )
+        return small.scaled(
+            target,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.FastTransformation,
+        )
+
+    z0 = max(1.0, float(start_zoom))
+    z1 = max(1.0, float(end_zoom))
+    zoom = z0 + (z1 - z0) * t
+    iw, ih = float(full.width()), float(full.height())
+    sw = max(1.0, min(iw, iw / zoom))
+    sh = max(1.0, min(ih, ih / zoom))
+    fx = max(0.0, min(1.0, float(focus_x)))
+    fy = max(0.0, min(1.0, float(focus_y)))
+    cx = min(max(fx * iw, sw / 2.0), iw - sw / 2.0)
+    cy = min(max(fy * ih, sh / 2.0), ih - sh / 2.0)
+    source = QRectF(cx - sw / 2.0, cy - sh / 2.0, sw, sh)
+    frame = QPixmap(target)
+    frame.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(frame)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    painter.drawPixmap(
+        QRectF(0.0, 0.0, float(target.width()), float(target.height())),
+        full,
+        source,
+    )
+    painter.end()
+    return frame
+
+
 def spotify_uri(url: str) -> str:
     """Convert an open.spotify.com web link to a ``spotify:`` app URI.
 
@@ -909,10 +975,22 @@ class QuestionMediaWidget(QWidget):
     def _render_effect_frame(self):
         if self._question is None or self._full_pixmap is None:
             return
-        if self._question.type == "zoom_image":
-            self._render_zoom_frame()
-        else:
-            self._render_pixel_frame()
+        target = self._target_rect()
+        if target.isEmpty():
+            return
+        q = self._question
+        frame = render_effect_frame(
+            self._full_pixmap,
+            target,
+            q.type,
+            self._progress(),
+            pixel_size=getattr(q, "pixel_size", 40),
+            start_zoom=getattr(q, "start_zoom", 6.0),
+            end_zoom=getattr(q, "end_zoom", 1.0),
+            focus_x=getattr(q, "focus_x", 0.5),
+            focus_y=getattr(q, "focus_y", 0.5),
+        )
+        self._image_label.setPixmap(frame)
 
     def _target_rect(self):
         """Aspect-preserving rectangle of the full pixmap inside this widget."""
@@ -934,51 +1012,6 @@ class QuestionMediaWidget(QWidget):
         )
         painter.end()
         return frame
-
-    def _render_pixel_frame(self):
-        """Progressive pixelation: block size interpolates start->1."""
-        full = self._full_pixmap
-        target = self._target_rect()
-        if target.isEmpty():
-            return
-        t = self._progress()
-        start_block = max(2, self._question.pixel_size)
-        block = int(round(start_block + (1 - start_block) * t))
-        if block <= 1:
-            # Every frame stays exactly target-sized so QLabel never re-centers
-            # a shifting pixmap and the image edges remain pinned in place.
-            frame = full.scaled(
-                target, Qt.AspectRatioMode.IgnoreAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-        else:
-            w = max(1, int(round(target.width() / block)))
-            h = max(1, int(round(target.height() / block)))
-            small = full.scaled(
-                w, h, Qt.AspectRatioMode.IgnoreAspectRatio,
-                Qt.TransformationMode.FastTransformation,
-            )
-            frame = small.scaled(
-                target, Qt.AspectRatioMode.IgnoreAspectRatio,
-                Qt.TransformationMode.FastTransformation,
-            )
-        self._image_label.setPixmap(frame)
-
-    def _render_zoom_frame(self):
-        """Progressive zoom-out: center crop shrinks from start_zoom to end_zoom."""
-        full = self._full_pixmap
-        target = self._target_rect()
-        if target.isEmpty():
-            return
-        t = self._progress()
-        z0 = max(1.0, self._question.start_zoom)
-        z1 = max(1.0, self._question.end_zoom)
-        zoom = z0 + (z1 - z0) * t
-        iw, ih = float(full.width()), float(full.height())
-        sw = max(1.0, iw / zoom)
-        sh = max(1.0, ih / zoom)
-        source = QRectF((iw - sw) / 2.0, (ih - sh) / 2.0, sw, sh)
-        self._image_label.setPixmap(self._render_smooth_frame(source))
 
     def _render_image_frame(self):
         if self._full_pixmap is None:

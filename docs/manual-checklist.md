@@ -78,7 +78,8 @@ audio_video_reveal or spotify).
 - [ ] `text` - Expected: question text shows on the display; answer visible only in the host panel until judged/closed.
 - [ ] `image` - Expected: the picture is shown alongside the question for the whole question.
 - [ ] `pixel_image` - Expected: image starts as large blocks (`pixel_size`) and progressively resolves to a clear picture over `duration` seconds.
-- [ ] `zoom_image` - Expected: image starts at `start_zoom` and slowly zooms in to `end_zoom` over `duration` seconds.
+- [ ] `zoom_image` - Expected: image starts zoomed in at `start_zoom`, focused on `focus_x`/`focus_y`, and zooms out to `end_zoom` over `duration` seconds.
+- [ ] Edit a `pixel_image` or `zoom_image` question in the session editor. - Expected: a full-height preview pane opens on the right with a play/pause button and scrubbable timeline; scrubbing updates the image immediately; `zoom_image` also shows a focus map where clicking or dragging chooses the starting zoom area.
 - [ ] `video` - Expected: clip plays on the display with the question (sound via host speakers).
 - [ ] `audio` - Expected: clip plays while the question is live; with a deliberately missing audio file the session still loads (warning only) and the question runs silently without blocking the game.
 - [ ] `audio_video_reveal` - Expected: audio plays during the question; the video is revealed only when the answer resolves (judged/closed path), not before.
