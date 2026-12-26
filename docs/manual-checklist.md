@@ -83,7 +83,7 @@ audio_video_reveal or spotify).
 - [ ] `video` - Expected: clip plays on the display with the question (sound via host speakers).
 - [ ] `audio` - Expected: clip plays while the question is live; with a deliberately missing audio file the session still loads (warning only) and the question runs silently without blocking the game.
 - [ ] `audio_video_reveal` - Expected: audio plays during the question; the video is revealed only when the answer resolves (judged/closed path), not before.
-- [ ] `spotify` - Expected: select the question, then press **Spotify** in the host panel - it opens the link directly in the Spotify desktop app (a `spotify:` URI with the track id/timestamp; falls back to the web link if the handler is missing). The game flow is not blocked.
+- [ ] `spotify` - Expected: select the question, then press **Spotify** in the host panel - it opens the track in the Spotify desktop app (falls back to the web link if the handler is missing). If the URL has a `?t=` timestamp, Spotify should seek to that position once the track becomes active (best-effort via Windows media controls; otherwise playback starts at 0:00). The game flow is not blocked.
 - [ ] Non-audio media file missing from a session. - Expected: session load fails with the validator error naming the missing file (contrast with the audio case above).
 
 ## 6. Buzzing, wrong answers and pause-on-buzz

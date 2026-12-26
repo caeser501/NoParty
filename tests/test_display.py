@@ -18,7 +18,7 @@ from jparty.controller import BuzzerController, Device
 from jparty.final_display import FinalDisplay
 from jparty.game import Game, Phase
 from jparty.main_display import DisplayWindow, HostWindow
-from jparty.media import QuestionMediaWidget, spotify_uri
+from jparty.media import QuestionMediaWidget, spotify_start_seconds, spotify_uri
 from jparty.question_widget import QuestionWidget
 from jparty.scoreboard import ScoreBoard
 from jparty.session import (
@@ -556,10 +556,10 @@ def _audio_video_question(tmp_path):
 
 
 class TestSpotifyUri:
-    def test_converts_web_links_to_app_uri_with_timestamp(self):
+    def test_converts_web_links_to_app_uri_and_reads_timestamp(self):
         assert (
             spotify_uri("https://open.spotify.com/track/ABC123?t=15")
-            == "spotify:track:ABC123#0:15"
+            == "spotify:track:ABC123"
         )
         assert (
             spotify_uri("https://open.spotify.com/track/ABC123")
@@ -570,7 +570,26 @@ class TestSpotifyUri:
             == "spotify:album:ALB9"
         )
         assert spotify_uri("spotify:track:XYZ") == "spotify:track:XYZ"
+        assert (
+            spotify_uri("spotify:track:XYZ#0:15") == "spotify:track:XYZ"
+        )
         assert spotify_uri("https://example.com/track/A") == "https://example.com/track/A"
+
+        assert spotify_start_seconds(
+            "https://open.spotify.com/track/ABC?t=15"
+        ) == 15
+        assert spotify_start_seconds(
+            "https://open.spotify.com/track/ABC?t=1m30s"
+        ) == 90
+        assert spotify_start_seconds(
+            "https://open.spotify.com/track/ABC?t=1:30"
+        ) == 90
+        assert spotify_start_seconds("spotify:track:ABC#0:15") == 15
+        assert spotify_start_seconds("spotify:track:ABC#1:05") == 65
+        assert spotify_start_seconds("https://open.spotify.com/track/ABC") is None
+        assert spotify_start_seconds(
+            "https://open.spotify.com/track/ABC?t=not-a-time"
+        ) is None
 
 
 class TestSpotifyPlayback:
@@ -607,6 +626,18 @@ class TestSpotifyPlayback:
             media_mod.QDesktopServices, "openUrl",
             staticmethod(lambda url: opened.append(url.toString()) or True),
         )
+        monkeypatch.setattr(media_mod.sys, "platform", "win32")
+        monkeypatch.setattr(
+            media_mod, "_spotify_identity_sync",
+            lambda: ("Old Track", "Old Artist"),
+        )
+        seek_calls = []
+        monkeypatch.setattr(
+            media_mod, "start_spotify_seek",
+            lambda seconds, before=None, cancel_event=None: seek_calls.append(
+                (seconds, before, cancel_event)
+            ),
+        )
         session, q = self._spotify_question(tmp_path)
         media = QuestionMediaWidget()
         media.load(q, session)
@@ -618,8 +649,13 @@ class TestSpotifyPlayback:
         assert media.paused is False
 
         media.open_spotify()
-        assert opened and opened[0].startswith("spotify:track:ABC")
+        assert opened == ["spotify:track:ABC"]
         assert media._spotify_started is True
+        assert len(seek_calls) == 1
+        assert seek_calls[0][0] == 15
+        assert seek_calls[0][1] == ("Old Track", "Old Artist")
+        first_cancel = seek_calls[0][2]
+        assert first_cancel is not None and not first_cancel.is_set()
 
         media.pause()
         assert media.paused is True
@@ -634,8 +670,13 @@ class TestSpotifyPlayback:
         media.open_spotify()
         assert media.paused is False
         assert toggles == ["pause", "play", "pause", "play"]
+        assert len(seek_calls) == 2
+        assert first_cancel.is_set()
+        second_cancel = seek_calls[1][2]
+        assert second_cancel is not None and not second_cancel.is_set()
         media.clear()  # closing the question explicitly pauses Spotify
         assert toggles == ["pause", "play", "pause", "play", "pause"]
+        assert second_cancel.is_set()
         media.deleteLater()
 
 
@@ -904,3 +945,41 @@ def test_render_effect_frame_respects_zoom_focus(qapp):
     rc = QColor(right.toImage().pixel(50, 30))
     assert lc.red() > lc.blue()
     assert rc.blue() > rc.red()
+
+
+def test_spotify_seek_worker_waits_for_new_track(monkeypatch):
+    import types
+    from types import SimpleNamespace
+    import sys
+
+    from jparty import media as media_mod
+
+    calls = []
+    property_reads = {"n": 0}
+
+    class FakeSession:
+        source_app_user_model_id = "Spotify.exe"
+
+        async def try_get_media_properties_async(self):
+            property_reads["n"] += 1
+            if property_reads["n"] < 2:
+                return SimpleNamespace(title="Old", artist="Artist")
+            return SimpleNamespace(title="New", artist="Singer")
+
+        async def try_change_playback_position_async(self, ticks):
+            calls.append(ticks)
+            return True
+
+    class FakeManager:
+        @staticmethod
+        async def request_async():
+            return SimpleNamespace(get_sessions=lambda: [FakeSession()])
+
+    fake = types.ModuleType("winrt.windows.media.control")
+    fake.GlobalSystemMediaTransportControlsSessionManager = FakeManager
+    monkeypatch.setitem(sys.modules, "winrt.windows.media.control", fake)
+    ok = media_mod._seek_spotify_position_async(
+        25, ("Old", "Artist"), None, timeout=1.5
+    )
+    assert ok is True
+    assert calls == [250_000_000]

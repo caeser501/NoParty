@@ -609,7 +609,21 @@ def _assert_no_text(messages, *texts):
 # --------------------------------------------------------------------------
 
 
-def test_full_game_night_end_to_end(night):
+def test_full_game_night_end_to_end(night, monkeypatch):
+    from jparty import media as media_mod
+
+    seek_calls = []
+    monkeypatch.setattr(media_mod.sys, "platform", "win32")
+    monkeypatch.setattr(
+        media_mod, "_spotify_identity_sync",
+        lambda: ("Old Track", "Old Artist"),
+    )
+    monkeypatch.setattr(
+        media_mod, "start_spotify_seek",
+        lambda seconds, before=None, cancel_event=None: seek_calls.append(
+            (seconds, before, cancel_event)
+        ),
+    )
     qapp = night.qapp
     c = night.controller
     game = night.game
@@ -1062,13 +1076,14 @@ def test_full_game_night_end_to_end(night):
     assert night.opened_urls == []
     assert night.media_toggles == []
 
-    expected_uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT#0:15"
+    expected_uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT"
     assert spotify_uri(qs.url) == expected_uri
     _click(panel._spotify_btn, qapp, visible=True)
     assert night.opened_urls == [expected_uri]
     assert media._spotify_started is True
     assert media._visualizer._timer.isActive()
     assert night.media_toggles == []
+    assert seek_calls and seek_calls[-1][0] == 15
 
     # If the spotify: protocol handler is unavailable, fall back to https.
     night.open_plan.extend([False, True])

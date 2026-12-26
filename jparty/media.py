@@ -55,6 +55,8 @@ from jparty.session import Question, Session
 logger = logging.getLogger(__name__)
 
 MEDIA_ACTION_TIMEOUT_SEC = 1.0
+SPOTIFY_IDENTITY_TIMEOUT_SEC = 0.5
+SPOTIFY_SEEK_TIMEOUT_SEC = 6.0
 
 _EFFECT_TICK_MS = 50  # effect animation granularity
 _SPOTIFY_KINDS = {
@@ -129,15 +131,60 @@ def render_effect_frame(
     return frame
 
 
+def _parse_spotify_time(raw: str) -> int | None:
+    """Parse ``15``, ``1m30s``, ``1:30`` or ``0:15`` to seconds."""
+    text = str(raw or "").strip().lower()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    # 1h2m3s / 1m30s / 30s
+    import re
+
+    match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", text)
+    if match and any(match.groups()):
+        hours, minutes, secs = (int(v or 0) for v in match.groups())
+        return hours * 3600 + minutes * 60 + secs
+    # 1:30 or 1:02:03
+    if ":" in text:
+        pieces = text.split(":")
+        if 2 <= len(pieces) <= 3 and all(piece.isdigit() for piece in pieces):
+            nums = [int(piece) for piece in pieces]
+            if len(nums) == 2:
+                return nums[0] * 60 + nums[1]
+            return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return None
+
+
+def spotify_start_seconds(url: str) -> int | None:
+    """Return the requested start timestamp from a Spotify web/app link."""
+    url = (url or "").strip()
+    if url.startswith("spotify:"):
+        if "#" not in url:
+            return None
+        seconds = _parse_spotify_time(url.split("#", 1)[1])
+        return seconds if seconds is not None and seconds > 0 else None
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and host == "open.spotify.com":
+        raw = parse_qs(parsed.query).get("t", [None])[0]
+        if raw is None:
+            return None
+        seconds = _parse_spotify_time(raw)
+        return seconds if seconds is not None and seconds > 0 else None
+    return None
+
+
 def spotify_uri(url: str) -> str:
     """Convert an open.spotify.com web link to a ``spotify:`` app URI.
 
-    Keeps an optional ``?t=<seconds>`` timestamp as ``#0:<seconds>``.
-    Non-Spotify or already-native URIs are returned unchanged.
+    Timestamp fragments are stripped from the URI; the desktop app now seeks
+    best-effort through Windows media controls (see spotify_start_seconds).
     """
     url = (url or "").strip()
     if url.startswith("spotify:"):
-        parts = url.split("#", 1)[0].split(":")
+        base = url.split("#", 1)[0]
+        parts = base.split(":")
         if (
             len(parts) >= 3
             and parts[1] in _SPOTIFY_KINDS
@@ -145,7 +192,7 @@ def spotify_uri(url: str) -> str:
             and len(parts[2]) <= 64
             and all(c.isalnum() or c in "-_." for c in parts[2])
         ):
-            return url
+            return base
         return ""
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
@@ -157,15 +204,136 @@ def spotify_uri(url: str) -> str:
             if kind == "user" and len(parts) >= 4 and parts[2] in ("playlist", "collection"):
                 # open.spotify.com/user/<name>/playlist/<id>
                 uri = f"spotify:user:{spotify_id}:playlist:{parts[3]}"
-            t = parse_qs(parsed.query).get("t", [None])[0]
-            if t:
-                try:
-                    secs = max(0, int(t))
-                    uri += f"#0:{secs}"
-                except (TypeError, ValueError):
-                    pass
             return uri
     return url
+
+
+def _spotify_identity_sync() -> tuple[str, str] | None:
+    """Best-effort current Spotify title/artist snapshot (bounded)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        from winrt.windows.media.control import (
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+        )
+
+        async def run():
+            manager = await Manager.request_async()
+            session = next(
+                (
+                    s
+                    for s in manager.get_sessions()
+                    if "spotify" in (s.source_app_user_model_id or "").lower()
+                ),
+                None,
+            )
+            if session is None:
+                return None
+            props = await session.try_get_media_properties_async()
+            if not props or not props.title:
+                return None
+            return (props.title, props.artist or "")
+
+        return asyncio.run(
+            asyncio.wait_for(run(), timeout=SPOTIFY_IDENTITY_TIMEOUT_SEC)
+        )
+    except Exception:
+        return None
+
+
+def _seek_spotify_position_async(
+    seconds: int,
+    before: tuple[str, str] | None,
+    cancel_event: threading.Event | None,
+    timeout: float,
+) -> bool:
+    async def run() -> bool:
+        from winrt.windows.media.control import (
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+        )
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        target_ticks = int(round(float(seconds) * 10_000_000))
+        while loop.time() < deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                return False
+            session = None
+            try:
+                manager = await asyncio.wait_for(
+                    Manager.request_async(), timeout=0.8
+                )
+                session = next(
+                    (
+                        s
+                        for s in manager.get_sessions()
+                        if "spotify" in (s.source_app_user_model_id or "").lower()
+                    ),
+                    None,
+                )
+            except Exception:
+                session = None
+            if session is not None:
+                title = artist = None
+                try:
+                    props = await asyncio.wait_for(
+                        session.try_get_media_properties_async(), timeout=0.5
+                    )
+                    if props is not None:
+                        title = props.title
+                        artist = props.artist or ""
+                except Exception:
+                    pass
+                changed = (
+                    before is None
+                    or (title is not None and (title, artist or "") != before)
+                )
+                if changed:
+                    try:
+                        ok = await asyncio.wait_for(
+                            session.try_change_playback_position_async(
+                                target_ticks
+                            ),
+                            timeout=1.0,
+                        )
+                        if ok:
+                            return True
+                    except Exception:
+                        pass
+            await asyncio.sleep(0.15)
+        return False
+
+    try:
+        return bool(asyncio.run(run()))
+    except Exception:
+        return False
+
+
+def start_spotify_seek(
+    seconds: int,
+    before: tuple[str, str] | None = None,
+    cancel_event: threading.Event | None = None,
+    *,
+    timeout: float = SPOTIFY_SEEK_TIMEOUT_SEC,
+):
+    """Seek Spotify to a timestamp in the background (Windows best-effort)."""
+    if sys.platform != "win32" or int(seconds) <= 0:
+        return None
+
+    def worker() -> None:
+        ok = _seek_spotify_position_async(
+            int(seconds), before, cancel_event, timeout
+        )
+        if not ok:
+            logger.info(
+                "Spotify timestamp seek was not applied (%ss)", int(seconds)
+            )
+
+    thread = threading.Thread(
+        target=worker, name="NoParty-SpotifySeek", daemon=True
+    )
+    thread.start()
+    return thread
 
 
 def send_media_action(action: str) -> bool:
@@ -593,6 +761,7 @@ class QuestionMediaWidget(QWidget):
         # the link and whether buzz/manual pause sent the OS pause key.
         self._spotify_started = False
         self._spotify_paused = False
+        self._spotify_seek_cancel: threading.Event | None = None
         # (also set in __init__ above; kept in sync after clear())
 
         # effect state (pixel_image / zoom_image)
@@ -708,6 +877,9 @@ class QuestionMediaWidget(QWidget):
             # no-op if the user already paused it manually.
             send_media_action("pause")
         self._spotify_paused = False
+        if self._spotify_seek_cancel is not None:
+            self._spotify_seek_cancel.set()
+            self._spotify_seek_cancel = None
         self._timer.stop()
         self._effect_running = False
         self._effect_elapsed = 0.0
@@ -1082,10 +1254,10 @@ class QuestionMediaWidget(QWidget):
     def open_spotify(self):
         """Open the current question's link directly in the Spotify app.
 
-        ``https://open.spotify.com/track/<id>?t=15`` is converted to the
-        ``spotify:track:<id>#0:15`` URI so Windows/macOS launches the desktop
-        app; if the protocol handler is unavailable we fall back to the web
-        link.
+        Spotify no longer honors timestamps in ``spotify:`` URIs. When the
+        link has a timestamp (``?t=15`` or a legacy ``#0:15``), the track URI
+        opens normally and Windows media controls seek to that position once
+        the target track becomes active. Existing scores/state are unaffected.
         """
         if self._question is None or not self._question.url:
             return
@@ -1100,6 +1272,12 @@ class QuestionMediaWidget(QWidget):
         )
         if not url.startswith("spotify:") and not host_ok:
             return
+        start_seconds = spotify_start_seconds(url)
+        before = (
+            _spotify_identity_sync()
+            if start_seconds and sys.platform == "win32"
+            else None
+        )
         # Resume before opening the link in case the handler restarts playback.
         was_paused = self._spotify_paused
         if was_paused:
@@ -1112,6 +1290,13 @@ class QuestionMediaWidget(QWidget):
         if opened:
             self._spotify_started = True
             self._visualizer.start()
+            if self._spotify_seek_cancel is not None:
+                self._spotify_seek_cancel.set()
+            self._spotify_seek_cancel = None
+            if start_seconds and sys.platform == "win32":
+                cancel = threading.Event()
+                self._spotify_seek_cancel = cancel
+                start_spotify_seek(start_seconds, before, cancel)
 
     def _show_message(self, text: str):
         """Show a plain text placeholder in the media surface area."""

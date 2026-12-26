@@ -153,7 +153,7 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 - **Boost questions** replace Daily Doubles: assign the boost to a team, that team's **captain** wagers 0–1000, then the host reveals the hidden question; the assigned team has the floor.
 - **Wrong answers** lock out only the team that answered wrong and reopen buzzers for remaining teams; the answer is not revealed until a correct answer or **Show answer**.
 - Supports **image**, **video**, **audio**, **pixel_image**, **zoom_image**, **audio_video_reveal** and **Spotify** questions; media fills the question tile, and `audio_video_reveal` reveals its video only on resolution/show-answer, not on a wrong answer.
-- **Spotify** questions open the host's desktop Spotify app from a `spotify:` URI; the host gets explicit play/pause controls (not a toggle) and an auto-ranging audio visualizer driven by Windows WASAPI system loopback that adapts to quiet or loud playback.
+- **Spotify** questions open the host's desktop Spotify app from a `spotify:` URI; optional `?t=` timestamps are applied best-effort by seeking Spotify through Windows media controls after the track loads. The host gets explicit play/pause controls (not a toggle) and an auto-ranging audio visualizer driven by Windows WASAPI system loopback that adapts to quiet or loud playback.
 - **Final Question** runs manually: captains submit wagers (capped by score, up to 1000 when negative) and answers, then the host starts review and judges teams in ascending score order to reach a winner or tie.
 - Host-driven board advance: after the last question on a board, the host chooses **Next board** or **Start Final Question**; boards can also be skipped/reordered in the lobby.
 - **Settings…** dialog during play updates upcoming/current board multipliers dynamically and can skip future boards.
@@ -171,4 +171,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **337 tests** (verified passing in this checkout).
+Current suite: **338 tests** (verified passing in this checkout).

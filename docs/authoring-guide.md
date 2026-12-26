@@ -165,7 +165,7 @@ validator**, so don't add fields a type doesn't use (for example, an
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
 | `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
-| `spotify`            | `url` (required): must start with `https://open.spotify.com/` or `spotify:`. The host plays it manually on their own device; the app only stores the link. |
+| `spotify`            | `url` (required): must start with `https://open.spotify.com/` or `spotify:`. The host plays it manually on their own device; the app only stores the link. An optional timestamp (`?t=15`, `?t=1m30s`, or `#0:15`) is applied best-effort on Windows by seeking Spotify through Windows media controls once the target track is active; unsupported clients start at 0:00. |
 
 A few examples:
 
