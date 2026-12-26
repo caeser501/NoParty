@@ -46,8 +46,6 @@ from PyQt6.QtWidgets import (
 
 from jparty import theme
 
-PENDING_BUZZ_TEXT = "Buzz locked in - question hidden!"
-
 
 def _wrap_text(text: str, metrics: QFontMetrics, max_width: int) -> list[str]:
     lines: list[str] = []
@@ -1074,10 +1072,6 @@ class QuestionWidget(QWidget):
             front_text = "BOOST"
         elif q.type != "text":
             front_text = ""
-        elif pending_text_hidden:
-            # Keep the question hidden, but show a clear held-buzz state on
-            # both themes instead of an empty card face.
-            front_text = PENDING_BUZZ_TEXT
         else:
             front_text = q.question if visible else ""
 
@@ -1134,13 +1128,6 @@ class QuestionWidget(QWidget):
         elif g.last_judgment is False:
             status = "Wrong"
             result = "wrong"
-        elif (
-            q.type != "text"
-            and not g.answer_revealed
-            and not getattr(g, "read_confirmed", True)
-            and getattr(g, "pending_buzz", None) is not None
-        ):
-            status = "Buzz locked in - waiting for host"
         self.status_label.setText(status)
         self.status_label.setVisible(bool(status))
         self._set_result_property(result)

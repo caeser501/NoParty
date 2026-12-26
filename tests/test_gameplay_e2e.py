@@ -745,10 +745,7 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     )
     assert game.buzz_team_id is None
     assert display.question_widget.question_label.text() == ""
-    assert (
-        display.question_widget.card._front
-        == "Buzz locked in - question hidden!"
-    )
+    assert display.question_widget.card._front == ""
     assert panel._correct_btn.isEnabled() is False
     assert panel._wrong_btn.isEnabled() is False
 
@@ -1086,9 +1083,7 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media.paused is True
     assert media._video_revealed is False
     assert media._video_widget.isHidden() is True
-    assert display.question_widget.status_label.text() == (
-        "Buzz locked in - waiting for host"
-    )
+    assert display.question_widget.status_label.text() == ""
     assert not panel._read_btn.isHidden() and panel._read_btn.isEnabled()
     assert panel._wrong_btn.isEnabled() is False
     _click(panel._read_btn, qapp, visible=True)

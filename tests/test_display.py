@@ -127,7 +127,7 @@ class TestQuestionWidget:
         assert game.pending_buzz is not None
         assert game.read_confirmed is False
         assert widget.question_label.text() == ""
-        assert widget.card._front == "Buzz locked in - question hidden!"
+        assert widget.card._front == ""
         assert media.paused is True
         if widget.card.sticker is not None:
             assert widget.card.sticker._text == "BUZZED IN!"
@@ -153,7 +153,7 @@ class TestQuestionWidget:
         assert media.isHidden() is False
         assert media._image_label.isHidden() is False
         assert media.paused is True
-        assert widget.status_label.text() == "Buzz locked in - waiting for host"
+        assert widget.status_label.text() == ""
         game.confirm_read()
         assert game.buzz_team_id == TEAM_A
         assert media.isHidden() is False

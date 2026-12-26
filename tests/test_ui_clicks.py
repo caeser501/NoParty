@@ -311,10 +311,7 @@ class TestJudgingClicks:
         assert ui.game.pending_buzz is not None
         assert ui.game.buzz_team_id is None
         assert ui.display.question_widget.question_label.text() == ""
-        assert (
-            ui.display.question_widget.card._front
-            == "Buzz locked in - question hidden!"
-        )
+        assert ui.display.question_widget.card._front == ""
         assert not ui.panel._correct_btn.isEnabled()
 
         ui.host.raise_()
