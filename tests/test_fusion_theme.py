@@ -864,6 +864,7 @@ def test_fusion_disconnected_player_grace_then_drop(fusion_env):
 
 def test_fusion_host_played_question_is_greyed_and_replay_confirms(fusion_env):
     from PyQt6.QtGui import QColor, QPalette
+    from PyQt6.QtTest import QTest
 
     from jparty.board_widget import BoardWidget
     from jparty.game import Phase
@@ -896,6 +897,12 @@ def test_fusion_host_played_question_is_greyed_and_replay_confirms(fusion_env):
     assert hcard.text == str(q.value)
     assert dcard.text == ""
     assert hcard._is_host_played()
+    host.resize(900, 700)
+    host.show()
+    qapp.processEvents()
+    QTest.qWait(60)
+    assert hcard.label.font().pixelSize() >= 30
+    closed_px = hcard.label.font().pixelSize()
     assert (
         hcard.label.palette().color(QPalette.ColorRole.WindowText)
         == QColor(theme.DISABLED)
@@ -927,6 +934,9 @@ def test_fusion_host_played_question_is_greyed_and_replay_confirms(fusion_env):
     assert "currently open question" not in host._replay_confirmation_text(q)
     host.refresh()
     qapp.processEvents()
+    QTest.qWait(60)
     assert hcard.text == str(q.value)
+    assert hcard.label.font().pixelSize() == closed_px
+    host.close()
     host.deleteLater()
     display.deleteLater()

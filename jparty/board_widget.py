@@ -205,7 +205,6 @@ class QuestionCard(CardLabel):
         return f"{self._question.value}"
 
     def _update_text(self):
-        self.label.setText(self._value_text())
         palette = self.label.palette()
         color = QColor(
             theme.DISABLED
@@ -217,9 +216,12 @@ class QuestionCard(CardLabel):
             self.label.setPalette(palette)
         # Inline stylesheet is required in fusion because the base
         # QWidget { color: INK } rule otherwise overrides the label palette.
+        # Apply it before setText() so DynamicLabel.autoresize() runs after
+        # any style polish has reset the label font.
         want_style = f"color: {theme.DISABLED};" if self._is_host_played() else ""
         if self.label.styleSheet() != want_style:
             self.label.setStyleSheet(want_style)
+        self.label.setText(self._value_text())
         font = self.label.font()
         want_underline = bool(
             self.host
