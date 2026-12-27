@@ -429,7 +429,7 @@ class TestBuzzerTestPage:
         panel._refresh()
         qapp.processEvents()
         labels = panel._team_score_labels
-        assert labels[team_a.id].text() == "0"
+        assert labels[team_a.id].text() == "0 buzzes"
         assert "Buzzer test buzzes" in labels[team_a.id].toolTip()
 
         for dev in (alice, alice, bob):
@@ -437,8 +437,8 @@ class TestBuzzerTestPage:
             controller.poll_events()
             qapp.processEvents()
         assert game.buzzer_test_counts == {team_a.id: 2, team_b.id: 1}
-        assert labels[team_a.id].text() == "2"
-        assert labels[team_b.id].text() == "1"
+        assert labels[team_a.id].text() == "2 buzzes"
+        assert labels[team_b.id].text() == "1 buzz"
         assert "2" in labels[team_a.id].toolTip()
 
         # Once onboarding ends the same badges show scores again.
@@ -467,8 +467,8 @@ class TestBuzzerTestPage:
         panel._refresh()
         qapp.processEvents()
         labels = panel._team_score_labels
-        assert labels[team_a.id].text() == "0"
-        assert labels[team_b.id].text() == "0"
+        assert labels[team_a.id].text() == "0 buzzes"
+        assert labels[team_b.id].text() == "0 buzzes"
         win.close()
         win.deleteLater()
 

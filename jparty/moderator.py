@@ -461,7 +461,7 @@ class ModeratorPanel(QWidget):
             "Confirm the question has been read aloud (or press Space)"
         )
         self._read_btn.clicked.connect(self._on_read_clicked)
-        self._reset_buzz_btn = _icon(QPushButton("Reset buzz"), "reset")
+        self._reset_buzz_btn = QPushButton("Reset buzz")
         self._reset_buzz_btn.setToolTip(
             "Release this buzz without scoring and reopen buzzers"
         )
@@ -1465,7 +1465,8 @@ class ModeratorPanel(QWidget):
 
     def _team_stat_text(self, team_id: str) -> str:
         if self.game.phase is Phase.ONBOARDING:
-            return str(int(self.game.buzzer_test_counts.get(team_id, 0)))
+            count = int(self.game.buzzer_test_counts.get(team_id, 0))
+            return f"{count} buzz" if count == 1 else f"{count} buzzes"
         return format_score(self.game.scores.get(team_id, 0))
 
     def _team_stat_tooltip(self, team_id: str) -> str:
@@ -1497,6 +1498,9 @@ class ModeratorPanel(QWidget):
             item = layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                # Hide immediately so replaced team cards cannot ghost through
+                # the gaps while deleteLater waits for the event loop.
+                widget.hide()
                 widget.deleteLater()
 
         g = self.game
