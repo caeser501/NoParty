@@ -324,7 +324,9 @@ class TestJudgingClicks:
         assert ui.game.pending_buzz is None
         assert ui.game.buzz_team_id == team_id
         assert ui.panel._read_btn.isHidden()
-        assert ui.panel._context_bar.isHidden()
+        assert not ui.panel._reset_buzz_btn.isHidden()
+        assert ui.panel._reset_buzz_btn.isEnabled()
+        assert not ui.panel._context_bar.isHidden()
         assert ui.display.question_widget.question_label.text() == q.question
         assert ui.panel._correct_btn.isEnabled()
         _click(ui.panel._close_btn, ui.qapp)
@@ -408,6 +410,26 @@ class TestJudgingClicks:
         assert ui.game.current_question is q
         assert ui.game.read_confirmed is True
         _click(close_btn, ui.qapp)
+
+    def test_reset_buzz_button_releases_accidental_buzz(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="text", boost=False)
+        _click(_card_for(ui.host, q), ui.qapp)
+        _confirm_read(ui)
+        team_id = ui.game.session.teams[0].id
+        ui.game.handle_event("buzz", {"device": _device(team_id, "Alice")})
+        ui.qapp.processEvents()
+        assert ui.game.buzz_team_id == team_id
+        assert not ui.panel._reset_buzz_btn.isHidden()
+        assert ui.panel._reset_buzz_btn.isEnabled()
+        _click(ui.panel._reset_buzz_btn, ui.qapp)
+        assert ui.game.buzz_team_id is None
+        assert ui.game.scores[team_id] == 0
+        assert ui.controller.buzz_open is True
+        assert ui.panel._reset_buzz_btn.isHidden()
+        assert ui.game.current_question is q
+        assert ui.display.question_widget.question_label.text() == q.question
+        _click(ui.panel._close_btn, ui.qapp)
 
     def test_wrong_answer_keeps_answer_hidden_then_show_answer_click(self, ui):
         _start_game_by_click(ui)

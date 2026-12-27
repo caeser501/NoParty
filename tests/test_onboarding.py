@@ -386,6 +386,10 @@ class TestBuzzerTestPage:
         buzzer = [entry for entry in sounds if entry[0] == "buzzer.wav"]
         assert len(buzzer) == 3
         assert all(force for _name, force in buzzer)
+        assert game.buzzer_test_counts == {
+            session.teams[0].id: 2,
+            session.teams[1].id: 1,
+        }
         assert page.roster._user_labels[(alice.team_id, alice.id)].property("lit") is True
         assert page.roster._user_labels[(bob.team_id, bob.id)].property("lit") is True
 
@@ -406,6 +410,67 @@ class TestBuzzerTestPage:
         assert game.onboarding_index == 0
         assert controller._buzz_test_mode is False
         page.deleteLater()
+
+    def test_buzzer_test_counts_show_on_host_team_cards_only_during_onboarding(
+        self, setup, qapp
+    ):
+        game, controller, media, _sounds, session = setup
+        win = HostWindow(game, controller)
+        win.show()
+        game.start_onboarding(list(session.boards))
+        game.goto_onboarding(2)
+        panel = win.moderator
+        team_a, team_b = session.teams[:2]
+        alice = _device(team_a.id, "Alice")
+        bob = _device(team_b.id, "Bob")
+        controller.devices[alice.token] = alice
+        controller.devices[bob.token] = bob
+        game.devices_changed.emit()
+        panel._refresh()
+        qapp.processEvents()
+        labels = panel._team_score_labels
+        assert labels[team_a.id].text() == "0"
+        assert "Buzzer test buzzes" in labels[team_a.id].toolTip()
+
+        for dev in (alice, alice, bob):
+            controller._on_buzz(dev.ws, {"type": "buzz"})
+            controller.poll_events()
+            qapp.processEvents()
+        assert game.buzzer_test_counts == {team_a.id: 2, team_b.id: 1}
+        assert labels[team_a.id].text() == "2"
+        assert labels[team_b.id].text() == "1"
+        assert "2" in labels[team_a.id].toolTip()
+
+        # Once onboarding ends the same badges show scores again.
+        game.goto_onboarding(3)
+        assert game.finish_onboarding()
+        panel._refresh()
+        qapp.processEvents()
+        assert game.phase is Phase.PLAYING
+        labels = panel._team_score_labels
+        assert labels[team_a.id].text() == "0"
+        assert labels[team_a.id].toolTip() == "Score"
+
+        # Mid-game test buzzers do not change the onboarding counts.
+        assert game.start_buzzer_test()
+        controller._on_buzz(bob.ws, {"type": "buzz"})
+        controller.poll_events()
+        qapp.processEvents()
+        assert game.buzzer_test_counts == {team_a.id: 2, team_b.id: 1}
+        assert game.stop_buzzer_test()
+
+        # A fresh onboarding run starts the counts at zero.
+        game.reset()
+        assert game.buzzer_test_counts == {}
+        assert game.start_onboarding(list(session.boards))
+        game.goto_onboarding(2)
+        panel._refresh()
+        qapp.processEvents()
+        labels = panel._team_score_labels
+        assert labels[team_a.id].text() == "0"
+        assert labels[team_b.id].text() == "0"
+        win.close()
+        win.deleteLater()
 
     def test_normal_buzz_plays_buzzer_sound(self, setup):
         game, controller, media, sounds, session = setup

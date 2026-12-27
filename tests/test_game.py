@@ -310,6 +310,80 @@ class TestClueFlow:
         game.handle_event("buzz", {"device": device("Bob", TEAM_B)})
         assert game.buzz_team_id == TEAM_A
 
+    def test_reset_buzz_releases_floor_resumes_media_and_reopens(self, env):
+        game, controller, media = env
+        start(env)
+        q = first_clue(game)
+        game.select_clue(q)
+        game.confirm_read()
+        released = []
+        game.buzz_released.connect(lambda: released.append(True))
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.buzz_team_id == TEAM_A
+        assert media.paused is True
+        assert game.reset_buzz() is True
+        assert game.buzz_team_id is None
+        assert game.buzz_device_name is None
+        assert game.buzz_device_id is None
+        assert game.last_judgment is None
+        assert game.answered is False
+        assert game.read_confirmed is True
+        assert media.paused is False
+        assert controller.buzz_open is True
+        assert released == [True]
+        assert game.scores[TEAM_A] == 0
+        assert game.reset_buzz() is False
+
+    def test_reset_early_buzz_restores_text_without_confirming_read(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        assert game.pending_buzz is not None
+        assert game.buzz_team_id == TEAM_A
+        assert game.read_confirmed is False
+        assert game.reset_buzz() is True
+        assert game.pending_buzz is None
+        assert game.buzz_team_id is None
+        assert game.read_confirmed is False
+        assert game.phase is Phase.PLAYING
+        assert media.paused is False
+        assert controller.buzz_open is True
+        game.confirm_read()
+        assert game.read_confirmed is True
+        assert game.buzz_team_id is None
+
+    def test_reset_buzz_resumes_media_paused_by_buzz(self, env):
+        game, controller, media = env
+        start(env)
+        q = next(
+            clue
+            for board in game.session.boards
+            for cat in board.categories
+            for clue in cat.questions
+            if clue.type == "image" and not clue.boost
+        )
+        game.select_clue(q)
+        game.handle_event("buzz", {"device": device("Bob", TEAM_B)})
+        assert game.buzz_team_id == TEAM_B
+        assert media.paused is True
+        assert game.reset_buzz() is True
+        assert game.buzz_team_id is None
+        assert media.paused is False
+        assert controller.buzz_open is True
+
+    def test_reset_buzz_rejected_for_boost_floor(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(boost_clue(game))
+        game.assign_boost(TEAM_B)
+        game.handle_event(
+            "wager", {"device": device("Bob", TEAM_B, True), "amount": 200}
+        )
+        assert game.buzz_team_id == TEAM_B
+        assert game.reset_buzz() is False
+        assert game.buzz_team_id == TEAM_B
+
     def test_buzz_ignored_without_question(self, env):
         game, controller, media = env
         start(env)

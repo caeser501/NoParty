@@ -106,6 +106,7 @@ class Game(QObject):
     question_closed = pyqtSignal()           # back to the board view
     stage_changed = pyqtSignal()             # onboarding/flow stage navigation
     test_buzz = pyqtSignal(str, str)         # (team_id, device_id) in buzzer test
+    buzzer_test_counts_changed = pyqtSignal()  # onboarding test buzz counters
     devices_changed = pyqtSignal()           # join/leave/captain/move/kick updates
     scores_changed = pyqtSignal()
     board_finished = pyqtSignal(object)      # Board (after host advances)
@@ -163,6 +164,7 @@ class Game(QObject):
         self.answer_revealed = False
         self.boost_question_revealed = False
         self.join_screen_requested = False
+        self.buzzer_test_counts: dict[str, int] = {}
 
         # boost state
         self.boost_team_id: str | None = None
@@ -268,6 +270,7 @@ class Game(QObject):
         self.board_pending_advance = False
         self._board_before_final = None
         self.buzzer_test_active = False
+        self.buzzer_test_counts = {}
         self._question_opened = False
         self.onboarding_index = 0
         self.fj_submissions = {}
@@ -322,6 +325,7 @@ class Game(QObject):
         self.board_pending_advance = False
         self._board_before_final = None
         self.buzzer_test_active = False
+        self.buzzer_test_counts = {}
         self._question_opened = False
         self.onboarding_index = 0
         self.nav_direction = -1
@@ -1091,6 +1095,7 @@ class Game(QObject):
         """Drop all in-game references to a team the moderator removed."""
         self.scores.pop(team_id, None)
         self.fj_submissions.pop(team_id, None)
+        self.buzzer_test_counts.pop(team_id, None)
         if team_id in self.fj_order:
             idx = self.fj_order.index(team_id)
             self.fj_order.remove(team_id)
@@ -1371,6 +1376,30 @@ class Game(QObject):
         except Exception:
             logger.exception("error handling buzzer event %r", kind)
 
+    def reset_buzz(self) -> bool:
+        """Release an accidental buzz without scoring and reopen buzzers."""
+        if self.phase is not Phase.PLAYING or self.current_question is None:
+            return False
+        question = self.current_question
+        if question.boost and not self._boost_cancelled:
+            return False
+        if self.answered or self.buzz_team_id is None:
+            return False
+        had_pending = self.pending_buzz is not None
+        self.pending_buzz = None
+        if had_pending:
+            self.pending_buzz_changed.emit()
+        self.buzz_team_id = None
+        self.buzz_device_name = None
+        self.buzz_device_id = None
+        self.last_judgment = None
+        self.awaiting_rebuzz = False
+        self._resume_buzz_paused_media()
+        self._reopen_buzzers_for_current_question()
+        self.buzz_released.emit()
+        self.moderator_note.emit("Buzz reset - buzzers are open again.")
+        return True
+
     def _on_test_buzz(self, device):
         if getattr(device, "kicked", False):
             return
@@ -1378,6 +1407,11 @@ class Game(QObject):
             return
         if device.team_id not in self.session.teams_by_id():
             return
+        if self.phase is Phase.ONBOARDING:
+            self.buzzer_test_counts[device.team_id] = (
+                self.buzzer_test_counts.get(device.team_id, 0) + 1
+            )
+            self.buzzer_test_counts_changed.emit()
         play_wave("buzzer.wav", force=True)
         self.test_buzz.emit(device.team_id, device.id)
 

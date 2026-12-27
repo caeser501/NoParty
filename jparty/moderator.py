@@ -461,6 +461,11 @@ class ModeratorPanel(QWidget):
             "Confirm the question has been read aloud (or press Space)"
         )
         self._read_btn.clicked.connect(self._on_read_clicked)
+        self._reset_buzz_btn = _icon(QPushButton("Reset buzz"), "reset")
+        self._reset_buzz_btn.setToolTip(
+            "Release this buzz without scoring and reopen buzzers"
+        )
+        self._reset_buzz_btn.clicked.connect(self._on_reset_buzz)
         self._pause_btn = _icon(QPushButton("Pause"), "pause")
         self._pause_btn.setToolTip("Pause media")
         self._pause_btn.clicked.connect(self._on_pause_resume)
@@ -485,6 +490,7 @@ class ModeratorPanel(QWidget):
         context_lay.setSpacing(6)
         self._context_buttons = (
             self._read_btn,
+            self._reset_buzz_btn,
             self._pause_btn,
             self._replay_btn,
             self._stop_btn,
@@ -617,6 +623,7 @@ class ModeratorPanel(QWidget):
         g.fj_review_team.connect(self._on_fj_review_team)
         g.fj_judged.connect(self._on_fj_judged)
         g.fj_submissions_changed.connect(lambda *_: self._refresh())
+        g.buzzer_test_counts_changed.connect(self._on_buzzer_test_counts_changed)
         g.game_finished.connect(self._on_game_finished)
         g.moderator_note.connect(self._on_note)
         self.controller.event.connect(self._on_controller_event)
@@ -697,6 +704,13 @@ class ModeratorPanel(QWidget):
         """Confirm the current question was read and refresh the panel."""
         self.game.confirm_read()
         self._refresh()
+
+    def _on_reset_buzz(self):
+        self.game.reset_buzz()
+        self._refresh()
+
+    def _on_buzzer_test_counts_changed(self):
+        self._update_team_scores()
 
     def _on_toggle_qr(self):
         self.game.toggle_join_screen()
@@ -1058,6 +1072,9 @@ class ModeratorPanel(QWidget):
             # Keep only the note bar visible during a buzzer test; there is no
             # current question, so hide its empty card and unused buttons.
             self._clue_group.hide()
+            self._read_btn.hide()
+            self._reset_buzz_btn.hide()
+            self._sync_context_bar_visibility()
             return
         self._clue_group.show()
         if g.phase in (Phase.FINAL, Phase.FINISHED):
@@ -1111,6 +1128,15 @@ class ModeratorPanel(QWidget):
         self._read_btn.setToolTip(
             "Confirm the question has been read aloud (or press Space)"
         )
+        show_reset_buzz = (
+            q is not None
+            and playing
+            and not g.answered
+            and g.buzz_team_id is not None
+            and not (q.boost and not g._boost_cancelled)
+        )
+        self._reset_buzz_btn.setVisible(show_reset_buzz)
+        self._reset_buzz_btn.setEnabled(show_reset_buzz)
         self._sync_context_bar_visibility()
 
         can_judge = (
@@ -1191,6 +1217,8 @@ class ModeratorPanel(QWidget):
         self._wrong_btn.setVisible(reviewing)
         self._read_btn.hide()
         self._read_btn.setEnabled(False)
+        self._reset_buzz_btn.hide()
+        self._reset_buzz_btn.setEnabled(False)
         not_started = phase is Phase.FINAL and not getattr(g, "_review_started", False)
         self._start_review_btn.setVisible(not_started)
         self._start_review_btn.setEnabled(not_started)
@@ -1435,12 +1463,25 @@ class ModeratorPanel(QWidget):
         phase = g.phase.value
         return teams, devices, phase
 
+    def _team_stat_text(self, team_id: str) -> str:
+        if self.game.phase is Phase.ONBOARDING:
+            return str(int(self.game.buzzer_test_counts.get(team_id, 0)))
+        return format_score(self.game.scores.get(team_id, 0))
+
+    def _team_stat_tooltip(self, team_id: str) -> str:
+        if self.game.phase is Phase.ONBOARDING:
+            count = int(self.game.buzzer_test_counts.get(team_id, 0))
+            return f"Buzzer test buzzes: {count}"
+        return "Score"
+
     def _update_team_scores(self):
         for team_id, label in self._team_score_labels.items():
-            score = self.game.scores.get(team_id, 0)
-            text = format_score(score)
+            text = self._team_stat_text(team_id)
             if label.text() != text:
                 label.setText(text)
+            tooltip = self._team_stat_tooltip(team_id)
+            if label.toolTip() != tooltip:
+                label.setToolTip(tooltip)
 
     def _rebuild_teams(self):
         sig = self._teams_signature()
@@ -1527,8 +1568,8 @@ class ModeratorPanel(QWidget):
                 QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
             )
         top_row.addWidget(name_lbl, 1)
-        score = self.game.scores.get(team.id, 0)
-        score_lbl = _bold(QLabel(format_score(score)))
+        score_lbl = _bold(QLabel(self._team_stat_text(team.id)))
+        score_lbl.setToolTip(self._team_stat_tooltip(team.id))
         if theme.is_fusion():
             score_lbl.setStyleSheet(
                 f"font-size: 20px; font-weight: 700; background: #FFFFFF; color: {theme.INK};"
