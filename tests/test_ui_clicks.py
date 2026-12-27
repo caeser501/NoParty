@@ -389,6 +389,16 @@ class TestJudgingClicks:
         ui.qapp.processEvents()
         assert ui.game.answer_revealed is False
         assert ui.game.current_question is q
+        for modifier in (
+            Qt.KeyboardModifier.ShiftModifier,
+            Qt.KeyboardModifier.ControlModifier,
+        ):
+            QTest.keyClick(
+                reveal_btn, Qt.Key.Key_Space, modifier
+            )
+            ui.qapp.processEvents()
+            assert ui.game.answer_revealed is False
+            assert ui.game.current_question is q
         QTest.keyClick(reveal_btn, Qt.Key.Key_Return)
         ui.qapp.processEvents()
         assert ui.game.answer_revealed is True

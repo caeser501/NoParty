@@ -456,12 +456,22 @@ class HostWindow(QMainWindow):
         if event.type() == QEvent.Type.KeyPress:
             key = event.key()
             mods = event.modifiers()
-            if key == Qt.Key.Key_Space and mods == Qt.KeyboardModifier.NoModifier:
-                if self.confirm_read_shortcut():
+            if key == Qt.Key.Key_Space and not (
+                mods
+                & (
+                    Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                )
+            ):
+                if (
+                    mods == Qt.KeyboardModifier.NoModifier
+                    and self.confirm_read_shortcut()
+                ):
                     event.accept()
                     return True
-                # Space is reserved for confirming the question reading; it
-                # must never click a focused host button by accident.
+                # Space and modified Space combinations are reserved for
+                # confirming the question reading; they must never click a
+                # focused host button by accident.
                 if self._focus_host_button() is not None:
                     event.accept()
                     return True

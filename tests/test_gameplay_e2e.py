@@ -1216,6 +1216,30 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert night.media_toggles == ["pause"]
     assert "resume" in panel._pause_btn.text().lower()
 
+    # Opening Spotify is blocked while the buzz floor is frozen, and Reset buzz
+    # resumes the Spotify session and brings back its open button.
+    assert panel._spotify_btn.isHidden()
+    opened_before = list(night.opened_urls)
+    game.open_spotify()
+    assert night.opened_urls == opened_before
+    assert not panel._reset_buzz_btn.isHidden()
+    _click(panel._reset_buzz_btn, qapp, visible=True)
+    assert game.buzz_team_id is None
+    assert media.paused is False
+    assert media._spotify_paused is False
+    assert night.media_toggles == ["pause", "play"]
+    assert panel._reset_buzz_btn.isHidden()
+    assert not panel._spotify_btn.isHidden()
+
+    # Buzz again and judge Correct normally.
+    bob.drain()
+    bob.send({"type": "buzz"})
+    assert bob.expect("buzz_result") == {"type": "buzz_result", "accepted": True}
+    night.wait_for(lambda: game.buzz_team_id == "beta", message="Spotify buzz again")
+    assert media.paused is True
+    assert media._spotify_paused is True
+    assert night.media_toggles == ["pause", "play", "pause"]
+
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card_s
     assert controls.pause_btn.isVisible()
@@ -1228,7 +1252,7 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert game.answer_revealed is True
     assert media.paused is False
     assert media._spotify_paused is False
-    assert night.media_toggles == ["pause", "play"]
+    assert night.media_toggles == ["pause", "play", "pause", "play"]
     assert qs.answer in display.question_widget.answer_label.text()
     assert bob.expect("answer_result") == {
         "type": "answer_result",
@@ -1237,7 +1261,7 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     }
     _click(panel._close_btn, qapp, visible=True)
     assert game.current_question is None
-    assert night.media_toggles == ["pause", "play", "pause"]
+    assert night.media_toggles == ["pause", "play", "pause", "play", "pause"]
 
     # ---- 6) Show/Hide join QR, then a clue hides it ----------------------
     assert game.current_question is None

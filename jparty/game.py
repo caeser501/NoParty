@@ -1309,6 +1309,10 @@ class Game(QObject):
             or self._media_locked_hidden_boost()
         ):
             return
+        if self.buzz_team_id is not None and not (
+            self.current_question.boost and not self._boost_cancelled
+        ):
+            return
         opener = getattr(self.media, "open_spotify", None)
         if callable(opener):
             opener()
@@ -1393,7 +1397,7 @@ class Game(QObject):
         self.buzz_device_name = None
         self.buzz_device_id = None
         self.last_judgment = None
-        self.awaiting_rebuzz = False
+        self.awaiting_rebuzz = bool(self.locked_out_team_ids)
         self._resume_buzz_paused_media()
         self._reopen_buzzers_for_current_question()
         self.buzz_released.emit()

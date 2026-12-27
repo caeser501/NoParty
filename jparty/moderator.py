@@ -1426,7 +1426,9 @@ class ModeratorPanel(QWidget):
             media_ready = bool(getattr(g.media, "has_media", False))
         media_controls = q is not None and bool(media_ready) and visible
         has_transport = media_controls and not is_spotify
-        show_spotify = is_spotify and visible
+        show_spotify = (
+            is_spotify and visible and g.buzz_team_id is None
+        )
         self._pause_btn.setVisible(media_controls)
         self._stop_btn.setVisible(has_transport)
         self._replay_btn.setVisible(has_transport)

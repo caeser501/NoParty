@@ -372,6 +372,29 @@ class TestClueFlow:
         assert media.paused is False
         assert controller.buzz_open is True
 
+    def test_reset_buzz_keeps_rebuzz_cleanup_for_locked_out_teams(self, env):
+        game, controller, media = env
+        start(env)
+        game.select_clue(first_clue(game))
+        game.confirm_read()
+        game.handle_event("buzz", {"device": device("Alice", TEAM_A)})
+        game.resolve_answer(False)  # A locked out; buzzers open for B and C
+        game.handle_event("buzz", {"device": device("Bob", TEAM_B)})
+        assert game.buzz_team_id == TEAM_B
+        assert game.reset_buzz() is True
+        assert game.awaiting_rebuzz is True
+        assert controller.buzz_open is True
+
+        # Removing every remaining eligible team closes buzzers and ends play.
+        game.session.teams[:] = [
+            team for team in game.session.teams if team.id == TEAM_A
+        ]
+        game.forget_team(TEAM_B)
+        game.forget_team(TEAM_C)
+        assert controller.buzz_open is False
+        assert game.awaiting_rebuzz is False
+        assert game.answered is True
+
     def test_reset_buzz_rejected_for_boost_floor(self, env):
         game, controller, media = env
         start(env)
