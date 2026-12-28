@@ -877,8 +877,13 @@ class _ZoomKeyframeTimeline(QWidget):
             if other_index != index
         ]
         if distances:
-            radius = max(0.4, min(base_radius, min(distances) / 2.0 - 1.0))
-        return radius, max(0.6, min(2.0, radius * 1.5))
+            nearest = min(distances)
+            budget = max(0.08, nearest * 0.42)
+            radius = min(base_radius, budget / 1.75)
+            if radius >= 4.0 / 3.0:
+                radius = min(base_radius, budget - 1.0)
+            radius = max(0.04, radius)
+        return radius, max(0.1, min(2.0, radius * 1.5))
 
     def _fraction_at(self, x: float) -> float:
         track = self._track_rect()
@@ -1775,14 +1780,13 @@ class QuestionEditorDialog(QDialog):
         )
         span = upper - lower
         if span <= 0.000001:
-            return round(
-                max(0.0, min(100.0, float(self._keyframes[index]["percent"]))),
-                6,
+            return max(
+                0.0, min(100.0, float(self._keyframes[index]["percent"]))
             )
         margin = min(0.1, span / 3.0)
         lo = lower if index <= 0 else lower + margin
         hi = upper if index >= len(self._keyframes) - 1 else upper - margin
-        return round(max(lo, min(hi, value)), 6)
+        return max(lo, min(hi, value))
 
     def _on_keyframe_selected(self, index: int) -> None:
         self._selected_keyframe = max(
@@ -1931,7 +1935,7 @@ class QuestionEditorDialog(QDialog):
             d["duration"] = float(self.duration_spin.value())
             d["keyframes"] = [
                 {
-                    "percent": round(float(frame["percent"]), 6),
+                    "percent": float(frame["percent"]),
                     "zoom": round(float(frame["zoom"]), 3),
                     "focus_x": round(float(frame["focus_x"]), 3),
                     "focus_y": round(float(frame["focus_y"]), 3),

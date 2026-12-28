@@ -911,6 +911,31 @@ class TestQuestionEditor:
         r1, p1 = timeline._marker_style_metrics(1, positions)
         assert distance > 0
         assert r0 + p0 / 2.0 + r1 + p1 / 2.0 < distance
+        timeline.set_state(
+            [
+                {
+                    "percent": 50.0,
+                    "zoom": 4.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 50.1,
+                    "zoom": 3.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+            ],
+            0,
+        )
+        gapped_positions = [timeline._marker_x(0), timeline._marker_x(1)]
+        gapped_distance = gapped_positions[1] - gapped_positions[0]
+        gr0, gp0 = timeline._marker_style_metrics(0, gapped_positions)
+        gr1, gp1 = timeline._marker_style_metrics(1, gapped_positions)
+        assert gapped_distance > 0
+        assert gr0 + gp0 / 2.0 + gr1 + gp1 / 2.0 < gapped_distance
         timeline.close()
         timeline.deleteLater()
 
@@ -1016,6 +1041,49 @@ class TestQuestionEditor:
         collected = dlg.collect()
         assert dlg.validate_collected(collected) == []
         dlg.deleteLater()
+
+        precise = QuestionEditorDialog(
+            {
+                "id": "q-kf-precise",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "keyframes": [
+                    {
+                        "percent": 50.0,
+                        "zoom": 3.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "linear",
+                    },
+                    {
+                        "percent": 50.0000005,
+                        "zoom": 2.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "linear",
+                    },
+                    {
+                        "percent": 50.000001,
+                        "zoom": 1.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "linear",
+                    },
+                ],
+            },
+            tmp_path,
+        )
+        collected_precise = precise.collect()
+        assert [f["percent"] for f in collected_precise["keyframes"]] == [
+            50.0,
+            50.0000005,
+            50.000001,
+        ]
+        assert precise.validate_collected(collected_precise) == []
+        precise.deleteLater()
 
         picker = _ZoomFocusPicker()
         picker.set_state(
