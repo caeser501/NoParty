@@ -1206,6 +1206,66 @@ def test_sample_zoom_keyframes_interpolates_easing_and_pan(qapp):
     )
 
 
+def test_sample_pixel_keyframes_easing_and_render(qapp):
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QColor, QPainter, QPixmap
+
+    from jparty.media import render_effect_frame, sample_pixel_keyframes
+
+    frames = [
+        {
+            "percent": 0.0,
+            "pixel_size": 20,
+            "easing": "linear",
+        },
+        {
+            "percent": 50.0,
+            "pixel_size": 4,
+            "easing": "ease",
+        },
+        {
+            "percent": 100.0,
+            "pixel_size": 1,
+            "easing": "ease",
+        },
+    ]
+    assert sample_pixel_keyframes(frames, 0.0) == 20
+    assert sample_pixel_keyframes(frames, 0.25) == 12
+    assert sample_pixel_keyframes(frames, 0.625) == 4
+    assert sample_pixel_keyframes(frames, 0.75) == 2
+    assert sample_pixel_keyframes(frames, 1.0) == 1
+
+    eased = [
+        {"percent": 0.0, "pixel_size": 9, "easing": "ease"},
+        {"percent": 100.0, "pixel_size": 1, "easing": "ease"},
+    ]
+    # smoothstep(0.25) = 0.15625 -> 9 - 8*0.15625 = 7.75 -> 8
+    assert sample_pixel_keyframes(eased, 0.25) == 8
+
+    source = QPixmap(60, 40)
+    source.fill(QColor("#224466"))
+    target = QSize(60, 40)
+    coarse = render_effect_frame(
+        source,
+        target,
+        "pixel_image",
+        0.0,
+        pixel_size=40,
+        keyframes=frames,
+    )
+    clear = render_effect_frame(
+        source,
+        target,
+        "pixel_image",
+        1.0,
+        pixel_size=40,
+        keyframes=frames,
+    )
+    assert coarse.size() == target and clear.size() == target
+    # At the end (block size 1) the output is smooth and matches the source.
+    assert QColor(clear.toImage().pixel(30, 20)) == QColor("#224466")
+
+
 def test_render_effect_frame_uses_keyframes_over_legacy_focus(qapp):
     from PyQt6.QtCore import QSize
     from PyQt6.QtGui import QColor, QPainter, QPixmap

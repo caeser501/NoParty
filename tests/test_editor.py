@@ -255,10 +255,13 @@ class TestQuestionEditor:
         dlg.type_combo.setCurrentText("pixel_image")
         assert not dlg.image_row.isHidden()
         assert dlg.audio_row.isHidden()
-        assert not dlg.pixel_size_spin.isHidden()
+        assert dlg.pixel_size_spin.isHidden()
         assert not dlg.duration_spin.isHidden()
         assert not dlg.effect_editor.isHidden()
-        assert dlg.focus_panel.isHidden()
+        assert not dlg.focus_panel.isHidden()
+        assert dlg.focus_picker.isHidden()
+        assert not dlg.keyframe_timeline.isHidden()
+        assert dlg.keyframe_zoom_label.text() == "Pixel size"
 
         dlg.type_combo.setCurrentText("zoom_image")
         assert dlg.pixel_size_spin.isHidden()
@@ -268,6 +271,8 @@ class TestQuestionEditor:
         assert not dlg.keyframe_time_spin.isHidden()
         assert not dlg.keyframe_zoom_spin.isHidden()
         assert not dlg.keyframe_easing_combo.isHidden()
+        assert not dlg.focus_picker.isHidden()
+        assert dlg.keyframe_zoom_label.text() == "Zoom"
 
         dlg.type_combo.setCurrentText("audio_video_reveal")
         assert not dlg.audio_row.isHidden()
@@ -313,7 +318,7 @@ class TestQuestionEditor:
         )
         dlg.type_combo.setCurrentText("pixel_image")
         dlg.image_edit.setText("media/pic.png")
-        dlg.pixel_size_spin.setValue(12)
+        dlg.keyframe_zoom_spin.setValue(12)
         dlg.duration_spin.setValue(8.5)
         dlg.question_edit.setPlainText("What is this?")
         dlg.answer_edit.setPlainText("A cat")
@@ -325,8 +330,19 @@ class TestQuestionEditor:
             "answer": "A cat",
             "boost": True,
             "image": "media/pic.png",
-            "pixel_size": 12,
             "duration": 8.5,
+            "keyframes": [
+                {
+                    "percent": 0.0,
+                    "pixel_size": 12,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 100.0,
+                    "pixel_size": 1,
+                    "easing": "ease",
+                },
+            ],
         }
         assert dlg.validate_collected(d) == []
         dlg.deleteLater()
@@ -344,10 +360,10 @@ class TestQuestionEditor:
             },
             tmp_path,
         )
-        assert dlg.pixel_size_spin.value() == 999
+        assert dlg.keyframe_zoom_spin.value() == 999
         assert dlg.duration_spin.value() == 9999.0
         collected = dlg.collect()
-        assert collected["pixel_size"] == 999
+        assert collected["keyframes"][0]["pixel_size"] == 999
         assert collected["duration"] == 9999.0
         dlg.deleteLater()
 
@@ -1182,6 +1198,7 @@ class TestQuestionEditor:
         qapp.processEvents()
         assert not dlg.focus_reset_btn.isEnabled()
         assert not dlg.preview_play_btn.isEnabled()
+        assert not dlg.preview_fullscreen_btn.isEnabled()
         assert "Media & options" in dlg.focus_hint.text()
         assert "Media & options" in dlg.focus_picker._message
         assert "Media & options" in dlg.preview_canvas._message
@@ -1202,6 +1219,211 @@ class TestQuestionEditor:
         assert dlg.preview_play_btn.isEnabled()
         assert dlg.focus_hint.text().startswith("Click or drag")
         assert dlg.preview_canvas._source is not None
+        dlg.close()
+        dlg.deleteLater()
+
+    def test_pixel_keyframe_editor_add_easing_and_collect(
+        self, qapp, tmp_path
+    ):
+        from PyQt6.QtGui import QColor, QPixmap
+
+        session_dir = tmp_path / "pixel-kf-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(200, 100)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "pixel.png"))
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-pkf",
+                "type": "pixel_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pixel.png",
+                "pixel_size": 20,
+                "duration": 10.0,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        assert len(dlg._pixel_keyframes) == 2
+        assert [f["easing"] for f in dlg._pixel_keyframes] == [
+            "linear",
+            "linear",
+        ]
+        assert dlg.keyframe_zoom_label.text() == "Pixel size"
+        assert dlg.focus_picker.isHidden()
+        assert dlg.keyframe_zoom_spin.value() == pytest.approx(20.0)
+
+        dlg.preview_slider.setValue(500)
+        qapp.processEvents()
+        dlg.keyframe_add_btn.click()
+        qapp.processEvents()
+        assert len(dlg._pixel_keyframes) == 3
+        assert dlg._selected_pixel_keyframe == 1
+        inserted = dlg._pixel_keyframes[1]
+        assert inserted["percent"] == pytest.approx(50.0, abs=0.01)
+        assert inserted["pixel_size"] == 10
+        assert inserted["easing"] == "linear"
+        assert dlg.keyframe_zoom_spin.value() == pytest.approx(10.0)
+
+        dlg.keyframe_zoom_spin.setValue(4)
+        qapp.processEvents()
+        assert dlg._pixel_keyframes[1]["pixel_size"] == 4
+        ease_index = dlg.keyframe_easing_combo.findData("ease")
+        assert ease_index >= 0
+        dlg.keyframe_easing_combo.setCurrentIndex(ease_index)
+        qapp.processEvents()
+        assert dlg._pixel_keyframes[1]["easing"] == "ease"
+        assert dlg._preview_progress == pytest.approx(0.5)
+
+        collected = dlg.collect()
+        assert "pixel_size" not in collected
+        assert collected["keyframes"][0]["pixel_size"] == 20
+        assert collected["keyframes"][1]["pixel_size"] == 4
+        assert collected["keyframes"][1]["easing"] == "ease"
+        assert dlg.validate_collected(collected) == []
+        dlg.close()
+        dlg.deleteLater()
+
+    def test_fullscreen_preview_controls_and_media_sidebar(
+        self, qapp, tmp_path
+    ):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QColor, QPixmap
+        from PyQt6.QtTest import QTest
+
+        from jparty.editor import _FullscreenPreviewDialog
+
+        session_dir = tmp_path / "full-preview-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(320, 200)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "pic.png"))
+        (session_dir / "media" / "clip.mp4").write_bytes(b"fake")
+
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-img",
+                "type": "image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        assert not dlg.effect_editor.isHidden()
+        assert dlg.focus_panel.isHidden()
+        assert dlg.preview_canvas._source is not None
+        assert dlg.preview_fullscreen_btn.isEnabled()
+        assert dlg.preview_time_label.text() == "0.00 / 5.00 s"
+        dlg.preview_slider.setValue(250)
+        qapp.processEvents()
+        assert dlg.preview_time_label.text() == "1.25 / 5.00 s"
+
+        dlg.preview_fullscreen_btn.click()
+        qapp.processEvents()
+        dialog = dlg._fullscreen_dialog
+        assert isinstance(dialog, _FullscreenPreviewDialog)
+        assert dialog.mode == "image"
+        assert dialog.isVisible()
+        assert dialog.controls.isVisible()
+        dialog.slider.setValue(500)
+        qapp.processEvents()
+        assert dialog.progress == pytest.approx(0.5)
+        assert dialog.time_label.text() == "2.50 / 5.00 s"
+        dialog.play_btn.click()
+        qapp.processEvents()
+        QTest.qWait(120)
+        assert dialog.progress > 0.5
+        dialog.play_btn.click()
+        qapp.processEvents()
+        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        qapp.processEvents()
+        assert not dialog.isVisible()
+        assert dlg._fullscreen_dialog is None
+        # Closing fullscreen syncs the editor preview position.
+        assert dlg._preview_progress == pytest.approx(dialog.progress)
+
+        dlg.preview_fullscreen_btn.click()
+        qapp.processEvents()
+        dialog = dlg._fullscreen_dialog
+        assert dialog is not None
+        assert dialog.exit_btn.text() == ""
+        assert dialog.exit_btn.toolTip() == "Exit fullscreen"
+        assert dialog.exit_btn.accessibleName() == "Exit fullscreen preview"
+        dialog.exit_btn.click()
+        qapp.processEvents()
+        assert dlg._fullscreen_dialog is None
+
+        zoom_dlg = QuestionEditorDialog(
+            {
+                "id": "q-z",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "duration": 4.0,
+                "start_zoom": 4.0,
+                "end_zoom": 1.0,
+            },
+            session_dir,
+        )
+        zoom_dlg.show()
+        qapp.processEvents()
+        zoom_dlg.preview_fullscreen_btn.click()
+        qapp.processEvents()
+        effect_dialog = zoom_dlg._fullscreen_dialog
+        assert effect_dialog is not None
+        assert effect_dialog.mode == "effect"
+        assert effect_dialog.qtype == "zoom_image"
+        assert len(effect_dialog.stage.keyframes) == 2
+        effect_dialog.slider.setValue(750)
+        qapp.processEvents()
+        assert effect_dialog.progress == pytest.approx(0.75)
+        effect_dialog.close()
+        qapp.processEvents()
+        assert zoom_dlg._fullscreen_dialog is None
+        zoom_dlg.close()
+        zoom_dlg.deleteLater()
+
+        video_dlg = QuestionEditorDialog(
+            {
+                "id": "q-v",
+                "type": "video",
+                "question": "Q",
+                "answer": "A",
+                "video": "media/clip.mp4",
+            },
+            session_dir,
+        )
+        video_dlg.show()
+        qapp.processEvents()
+        assert not video_dlg.effect_editor.isHidden()
+        assert video_dlg.focus_panel.isHidden()
+        assert " / " in video_dlg.preview_time_label.text()
+        video_dlg.close()
+        video_dlg.deleteLater()
+
+        video_preview = _FullscreenPreviewDialog(
+            mode="video",
+            qtype="video",
+            video_path=session_dir / "media" / "clip.mp4",
+            initial_position_ms=0,
+        )
+        video_preview.show()
+        qapp.processEvents()
+        assert video_preview.controls.isVisible()
+        assert video_preview.play_btn.text() in ("Play", "Pause", "Replay")
+        video_preview.slider.setValue(500)
+        qapp.processEvents()
+        assert video_preview.progress == pytest.approx(0.5)
+        video_preview.exit_btn.click()
+        qapp.processEvents()
+        assert not video_preview.isVisible()
+
         dlg.close()
         dlg.deleteLater()
 
@@ -1228,15 +1450,17 @@ class TestQuestionEditor:
         dlg.show()
         qapp.processEvents()
         assert not dlg.effect_editor.isHidden()
-        assert dlg.focus_panel.isHidden()
+        assert not dlg.focus_panel.isHidden()
+        assert dlg.focus_picker.isHidden()
         assert dlg.preview_canvas._source is not None
         assert dlg.preview_canvas.width() >= 400
-        assert dlg.preview_canvas.height() >= 300
+        assert dlg.preview_canvas.height() >= 200
         dlg.preview_slider.setValue(250)
         qapp.processEvents()
         assert dlg.preview_time_label.text() == "1.00 / 4.00 s"
         collected = dlg.collect()
         assert "focus_x" not in collected and "focus_y" not in collected
+        assert collected["keyframes"][0]["pixel_size"] == 12
 
         dlg.image_edit.setText("media/missing.png")
         qapp.processEvents()

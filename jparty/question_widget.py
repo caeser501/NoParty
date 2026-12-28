@@ -733,14 +733,18 @@ class QuestionWidget(QWidget):
             self.boost_badge.hide()
         header_lay.addStretch(1)
         if theme.is_fusion():
+            self.category_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
             self.stage_pill = StagePill(theme.CORAL)
             pill_lay = QHBoxLayout(self.stage_pill)
             pill_lay.setContentsMargins(22, 12, 22, 12)
             pill_lay.setSpacing(16)
             pill_lay.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
-            pill_lay.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            pill_lay.addStretch(1)
             pill_lay.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
-            header_lay.addWidget(self.stage_pill, 0, Qt.AlignmentFlag.AlignHCenter)
+            pill_lay.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            header_lay.addWidget(self.stage_pill)
         else:
             self.stage_pill = None
             meta_row = QHBoxLayout()

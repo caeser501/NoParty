@@ -22,7 +22,17 @@ import shutil
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import (
+    QObject,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    pyqtSignal,
+)
+from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -275,6 +285,16 @@ _REQUIRED_MEDIA = {
     "spotify": ("url",),
 }
 
+_PREVIEW_QTYPES = (
+    "image",
+    "pixel_image",
+    "zoom_image",
+    "video",
+    "image_video_reveal",
+    "audio_video_reveal",
+)
+_VIDEO_PREVIEW_TYPES = ("video", "audio_video_reveal")
+
 _MEDIA_TYPES = {
     "image": ("image", ("Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp)",)),
     "pixel_image": ("image", ("Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp)",)),
@@ -433,6 +453,7 @@ class _EffectPreviewCanvas(QWidget):
         self._focus_x = 0.5
         self._focus_y = 0.5
         self._keyframes: list[dict] = []
+        self._video_frame: QPixmap | None = None
         self.setMinimumSize(300, 200)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
@@ -442,6 +463,10 @@ class _EffectPreviewCanvas(QWidget):
     def set_source(self, pixmap: QPixmap | None, message: str = "") -> None:
         self._source = pixmap
         self._message = message or "Choose an image to preview"
+        self.update()
+
+    def set_video_frame(self, pixmap: QPixmap | None) -> None:
+        self._video_frame = pixmap
         self.update()
 
     def set_state(
@@ -470,6 +495,39 @@ class _EffectPreviewCanvas(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         content = _paint_preview_card(painter, self)
+        if self._qtype in _VIDEO_PREVIEW_TYPES:
+            if self._video_frame is None or self._video_frame.isNull():
+                painter.setFont(theme.body_font(14))
+                painter.setPen(QColor(theme.MUTED))
+                painter.drawText(
+                    content.toRect(),
+                    int(
+                        Qt.AlignmentFlag.AlignCenter
+                        | Qt.TextFlag.TextWordWrap
+                    ),
+                    self._message,
+                )
+                painter.end()
+                return
+            available = QSize(
+                max(1, int(content.width())),
+                max(1, int(content.height())),
+            )
+            target = self._video_frame.size().scaled(
+                available, Qt.AspectRatioMode.KeepAspectRatio
+            )
+            if target.isEmpty():
+                painter.end()
+                return
+            x = content.x() + (content.width() - target.width()) / 2.0
+            y = content.y() + (content.height() - target.height()) / 2.0
+            painter.drawPixmap(
+                QRectF(x, y, target.width(), target.height()),
+                self._video_frame,
+                QRectF(self._video_frame.rect()),
+            )
+            painter.end()
+            return
         if self._source is None or self._source.isNull():
             painter.setFont(theme.body_font(14))
             painter.setPen(QColor(theme.MUTED))
@@ -483,6 +541,22 @@ class _EffectPreviewCanvas(QWidget):
         available = QSize(
             max(1, int(content.width())), max(1, int(content.height()))
         )
+        if self._qtype in ("image", "image_video_reveal"):
+            target = self._source.size().scaled(
+                available, Qt.AspectRatioMode.KeepAspectRatio
+            )
+            if target.isEmpty():
+                painter.end()
+                return
+            x = content.x() + (content.width() - target.width()) / 2.0
+            y = content.y() + (content.height() - target.height()) / 2.0
+            painter.drawPixmap(
+                QRectF(x, y, target.width(), target.height()),
+                self._source,
+                QRectF(self._source.rect()),
+            )
+            painter.end()
+            return
         target = self._source.size().scaled(
             available, Qt.AspectRatioMode.KeepAspectRatio
         )
@@ -1071,6 +1145,540 @@ class _ZoomKeyframeTimeline(QWidget):
         super().keyPressEvent(event)
 
 
+class _VideoPreviewController(QObject):
+    """Small QMediaPlayer wrapper that exposes decoded frames as pixmaps."""
+
+    frameReady = pyqtSignal(object)
+    durationChanged = pyqtSignal(int)
+    positionChanged = pyqtSignal(int)
+    playingChanged = pyqtSignal(bool)
+    finished = pyqtSignal()
+    errorChanged = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.sink = QVideoSink(self)
+        self.player.setVideoSink(self.sink)
+        self.sink.videoFrameChanged.connect(self._on_frame)
+        self.player.durationChanged.connect(
+            lambda ms: self.durationChanged.emit(int(ms))
+        )
+        self.player.positionChanged.connect(
+            lambda ms: self.positionChanged.emit(int(ms))
+        )
+        self.player.playbackStateChanged.connect(self._on_state)
+        self.player.mediaStatusChanged.connect(self._on_status)
+        self.player.errorOccurred.connect(self._on_error)
+        self._path_key: str | None = None
+
+    def load(self, path) -> None:
+        self.player.stop()
+        self._path_key = str(path)
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
+
+    def clear(self) -> None:
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self._path_key = None
+
+    def play(self) -> None:
+        if (
+            self.player.playbackState()
+            != QMediaPlayer.PlaybackState.PlayingState
+        ):
+            self.player.play()
+
+    def pause(self) -> None:
+        if (
+            self.player.playbackState()
+            == QMediaPlayer.PlaybackState.PlayingState
+        ):
+            self.player.pause()
+
+    def seek(self, ms: int) -> None:
+        self.player.setPosition(max(0, int(ms)))
+
+    def _on_frame(self, frame) -> None:
+        try:
+            if frame is None or not frame.isValid():
+                return
+            image = frame.toImage()
+            if image.isNull():
+                return
+            self.frameReady.emit(QPixmap.fromImage(image))
+        except Exception:
+            pass
+
+    def _on_state(self, state) -> None:
+        self.playingChanged.emit(
+            state == QMediaPlayer.PlaybackState.PlayingState
+        )
+
+    def _on_status(self, status) -> None:
+        if status == QMediaPlayer.MediaStatus.EndOfMedia:
+            self.finished.emit()
+
+    def _on_error(self, *_args) -> None:
+        self.errorChanged.emit("Video unavailable")
+
+
+class _FullscreenPreviewStage(QWidget):
+    """Paints media at the player display's final 16:9 stage geometry."""
+
+    def __init__(
+        self,
+        *,
+        mode: str,
+        qtype: str,
+        source: QPixmap | None = None,
+        pixel_size: int = 40,
+        start_zoom: float = 6.0,
+        end_zoom: float = 1.0,
+        focus_x: float = 0.5,
+        focus_y: float = 0.5,
+        keyframes: list[dict] | None = None,
+        video_path: Path | None = None,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.mode = mode
+        self.qtype = qtype
+        self.source = source
+        self.pixel_size = int(pixel_size)
+        self.start_zoom = float(start_zoom)
+        self.end_zoom = float(end_zoom)
+        self.focus_x = float(focus_x)
+        self.focus_y = float(focus_y)
+        self.keyframes = [dict(k) for k in (keyframes or [])]
+        self.progress = 0.0
+        self._video_frame: QPixmap | None = None
+        self._message = "Loading video..."
+        self.video_controller: _VideoPreviewController | None = None
+        if mode == "video" and video_path is not None:
+            self.video_controller = _VideoPreviewController(self)
+            self.video_controller.frameReady.connect(self._on_video_frame)
+            self.video_controller.errorChanged.connect(self._on_video_error)
+            self.video_controller.load(video_path)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def set_progress(self, progress: float) -> None:
+        self.progress = max(0.0, min(1.0, float(progress)))
+        self.update()
+
+    def _on_video_frame(self, pixmap) -> None:
+        self._video_frame = pixmap
+        self.update()
+
+    def _on_video_error(self, message: str) -> None:
+        self._video_frame = None
+        self._message = message or "Video unavailable"
+        self.update()
+
+    def _stage_rect(self) -> QRectF:
+        width = max(1, self.width())
+        height = max(1, self.height())
+        scale = min(width / 1920.0, height / 1080.0)
+        w = 1920.0 * scale
+        h = 1080.0 * scale
+        return QRectF((width - w) / 2.0, (height - h) / 2.0, w, h)
+
+    def paintEvent(self, event):
+        theme.paint_page_background(self)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        stage = self._stage_rect()
+        if stage.isEmpty():
+            painter.end()
+            return
+        s = stage.width() / 1920.0
+        card = QRectF(
+            stage.x() + 48.0 * s,
+            stage.y() + 132.0 * s,
+            1824.0 * s,
+            716.0 * s,
+        )
+        if theme.is_fusion():
+            theme.hard_shadow_draw(
+                painter,
+                card,
+                theme.YELLOW,
+                offset=max(2, int(round(10 * s))),
+                border=max(2, int(round(4 * s))),
+            )
+        else:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            radius = max(8.0, card.height() * 0.14)
+            painter.setBrush(QColor(theme.CARD_TOP))
+            painter.setPen(QPen(QColor(255, 255, 255, 70), 1.5))
+            painter.drawRoundedRect(card, radius, radius)
+            painter.restore()
+        media = QRectF(
+            stage.x() + 82.0 * s,
+            stage.y() + 162.0 * s,
+            1756.0 * s,
+            656.0 * s,
+        )
+        painter.save()
+        painter.setClipRect(media)
+        if self.mode == "video":
+            if self._video_frame is not None and not self._video_frame.isNull():
+                target = self._video_frame.size().scaled(
+                    media.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio
+                )
+                x = media.x() + (media.width() - target.width()) / 2.0
+                y = media.y() + (media.height() - target.height()) / 2.0
+                painter.drawPixmap(
+                    QRectF(x, y, target.width(), target.height()),
+                    self._video_frame,
+                    QRectF(self._video_frame.rect()),
+                )
+            else:
+                painter.setFont(theme.display_font(max(16, int(48 * s))))
+                painter.setPen(QColor(theme.INK))
+                painter.drawText(
+                    media.toRect(),
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    self._message,
+                )
+        elif self.source is not None and not self.source.isNull():
+            target = self.source.size().scaled(
+                media.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio
+            )
+            if not target.isEmpty():
+                x = media.x() + (media.width() - target.width()) / 2.0
+                y = media.y() + (media.height() - target.height()) / 2.0
+                if self.mode == "effect":
+                    from jparty.media import render_effect_frame
+
+                    frame = render_effect_frame(
+                        self.source,
+                        target,
+                        self.qtype,
+                        self.progress,
+                        pixel_size=self.pixel_size,
+                        start_zoom=self.start_zoom,
+                        end_zoom=self.end_zoom,
+                        focus_x=self.focus_x,
+                        focus_y=self.focus_y,
+                        keyframes=self.keyframes,
+                    )
+                    painter.drawPixmap(int(round(x)), int(round(y)), frame)
+                else:
+                    painter.drawPixmap(
+                        QRectF(x, y, target.width(), target.height()),
+                        self.source,
+                        QRectF(self.source.rect()),
+                    )
+        painter.restore()
+        painter.end()
+
+
+class _FullscreenPreviewDialog(QDialog):
+    """Fullscreen in-game media preview with transport controls."""
+
+    closed = pyqtSignal()
+
+    def __init__(
+        self,
+        *,
+        mode: str,
+        qtype: str,
+        source: QPixmap | None = None,
+        duration: float = 5.0,
+        pixel_size: int = 40,
+        start_zoom: float = 6.0,
+        end_zoom: float = 1.0,
+        focus_x: float = 0.5,
+        focus_y: float = 0.5,
+        keyframes: list[dict] | None = None,
+        video_path: Path | None = None,
+        initial_progress: float = 0.0,
+        initial_position_ms: int = 0,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("In-game preview")
+        self.setWindowFlag(Qt.WindowType.Window, True)
+        self.mode = mode
+        self.qtype = qtype
+        self.duration = max(0.01, float(duration)) if mode != "video" else 0.01
+        self.progress = max(0.0, min(1.0, float(initial_progress)))
+        self._duration_ms = (
+            int(round(self.duration * 1000.0)) if mode != "video" else 0
+        )
+        self._position_ms = max(0, int(initial_position_ms))
+        self._pending_seek_ms = (
+            self._position_ms if mode == "video" else None
+        )
+        self._syncing_slider = False
+        self._last_tick = time.monotonic()
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+        self.stage = _FullscreenPreviewStage(
+            mode=mode,
+            qtype=qtype,
+            source=source,
+            pixel_size=pixel_size,
+            start_zoom=start_zoom,
+            end_zoom=end_zoom,
+            focus_x=focus_x,
+            focus_y=focus_y,
+            keyframes=keyframes,
+            video_path=video_path,
+            parent=self,
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.stage)
+        self.controls = QFrame(self.stage)
+        self.controls.setObjectName("fullscreenControls")
+        self.controls.setStyleSheet(
+            "QFrame#fullscreenControls { background: rgba(16, 16, 20, 232);"
+            " border: 2px solid #FFFBF0; border-radius: 8px; }"
+            "QPushButton { background: #FFFBF0; color: #101014;"
+            " border: 2px solid #101014; padding: 5px 10px;"
+            " font-weight: 700; }"
+            "QPushButton:hover { background: #FFD23F; }"
+            "QLabel { color: #FFFBF0; font-weight: 700; }"
+            "QSlider { min-height: 24px; }"
+            "QSlider::groove:horizontal { height: 8px; background: #FFFBF0;"
+            " border: 2px solid #101014; }"
+            "QSlider::sub-page:horizontal { background: #FFD23F;"
+            " border: 2px solid #101014; margin: -2px; }"
+            "QSlider::handle:horizontal { width: 16px; background: #FFFBF0;"
+            " border: 2px solid #101014; margin: -7px 0; }"
+        )
+        bar = QHBoxLayout(self.controls)
+        bar.setContentsMargins(12, 8, 12, 8)
+        bar.setSpacing(8)
+        self.play_btn = _icon(QPushButton("Play"), "play", 14)
+        self.play_btn.setMinimumHeight(34)
+        self.play_btn.clicked.connect(self._toggle_play)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, 1000)
+        self.slider.setValue(int(round(self.progress * 1000)))
+        self.slider.setAccessibleName("Fullscreen preview position")
+        self.slider.valueChanged.connect(self._on_slider_changed)
+        self.time_label = QLabel("")
+        self.time_label.setMinimumWidth(128)
+        self.time_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.exit_btn = _icon(QPushButton(), "exit_fullscreen", 14)
+        self.exit_btn.setMinimumHeight(34)
+        self.exit_btn.setFixedWidth(38)
+        self.exit_btn.setToolTip("Exit fullscreen")
+        self.exit_btn.setAccessibleName("Exit fullscreen preview")
+        self.exit_btn.clicked.connect(self.close)
+        bar.addWidget(self.play_btn)
+        bar.addWidget(self.slider, 1)
+        bar.addWidget(self.time_label)
+        bar.addWidget(self.exit_btn)
+        if mode == "video":
+            controller = self.stage.video_controller
+            if controller is not None:
+                controller.durationChanged.connect(self._on_video_duration)
+                controller.positionChanged.connect(self._on_video_position)
+                controller.playingChanged.connect(self._on_video_playing)
+                controller.finished.connect(self._on_video_finished)
+        self._update_time_label()
+        self._update_play_button()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.stage.setFocus()
+        self._position_controls()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._position_controls()
+
+    def _position_controls(self) -> None:
+        width = max(1, self.stage.width())
+        height = max(1, self.stage.height())
+        scale = min(width / 1920.0, height / 1080.0)
+        bar_w = min(max(360, int(round(1240 * scale))), max(240, width - 24))
+        bar_h = max(54, int(round(64 * scale)))
+        self.controls.setFixedHeight(bar_h)
+        x = (width - bar_w) // 2
+        y = height - bar_h - max(12, int(round(24 * scale)))
+        self.controls.setGeometry(x, y, bar_w, bar_h)
+        self.controls.raise_()
+
+    def _duration_seconds(self) -> float:
+        if self.mode == "video":
+            return max(0.01, self._duration_ms / 1000.0)
+        return max(0.01, self.duration)
+
+    def _update_time_label(self) -> None:
+        if self.mode == "video":
+            elapsed = self._position_ms / 1000.0
+            total = self._duration_ms / 1000.0
+        else:
+            elapsed = self.progress * self._duration_seconds()
+            total = self._duration_seconds()
+        self.time_label.setText(f"{elapsed:.2f} / {total:.2f} s")
+
+    def _sync_slider(self) -> None:
+        self._syncing_slider = True
+        self.slider.setValue(int(round(self.progress * 1000)))
+        self._syncing_slider = False
+
+    def _update_play_button(self) -> None:
+        if self.mode == "video":
+            controller = self.stage.video_controller
+            playing = bool(
+                controller is not None
+                and controller.player.playbackState()
+                == QMediaPlayer.PlaybackState.PlayingState
+            )
+            at_end = (
+                self._duration_ms > 0
+                and self._position_ms >= self._duration_ms - 40
+            )
+        else:
+            playing = self._timer.isActive()
+            at_end = self.progress >= 0.999
+        if playing:
+            text, icon, tip = "Pause", "pause", "Pause preview"
+        elif at_end:
+            text, icon, tip = "Replay", "replay", "Replay preview"
+        else:
+            text, icon, tip = "Play", "play", "Play preview"
+        if self.play_btn.text() != text:
+            self.play_btn.setText(text)
+            self.play_btn.setIcon(get_icon(icon))
+            self.play_btn.setToolTip(tip)
+            self.play_btn.setAccessibleName(tip)
+
+    def _pause(self) -> None:
+        self._timer.stop()
+        if self.mode == "video":
+            controller = self.stage.video_controller
+            if controller is not None:
+                controller.pause()
+        self._update_play_button()
+
+    def _set_progress(self, progress: float, *, seek: bool = True) -> None:
+        self.progress = max(0.0, min(1.0, float(progress)))
+        self.stage.set_progress(self.progress)
+        self._sync_slider()
+        if self.mode == "video":
+            if seek and self._duration_ms > 0:
+                self._position_ms = int(
+                    round(self.progress * self._duration_ms)
+                )
+                controller = self.stage.video_controller
+                if controller is not None:
+                    controller.seek(self._position_ms)
+        self._update_time_label()
+        self._update_play_button()
+
+    def _tick(self) -> None:
+        now = time.monotonic()
+        dt = max(0.0, now - self._last_tick)
+        self._last_tick = now
+        nxt = self.progress + dt / self._duration_seconds()
+        if nxt >= 1.0:
+            self._timer.stop()
+            self._set_progress(1.0)
+        else:
+            self._set_progress(nxt, seek=False)
+
+    def _toggle_play(self) -> None:
+        if self.mode == "video":
+            controller = self.stage.video_controller
+            if controller is None:
+                return
+            if (
+                controller.player.playbackState()
+                == QMediaPlayer.PlaybackState.PlayingState
+            ):
+                controller.pause()
+                return
+            if (
+                self._duration_ms > 0
+                and self._position_ms >= self._duration_ms - 40
+            ):
+                self._set_progress(0.0)
+            controller.play()
+            return
+        if self._timer.isActive():
+            self._pause()
+            return
+        if self.progress >= 0.999:
+            self._set_progress(0.0, seek=False)
+        self._last_tick = time.monotonic()
+        self._timer.start()
+        self._update_play_button()
+
+    def _on_slider_changed(self, value: int) -> None:
+        if self._syncing_slider:
+            return
+        self._pause()
+        self._set_progress(value / 1000.0)
+
+    def _on_video_duration(self, ms: int) -> None:
+        self._duration_ms = max(0, int(ms))
+        if self._pending_seek_ms is not None and self._duration_ms > 0:
+            seek_ms = max(
+                0, min(self._duration_ms, self._pending_seek_ms)
+            )
+            self._pending_seek_ms = None
+            self._position_ms = seek_ms
+            controller = self.stage.video_controller
+            if controller is not None:
+                controller.seek(seek_ms)
+        if self._duration_ms > 0:
+            self.progress = max(
+                0.0, min(1.0, self._position_ms / self._duration_ms)
+            )
+            self.stage.set_progress(self.progress)
+            self._sync_slider()
+        self._update_time_label()
+        self._update_play_button()
+
+    def _on_video_position(self, ms: int) -> None:
+        self._position_ms = max(0, int(ms))
+        if self._duration_ms > 0:
+            self.progress = max(
+                0.0, min(1.0, self._position_ms / self._duration_ms)
+            )
+        self.stage.set_progress(self.progress)
+        self._sync_slider()
+        self._update_time_label()
+        self._update_play_button()
+
+    def _on_video_playing(self, _playing: bool) -> None:
+        self._update_play_button()
+
+    def _on_video_finished(self) -> None:
+        self.progress = 1.0
+        self._position_ms = self._duration_ms
+        self._set_progress(1.0, seek=False)
+        self._update_play_button()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        self._timer.stop()
+        if self.stage.video_controller is not None:
+            self.stage.video_controller.clear()
+        self.closed.emit()
+        super().closeEvent(event)
+
+
 class QuestionEditorDialog(QDialog):
     """Edit one question's JSON dict."""
 
@@ -1080,6 +1688,8 @@ class QuestionEditorDialog(QDialog):
         self.data = copy.deepcopy(data)
         self._keyframes = self._initial_keyframes()
         self._selected_keyframe = 0
+        self._pixel_keyframes = self._initial_pixel_keyframes()
+        self._selected_pixel_keyframe = 0
         self._syncing_keyframes = False
         self.focus_x = float(self._keyframes[0]["focus_x"])
         self.focus_y = float(self._keyframes[0]["focus_y"])
@@ -1163,6 +1773,12 @@ class QuestionEditorDialog(QDialog):
         self._preview_timer = QTimer(self)
         self._preview_timer.setInterval(40)
         self._preview_timer.timeout.connect(self._preview_tick)
+        self._video_controller: _VideoPreviewController | None = None
+        self._preview_video_key: str | None = None
+        self._preview_video_duration_ms = 0
+        self._preview_video_position_ms = 0
+        self._preview_video_frame: QPixmap | None = None
+        self._fullscreen_dialog: _FullscreenPreviewDialog | None = None
 
         self.preview_canvas = _EffectPreviewCanvas(self)
         self.preview_play_btn = _icon(QPushButton("Play"), "play", 14)
@@ -1196,11 +1812,22 @@ class QuestionEditorDialog(QDialog):
         self.preview_time_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
+        self.preview_fullscreen_btn = _icon(
+            QPushButton(), "fullscreen", 14
+        )
+        self.preview_fullscreen_btn.setToolTip("Fullscreen preview")
+        self.preview_fullscreen_btn.setAccessibleName("Fullscreen preview")
+        self.preview_fullscreen_btn.setMinimumHeight(32)
+        self.preview_fullscreen_btn.setFixedWidth(38)
+        self.preview_fullscreen_btn.clicked.connect(
+            self._open_fullscreen_preview
+        )
         timeline = QHBoxLayout()
         timeline.setSpacing(8)
         timeline.addWidget(self.preview_play_btn)
         timeline.addWidget(self.preview_slider, 1)
         timeline.addWidget(self.preview_time_label)
+        timeline.addWidget(self.preview_fullscreen_btn)
 
         media_lay.addLayout(effect_form)
 
@@ -1282,8 +1909,8 @@ class QuestionEditorDialog(QDialog):
         )
         time_label = QLabel("Time")
         time_label.setBuddy(self.keyframe_time_spin)
-        zoom_label = QLabel("Zoom")
-        zoom_label.setBuddy(self.keyframe_zoom_spin)
+        self.keyframe_zoom_label = QLabel("Zoom")
+        self.keyframe_zoom_label.setBuddy(self.keyframe_zoom_spin)
         self.keyframe_easing_label = QLabel("Easing")
         self.keyframe_easing_label.setBuddy(self.keyframe_easing_combo)
         self.keyframe_easing_label.setMinimumWidth(
@@ -1294,7 +1921,7 @@ class QuestionEditorDialog(QDialog):
         )
         key_fields.addWidget(time_label, 0, 0)
         key_fields.addWidget(self.keyframe_time_spin, 0, 1)
-        key_fields.addWidget(zoom_label, 0, 2)
+        key_fields.addWidget(self.keyframe_zoom_label, 0, 2)
         key_fields.addWidget(self.keyframe_zoom_spin, 0, 3)
         key_fields.setColumnStretch(1, 1)
         key_fields.setColumnStretch(3, 1)
@@ -1352,6 +1979,7 @@ class QuestionEditorDialog(QDialog):
         left.addWidget(self.media_group)
 
         self.image_edit.textChanged.connect(self._refresh_preview_image)
+        self.video_edit.textChanged.connect(self._refresh_preview_image)
         for spin in (
             self.pixel_size_spin,
             self.duration_spin,
@@ -1515,36 +2143,131 @@ class QuestionEditorDialog(QDialog):
             },
         ]
 
-    def _selected_frame(self) -> dict:
-        if not self._keyframes:
-            self._keyframes = self._initial_keyframes()
-        self._selected_keyframe = max(
-            0, min(len(self._keyframes) - 1, self._selected_keyframe)
+    def _initial_pixel_keyframes(self) -> list[dict]:
+        raw = self.data.get("keyframes")
+        frames: list[dict] = []
+        if isinstance(raw, list) and self.data.get("type") == "pixel_image":
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                easing = str(item.get("easing", "ease"))
+                if easing not in ("ease", "linear"):
+                    easing = "ease"
+                frames.append(
+                    {
+                        "percent": max(
+                            0.0,
+                            min(
+                                100.0,
+                                self._number_or(item.get("percent"), 0.0),
+                            ),
+                        ),
+                        "pixel_size": max(
+                            1,
+                            int(
+                                round(
+                                    self._number_or(
+                                        item.get("pixel_size"), 1.0
+                                    )
+                                )
+                            ),
+                        ),
+                        "easing": easing,
+                    }
+                )
+        if len(frames) >= 2:
+            frames.sort(key=lambda frame: float(frame["percent"]))
+            return frames
+        start_size = max(
+            1,
+            int(
+                round(
+                    self._number_or(self.data.get("pixel_size"), 40.0)
+                )
+            ),
         )
-        return self._keyframes[self._selected_keyframe]
+        legacy_easing = (
+            "linear"
+            if self.data.get("type") == "pixel_image"
+            or "pixel_size" in self.data
+            else "ease"
+        )
+        return [
+            {
+                "percent": 0.0,
+                "pixel_size": start_size,
+                "easing": legacy_easing,
+            },
+            {
+                "percent": 100.0,
+                "pixel_size": 1,
+                "easing": legacy_easing,
+            },
+        ]
+
+    def _pixel_mode(self) -> bool:
+        combo = getattr(self, "type_combo", None)
+        return combo is not None and combo.currentText() == "pixel_image"
+
+    def _active_keyframes(self) -> list[dict]:
+        return self._pixel_keyframes if self._pixel_mode() else self._keyframes
+
+    def _active_selected(self) -> int:
+        return (
+            self._selected_pixel_keyframe
+            if self._pixel_mode()
+            else self._selected_keyframe
+        )
+
+    def _set_active_selected(self, index: int) -> int:
+        frames = self._active_keyframes()
+        clamped = max(0, min(max(0, len(frames) - 1), int(index)))
+        if self._pixel_mode():
+            self._selected_pixel_keyframe = clamped
+        else:
+            self._selected_keyframe = clamped
+        return clamped
+
+    def _selected_frame(self) -> dict:
+        frames = self._active_keyframes()
+        if not frames:
+            if self._pixel_mode():
+                self._pixel_keyframes = self._initial_pixel_keyframes()
+            else:
+                self._keyframes = self._initial_keyframes()
+            frames = self._active_keyframes()
+        self._set_active_selected(self._active_selected())
+        return frames[self._active_selected()]
 
     def _sync_type(self, qtype: str):
         required = _REQUIRED_MEDIA.get(qtype, ())
         is_effect = qtype in ("pixel_image", "zoom_image")
+        is_visual = qtype in _PREVIEW_QTYPES
         self.image_row.setVisible("image" in required)
         self.audio_row.setVisible("audio" in required)
         self.video_row.setVisible("video" in required)
         self.url_row.setVisible(qtype == "spotify")
-        self.pixel_size_spin.setVisible(qtype == "pixel_image")
+        self.pixel_size_spin.setVisible(False)
         self.duration_spin.setVisible(is_effect)
-        self.effect_editor.setVisible(is_effect)
-        self.focus_panel.setVisible(qtype == "zoom_image")
+        self.effect_editor.setVisible(is_visual)
+        self.focus_panel.setVisible(is_effect)
+        is_zoom = qtype == "zoom_image"
+        self.focus_picker.setVisible(is_zoom)
+        self.focus_readout.setVisible(is_zoom)
+        self.focus_reset_btn.setVisible(is_zoom)
+        self._update_focus_hint()
         self._hide_form_labels(qtype)
-        target_min = 1080 if is_effect else 620
+        target_min = 1080 if is_visual else 620
         self.setMinimumWidth(target_min)
-        if not is_effect:
+        if not is_visual:
             self._pause_preview()
+            self._stop_preview_video()
         self._refresh_preview_image()
         self._sync_keyframe_controls()
         if self.isVisible():
-            if is_effect and self.width() < target_min:
+            if is_visual and self.width() < target_min:
                 self.resize(target_min, self.height())
-            elif not is_effect and self.width() > 720:
+            elif not is_visual and self.width() > 720:
                 self.resize(640, self.height())
 
     def _hide_form_labels(self, qtype: str):
@@ -1568,6 +2291,11 @@ class QuestionEditorDialog(QDialog):
     # ---- effect preview / timeline ------------------------------------
 
     def _preview_duration(self) -> float:
+        qtype = self.type_combo.currentText()
+        if qtype in ("image", "image_video_reveal"):
+            return 5.0
+        if qtype in _VIDEO_PREVIEW_TYPES:
+            return max(0.01, self._preview_video_duration_ms / 1000.0)
         return max(0.01, float(self.duration_spin.value()))
 
     def _update_focus_readout(self) -> None:
@@ -1576,18 +2304,40 @@ class QuestionEditorDialog(QDialog):
             f"{int(round(self.focus_y * 100))}%"
         )
 
+    def _update_focus_hint(self) -> None:
+        if not hasattr(self, "focus_hint"):
+            return
+        if self._pixel_mode():
+            self.focus_hint.setText(
+                "Pixel keyframes set the block size at each time. "
+                "Larger sizes are more pixelated; 1 is clear."
+            )
+            return
+        if not self._preview_has_source:
+            self.focus_hint.setText(
+                "Choose an image in Media & options to place the zoom focus."
+            )
+            return
+        self.focus_hint.setText(
+            "Click or drag on the image to set the selected keyframe's focus."
+        )
+
     def _sync_keyframe_controls(self) -> None:
         if not hasattr(self, "keyframe_timeline"):
             return
+        frames = self._active_keyframes()
+        selected = self._active_selected()
         frame = self._selected_frame()
-        self.focus_x = float(frame["focus_x"])
-        self.focus_y = float(frame["focus_y"])
+        pixel_mode = self._pixel_mode()
+        if not pixel_mode:
+            self.focus_x = float(frame["focus_x"])
+            self.focus_y = float(frame["focus_y"])
         self.keyframe_title_label.setText(
-            f"Keyframe {self._selected_keyframe + 1} of {len(self._keyframes)}"
+            f"Keyframe {selected + 1} of {len(frames)}"
         )
         self.keyframe_timeline.set_state(
-            self._keyframes,
-            self._selected_keyframe,
+            frames,
+            selected,
             self._preview_progress,
         )
         duration = self._preview_duration()
@@ -1597,7 +2347,28 @@ class QuestionEditorDialog(QDialog):
             self.keyframe_time_spin.setValue(
                 duration * float(frame["percent"]) / 100.0
             )
-            self.keyframe_zoom_spin.setValue(float(frame["zoom"]))
+            if pixel_mode:
+                self.keyframe_zoom_label.setText("Pixel size")
+                self.keyframe_zoom_spin.setDecimals(0)
+                self.keyframe_zoom_spin.setSingleStep(1.0)
+                self.keyframe_zoom_spin.setToolTip(
+                    "Selected keyframe pixel block size (1 = clear)"
+                )
+                self.keyframe_zoom_spin.setAccessibleName(
+                    "Keyframe pixel size"
+                )
+                self.keyframe_zoom_spin.setValue(
+                    float(frame["pixel_size"])
+                )
+            else:
+                self.keyframe_zoom_label.setText("Zoom")
+                self.keyframe_zoom_spin.setDecimals(2)
+                self.keyframe_zoom_spin.setSingleStep(0.1)
+                self.keyframe_zoom_spin.setToolTip(
+                    "Selected keyframe zoom factor"
+                )
+                self.keyframe_zoom_spin.setAccessibleName("Keyframe zoom factor")
+                self.keyframe_zoom_spin.setValue(float(frame["zoom"]))
             easing_index = self.keyframe_easing_combo.findData(
                 frame.get("easing", "ease")
             )
@@ -1605,42 +2376,63 @@ class QuestionEditorDialog(QDialog):
                 self.keyframe_easing_combo.setCurrentIndex(easing_index)
         finally:
             self._syncing_keyframes = False
-        is_last = self._selected_keyframe == len(self._keyframes) - 1
+        is_last = selected == len(frames) - 1
         self.keyframe_easing_combo.setEnabled(not is_last)
         self.keyframe_easing_label.setText(
             "Easing (last)" if is_last else "Easing"
         )
-        self.keyframe_remove_btn.setEnabled(len(self._keyframes) > 2)
+        self.keyframe_remove_btn.setEnabled(len(frames) > 2)
         self._push_preview_state()
 
     def _push_preview_state(self) -> None:
         qtype = self.type_combo.currentText()
+        pixel_mode = self._pixel_mode()
         frame = self._selected_frame()
-        frames = [dict(k) for k in self._keyframes]
-        self.focus_x = float(frame["focus_x"])
-        self.focus_y = float(frame["focus_y"])
+        frames = [dict(k) for k in self._active_keyframes()]
+        selected = self._active_selected()
+        is_zoom = qtype == "zoom_image"
+        if is_zoom:
+            self.focus_x = float(frame["focus_x"])
+            self.focus_y = float(frame["focus_y"])
         self.preview_canvas.set_state(
             qtype=qtype,
             progress=self._preview_progress,
             pixel_size=int(self.pixel_size_spin.value()),
-            start_zoom=float(frames[0]["zoom"]),
-            end_zoom=float(frames[-1]["zoom"]),
+            start_zoom=(
+                1.0
+                if pixel_mode or not is_zoom
+                else float(frames[0]["zoom"])
+            ),
+            end_zoom=(
+                1.0
+                if pixel_mode or not is_zoom
+                else float(frames[-1]["zoom"])
+            ),
             focus_x=self.focus_x,
             focus_y=self.focus_y,
             keyframes=frames,
         )
         self.keyframe_timeline.set_progress(self._preview_progress)
-        self.focus_picker.set_state(
-            self.focus_x,
-            self.focus_y,
-            float(frame["zoom"]),
-            keyframes=frames,
-            selected_index=self._selected_keyframe,
-        )
-        self._update_focus_readout()
-        duration = self._preview_duration()
-        elapsed = self._preview_progress * duration
-        self.preview_time_label.setText(f"{elapsed:.2f} / {duration:.2f} s")
+        if is_zoom:
+            self.focus_picker.set_state(
+                self.focus_x,
+                self.focus_y,
+                float(frame["zoom"]),
+                keyframes=frames,
+                selected_index=selected,
+            )
+            self._update_focus_readout()
+        if qtype in _VIDEO_PREVIEW_TYPES:
+            self.preview_time_label.setText(
+                f"{self._preview_video_position_ms / 1000.0:.2f} / "
+                f"{self._preview_video_duration_ms / 1000.0:.2f} s"
+            )
+        else:
+            duration = self._preview_duration()
+            elapsed = self._preview_progress * duration
+            self.preview_time_label.setText(
+                f"{elapsed:.2f} / {duration:.2f} s"
+            )
 
     def _preview_source_path(self) -> tuple[Path | None, str]:
         rel = (self.image_edit.text() or "").strip()
@@ -1659,12 +2451,172 @@ class QuestionEditorDialog(QDialog):
             return None, "Image unavailable"
         return candidate, ""
 
+    def _preview_video_path(self) -> tuple[Path | None, str]:
+        rel = (self.video_edit.text() or "").strip()
+        if not rel:
+            return None, "Choose a video in Media & options"
+        path = Path(rel)
+        if path.is_absolute() or ".." in path.parts:
+            return None, "Video unavailable"
+        base = self.session_dir.resolve()
+        candidate = (base / path).resolve()
+        try:
+            candidate.relative_to(base)
+        except ValueError:
+            return None, "Video unavailable"
+        if not candidate.is_file():
+            return None, "Video unavailable"
+        return candidate, ""
+
+    def _ensure_video_controller(self) -> _VideoPreviewController:
+        if self._video_controller is None:
+            controller = _VideoPreviewController(self)
+            controller.frameReady.connect(self._on_preview_video_frame)
+            controller.durationChanged.connect(
+                self._on_preview_video_duration
+            )
+            controller.positionChanged.connect(
+                self._on_preview_video_position
+            )
+            controller.playingChanged.connect(self._on_preview_video_playing)
+            controller.finished.connect(self._on_preview_video_finished)
+            controller.errorChanged.connect(self._on_preview_video_error)
+            self._video_controller = controller
+        return self._video_controller
+
+    def _stop_preview_video(self) -> None:
+        if self._video_controller is not None:
+            self._video_controller.pause()
+            self._video_controller.clear()
+        self._preview_video_key = None
+        self._preview_video_duration_ms = 0
+        self._preview_video_position_ms = 0
+        self._preview_video_frame = None
+        if hasattr(self, "preview_canvas"):
+            self.preview_canvas.set_video_frame(None)
+
+    def _refresh_preview_video(self) -> None:
+        path, message = self._preview_video_path()
+        key = str(path) if path is not None else None
+        if (
+            key is not None
+            and key == self._preview_video_key
+            and self._video_controller is not None
+        ):
+            self._preview_has_source = True
+            self.preview_play_btn.setEnabled(True)
+            self.preview_fullscreen_btn.setEnabled(True)
+            self._push_preview_state()
+            return
+        if key is None:
+            self._pause_preview()
+            self._stop_preview_video()
+            self._preview_source_key = None
+            self._preview_pixmap = None
+            self._preview_has_source = False
+            self.preview_canvas.set_video_frame(None)
+            self.preview_canvas.set_source(None, message)
+            self.focus_picker.set_source(None, message)
+            self.focus_reset_btn.setEnabled(False)
+            self.preview_play_btn.setEnabled(False)
+            self.preview_fullscreen_btn.setEnabled(False)
+            self._update_focus_hint()
+            self._push_preview_state()
+            self._update_play_button()
+            return
+        self._pause_preview()
+        self._stop_preview_video()
+        self._preview_source_key = None
+        self._preview_pixmap = None
+        self._preview_has_source = True
+        self._preview_video_key = key
+        self._preview_video_duration_ms = 0
+        self._preview_video_position_ms = 0
+        self._preview_progress = 0.0
+        self._preview_syncing_slider = True
+        self.preview_slider.setValue(0)
+        self._preview_syncing_slider = False
+        self.preview_canvas.set_video_frame(None)
+        self.preview_canvas.set_source(None, "Loading video...")
+        self.preview_play_btn.setEnabled(True)
+        self.preview_fullscreen_btn.setEnabled(True)
+        self.focus_reset_btn.setEnabled(False)
+        self._update_focus_hint()
+        controller = self._ensure_video_controller()
+        controller.load(path)
+        self._push_preview_state()
+
+    def _on_preview_video_frame(self, pixmap) -> None:
+        self._preview_video_frame = pixmap
+        self.preview_canvas.set_video_frame(pixmap)
+
+    def _on_preview_video_duration(self, ms: int) -> None:
+        self._preview_video_duration_ms = max(0, int(ms))
+        self._sync_video_time_ui()
+
+    def _on_preview_video_position(self, ms: int) -> None:
+        self._preview_video_position_ms = max(0, int(ms))
+        self._sync_video_time_ui()
+
+    def _sync_video_time_ui(self) -> None:
+        if self.type_combo.currentText() not in _VIDEO_PREVIEW_TYPES:
+            return
+        duration = self._preview_video_duration_ms
+        position = self._preview_video_position_ms
+        progress = (position / duration) if duration > 0 else 0.0
+        self._preview_progress = max(0.0, min(1.0, progress))
+        self._preview_syncing_slider = True
+        self.preview_slider.setValue(int(round(self._preview_progress * 1000)))
+        self._preview_syncing_slider = False
+        self.keyframe_timeline.set_progress(self._preview_progress)
+        self.preview_time_label.setText(
+            f"{position / 1000.0:.2f} / {duration / 1000.0:.2f} s"
+        )
+        self._update_play_button()
+
+    def _on_preview_video_playing(self, playing: bool) -> None:
+        self._preview_playing = bool(playing)
+        self._update_play_button()
+
+    def _on_preview_video_finished(self) -> None:
+        self._preview_playing = False
+        if self._preview_video_duration_ms > 0:
+            self._preview_video_position_ms = self._preview_video_duration_ms
+            self._sync_video_time_ui()
+        else:
+            self._update_play_button()
+
+    def _on_preview_video_error(self, message: str) -> None:
+        self._preview_has_source = False
+        self._preview_playing = False
+        self.preview_canvas.set_video_frame(None)
+        self.preview_canvas.set_source(None, message or "Video unavailable")
+        self.preview_play_btn.setEnabled(False)
+        self.preview_fullscreen_btn.setEnabled(False)
+        self._update_play_button()
+
     def _refresh_preview_image(self, *_args) -> None:
         if not hasattr(self, "preview_canvas"):
             return
+        qtype = self.type_combo.currentText()
+        if qtype in _VIDEO_PREVIEW_TYPES:
+            self._refresh_preview_video()
+            return
+        if qtype not in _PREVIEW_QTYPES:
+            self._pause_preview()
+            self._stop_preview_video()
+            self._preview_has_source = False
+            self.preview_play_btn.setEnabled(False)
+            self.preview_fullscreen_btn.setEnabled(False)
+            return
+        self._stop_preview_video()
         path, message = self._preview_source_path()
         key = str(path) if path is not None else None
         if key == self._preview_source_key and self._preview_pixmap is not None:
+            self._preview_has_source = True
+            self.preview_play_btn.setEnabled(True)
+            self.preview_fullscreen_btn.setEnabled(True)
+            self.focus_reset_btn.setEnabled(qtype == "zoom_image")
             self._push_preview_state()
             return
         if path is not None:
@@ -1677,12 +2629,12 @@ class QuestionEditorDialog(QDialog):
                 self._preview_has_source = True
                 self.preview_canvas.set_source(pixmap)
                 self.focus_picker.set_source(pixmap)
-                self.focus_reset_btn.setEnabled(True)
+                self.focus_reset_btn.setEnabled(qtype == "zoom_image")
                 self.preview_play_btn.setEnabled(True)
-                self.focus_hint.setText(
-                    "Click or drag on the image to set the selected keyframe's focus."
-                )
+                self.preview_fullscreen_btn.setEnabled(True)
+                self._update_focus_hint()
                 self._push_preview_state()
+                self._update_play_button()
                 return
         self._pause_preview()
         self._preview_source_key = None
@@ -1692,10 +2644,10 @@ class QuestionEditorDialog(QDialog):
         self.focus_picker.set_source(None, message)
         self.focus_reset_btn.setEnabled(False)
         self.preview_play_btn.setEnabled(False)
-        self.focus_hint.setText(
-            "Choose an image in Media & options to place the zoom focus."
-        )
+        self.preview_fullscreen_btn.setEnabled(False)
+        self._update_focus_hint()
         self._push_preview_state()
+        self._update_play_button()
 
     def _on_effect_settings_changed(self, *_args) -> None:
         if hasattr(self, "preview_canvas"):
@@ -1704,18 +2656,42 @@ class QuestionEditorDialog(QDialog):
     def _pause_preview(self) -> None:
         if hasattr(self, "_preview_timer"):
             self._preview_timer.stop()
-            self._preview_playing = False
+            if (
+                self.type_combo.currentText() in _VIDEO_PREVIEW_TYPES
+                and self._video_controller is not None
+            ):
+                self._video_controller.pause()
+        self._preview_playing = False
+        if hasattr(self, "preview_play_btn"):
             self._update_play_button()
 
     def _update_play_button(self) -> None:
         if not hasattr(self, "preview_play_btn"):
             return
-        if self._preview_playing:
-            text, icon, tip = "Pause", "pause", "Pause effect preview"
-        elif self._preview_progress >= 1.0:
-            text, icon, tip = "Replay", "replay", "Replay effect preview"
+        qtype = self.type_combo.currentText()
+        if qtype in _VIDEO_PREVIEW_TYPES:
+            controller = self._video_controller
+            playing = bool(
+                controller is not None
+                and controller.player.playbackState()
+                == QMediaPlayer.PlaybackState.PlayingState
+            )
+            at_end = (
+                self._preview_video_duration_ms > 0
+                and self._preview_video_position_ms
+                >= self._preview_video_duration_ms - 40
+            )
+            noun = "video"
         else:
-            text, icon, tip = "Play", "play", "Play effect preview"
+            playing = bool(self._preview_playing)
+            at_end = self._preview_progress >= 1.0
+            noun = "image" if qtype in ("image", "image_video_reveal") else "effect"
+        if playing:
+            text, icon, tip = "Pause", "pause", f"Pause {noun} preview"
+        elif at_end:
+            text, icon, tip = "Replay", "replay", f"Replay {noun} preview"
+        else:
+            text, icon, tip = "Play", "play", f"Play {noun} preview"
         if self.preview_play_btn.text() != text:
             self.preview_play_btn.setText(text)
             self.preview_play_btn.setIcon(get_icon(icon))
@@ -1725,6 +2701,17 @@ class QuestionEditorDialog(QDialog):
 
     def _set_preview_progress(self, progress: float) -> None:
         self._preview_progress = max(0.0, min(1.0, float(progress)))
+        qtype = self.type_combo.currentText()
+        if qtype in _VIDEO_PREVIEW_TYPES:
+            duration = self._preview_video_duration_ms
+            if duration > 0:
+                self._preview_video_position_ms = int(
+                    round(self._preview_progress * duration)
+                )
+                if self._video_controller is not None:
+                    self._video_controller.seek(
+                        self._preview_video_position_ms
+                    )
         self._preview_syncing_slider = True
         self.preview_slider.setValue(int(round(self._preview_progress * 1000)))
         self._preview_syncing_slider = False
@@ -1736,10 +2723,22 @@ class QuestionEditorDialog(QDialog):
             return
         self._pause_preview()
         self._preview_progress = max(0.0, min(1.0, value / 1000.0))
+        if self.type_combo.currentText() in _VIDEO_PREVIEW_TYPES:
+            duration = self._preview_video_duration_ms
+            if duration > 0:
+                self._preview_video_position_ms = int(
+                    round(self._preview_progress * duration)
+                )
+                if self._video_controller is not None:
+                    self._video_controller.seek(
+                        self._preview_video_position_ms
+                    )
         self._push_preview_state()
         self._update_play_button()
 
     def _preview_tick(self) -> None:
+        if self.type_combo.currentText() in _VIDEO_PREVIEW_TYPES:
+            return
         now = time.monotonic()
         dt = max(0.0, now - self._preview_last_tick)
         self._preview_last_tick = now
@@ -1767,6 +2766,26 @@ class QuestionEditorDialog(QDialog):
     def _toggle_preview_play(self) -> None:
         if not self._preview_has_source:
             return
+        if self.type_combo.currentText() in _VIDEO_PREVIEW_TYPES:
+            controller = self._video_controller
+            if controller is None:
+                return
+            if (
+                controller.player.playbackState()
+                == QMediaPlayer.PlaybackState.PlayingState
+            ):
+                controller.pause()
+                return
+            if (
+                self._preview_video_duration_ms > 0
+                and self._preview_video_position_ms
+                >= self._preview_video_duration_ms - 40
+            ):
+                self._preview_video_position_ms = 0
+                self._preview_progress = 0.0
+                controller.seek(0)
+            controller.play()
+            return
         if self._preview_playing:
             self._pause_preview()
             return
@@ -1776,6 +2795,87 @@ class QuestionEditorDialog(QDialog):
         self._preview_last_tick = time.monotonic()
         self._preview_timer.start()
         self._update_play_button()
+
+    def _open_fullscreen_preview(self) -> None:
+        qtype = self.type_combo.currentText()
+        if qtype not in _PREVIEW_QTYPES or not self._preview_has_source:
+            return
+        dialog: _FullscreenPreviewDialog
+        if qtype in _VIDEO_PREVIEW_TYPES:
+            path, message = self._preview_video_path()
+            if path is None:
+                self.preview_canvas.set_source(None, message)
+                return
+            self._pause_preview()
+            dialog = _FullscreenPreviewDialog(
+                mode="video",
+                qtype=qtype,
+                video_path=path,
+                initial_position_ms=self._preview_video_position_ms,
+                parent=self,
+            )
+        elif qtype in ("pixel_image", "zoom_image"):
+            if self._preview_pixmap is None:
+                return
+            self._pause_preview()
+            zoom_frames = self._keyframes
+            if qtype == "pixel_image":
+                frames = [dict(k) for k in self._pixel_keyframes]
+                pixel_size = (
+                    int(frames[0]["pixel_size"]) if frames else 40
+                )
+            else:
+                frames = [dict(k) for k in zoom_frames]
+                pixel_size = int(self.pixel_size_spin.value())
+            first = zoom_frames[0]
+            last = zoom_frames[-1]
+            dialog = _FullscreenPreviewDialog(
+                mode="effect",
+                qtype=qtype,
+                source=self._preview_pixmap,
+                duration=self._preview_duration(),
+                pixel_size=pixel_size,
+                start_zoom=float(first["zoom"]),
+                end_zoom=float(last["zoom"]),
+                focus_x=float(self.focus_x),
+                focus_y=float(self.focus_y),
+                keyframes=frames,
+                initial_progress=self._preview_progress,
+                parent=self,
+            )
+        else:
+            if self._preview_pixmap is None:
+                return
+            self._pause_preview()
+            dialog = _FullscreenPreviewDialog(
+                mode="image",
+                qtype=qtype,
+                source=self._preview_pixmap,
+                duration=5.0,
+                initial_progress=self._preview_progress,
+                parent=self,
+            )
+        self._fullscreen_dialog = dialog
+        dialog.closed.connect(
+            lambda d=dialog: self._on_fullscreen_closed(d)
+        )
+        dialog.showFullScreen()
+        dialog.raise_()
+        dialog.activateWindow()
+        dialog.stage.setFocus()
+
+    def _on_fullscreen_closed(self, dialog: _FullscreenPreviewDialog) -> None:
+        qtype = self.type_combo.currentText()
+        if dialog.mode == "video" and qtype in _VIDEO_PREVIEW_TYPES:
+            self._preview_video_position_ms = dialog._position_ms
+            self._preview_progress = dialog.progress
+            if self._video_controller is not None:
+                self._video_controller.seek(dialog._position_ms)
+            self._sync_video_time_ui()
+        elif dialog.mode in ("image", "effect") and qtype in _PREVIEW_QTYPES:
+            self._set_preview_progress(dialog.progress)
+        if self._fullscreen_dialog is dialog:
+            self._fullscreen_dialog = None
 
     def _on_focus_changed(self, focus_x: float, focus_y: float) -> None:
         self._set_focus(focus_x, focus_y, update_picker=False)
@@ -1788,41 +2888,41 @@ class QuestionEditorDialog(QDialog):
         self._jump_preview_to_selected()
 
     def _clamp_keyframe_percent(self, index: int, percent: float) -> float:
+        frames = self._active_keyframes()
         value = max(0.0, min(100.0, float(percent)))
         lower = (
             0.0
             if index <= 0
-            else float(self._keyframes[index - 1]["percent"])
+            else float(frames[index - 1]["percent"])
         )
         upper = (
             100.0
-            if index >= len(self._keyframes) - 1
-            else float(self._keyframes[index + 1]["percent"])
+            if index >= len(frames) - 1
+            else float(frames[index + 1]["percent"])
         )
         span = upper - lower
         if span <= 0.000001:
             return max(
-                0.0, min(100.0, float(self._keyframes[index]["percent"]))
+                0.0, min(100.0, float(frames[index]["percent"]))
             )
         margin = min(0.1, span / 3.0)
         lo = lower if index <= 0 else lower + margin
-        hi = upper if index >= len(self._keyframes) - 1 else upper - margin
+        hi = upper if index >= len(frames) - 1 else upper - margin
         return max(lo, min(hi, value))
 
     def _on_keyframe_selected(self, index: int) -> None:
-        self._selected_keyframe = max(
-            0, min(len(self._keyframes) - 1, int(index))
-        )
+        self._set_active_selected(index)
         self._sync_keyframe_controls()
         self._jump_preview_to_selected()
 
     def _on_keyframe_moved(self, index: int, percent: float) -> None:
-        if not (0 <= index < len(self._keyframes)):
+        frames = self._active_keyframes()
+        if not (0 <= index < len(frames)):
             return
-        self._keyframes[index]["percent"] = self._clamp_keyframe_percent(
+        frames[index]["percent"] = self._clamp_keyframe_percent(
             index, percent
         )
-        self._selected_keyframe = index
+        self._set_active_selected(index)
         self._sync_keyframe_controls()
         self._jump_preview_to_selected()
 
@@ -1833,7 +2933,7 @@ class QuestionEditorDialog(QDialog):
         duration = self._preview_duration()
         percent = (float(value) / duration) * 100.0
         frame["percent"] = self._clamp_keyframe_percent(
-            self._selected_keyframe, percent
+            self._active_selected(), percent
         )
         self._sync_keyframe_controls()
         self._jump_preview_to_selected()
@@ -1842,7 +2942,10 @@ class QuestionEditorDialog(QDialog):
         if self._syncing_keyframes:
             return
         frame = self._selected_frame()
-        frame["zoom"] = round(max(1.0, float(value)), 3)
+        if self._pixel_mode():
+            frame["pixel_size"] = max(1, int(round(float(value))))
+        else:
+            frame["zoom"] = round(max(1.0, float(value)), 3)
         self._sync_keyframe_controls()
         self._jump_preview_to_selected()
 
@@ -1858,47 +2961,59 @@ class QuestionEditorDialog(QDialog):
         self._jump_preview_to_selected()
 
     def _on_add_keyframe(self) -> None:
-        from jparty.media import sample_zoom_keyframes
+        from jparty.media import sample_pixel_keyframes, sample_zoom_keyframes
 
+        frames = self._active_keyframes()
         progress = max(0.0, min(1.0, self._preview_progress))
         percent = progress * 100.0
-        for index, frame in enumerate(self._keyframes):
+        for index, frame in enumerate(frames):
             if abs(float(frame["percent"]) - percent) <= 0.25:
-                self._selected_keyframe = index
+                self._set_active_selected(index)
                 self._sync_keyframe_controls()
                 self._jump_preview_to_selected()
                 return
-        sampled = sample_zoom_keyframes(self._keyframes, progress)
-        if sampled is None:
-            return
-        zoom, focus_x, focus_y = sampled
         index = 0
         while (
-            index < len(self._keyframes)
-            and float(self._keyframes[index]["percent"]) < percent
+            index < len(frames)
+            and float(frames[index]["percent"]) < percent
         ):
             index += 1
         inherited_easing = str(
-            self._keyframes[max(0, index - 1)].get("easing", "ease")
+            frames[max(0, index - 1)].get("easing", "ease")
         )
-        new_frame = {
-            "percent": round(percent, 3),
-            "zoom": round(max(1.0, zoom), 3),
-            "focus_x": round(focus_x, 3),
-            "focus_y": round(focus_y, 3),
-            "easing": inherited_easing,
-        }
-        self._keyframes.insert(index, new_frame)
-        self._selected_keyframe = index
+        if self._pixel_mode():
+            sampled_size = sample_pixel_keyframes(frames, progress)
+            if sampled_size is None:
+                return
+            new_frame = {
+                "percent": round(percent, 3),
+                "pixel_size": max(1, int(sampled_size)),
+                "easing": inherited_easing,
+            }
+        else:
+            sampled = sample_zoom_keyframes(frames, progress)
+            if sampled is None:
+                return
+            zoom, focus_x, focus_y = sampled
+            new_frame = {
+                "percent": round(percent, 3),
+                "zoom": round(max(1.0, zoom), 3),
+                "focus_x": round(focus_x, 3),
+                "focus_y": round(focus_y, 3),
+                "easing": inherited_easing,
+            }
+        frames.insert(index, new_frame)
+        self._set_active_selected(index)
         self._sync_keyframe_controls()
         self._jump_preview_to_selected()
 
     def _on_remove_keyframe(self) -> None:
-        if len(self._keyframes) <= 2:
+        frames = self._active_keyframes()
+        if len(frames) <= 2:
             return
-        index = max(0, min(len(self._keyframes) - 1, self._selected_keyframe))
-        del self._keyframes[index]
-        self._selected_keyframe = min(index, len(self._keyframes) - 1)
+        index = max(0, min(len(frames) - 1, self._active_selected()))
+        del frames[index]
+        self._set_active_selected(min(index, len(frames) - 1))
         self._sync_keyframe_controls()
         self._jump_preview_to_selected()
 
@@ -1950,8 +3065,15 @@ class QuestionEditorDialog(QDialog):
         if qtype == "spotify":
             d["url"] = self.url_edit.text().strip()
         if qtype == "pixel_image":
-            d["pixel_size"] = int(self.pixel_size_spin.value())
             d["duration"] = float(self.duration_spin.value())
+            d["keyframes"] = [
+                {
+                    "percent": float(frame["percent"]),
+                    "pixel_size": max(1, int(frame["pixel_size"])),
+                    "easing": str(frame.get("easing", "ease")),
+                }
+                for frame in self._pixel_keyframes
+            ]
         if qtype == "zoom_image":
             d["duration"] = float(self.duration_spin.value())
             d["keyframes"] = [
@@ -2032,6 +3154,52 @@ class QuestionEditorDialog(QDialog):
                             or not (0.0 <= float(value) <= 1.0)
                         ):
                             errs.append(f"{key} must be between 0 and 1.")
+                    if str(frame.get("easing", "ease")) not in (
+                        "ease",
+                        "linear",
+                    ):
+                        errs.append(
+                            "Keyframe easing must be ease or linear."
+                        )
+        if d["type"] == "pixel_image":
+            frames = d.get("keyframes")
+            if not isinstance(frames, list) or len(frames) < 2:
+                errs.append("Pixel effect needs at least 2 keyframes.")
+            else:
+                previous: float | None = None
+                for index, frame in enumerate(frames):
+                    if not isinstance(frame, dict):
+                        errs.append(f"Keyframe {index + 1} is invalid.")
+                        continue
+                    percent = frame.get("percent")
+                    if (
+                        not isinstance(percent, (int, float))
+                        or isinstance(percent, bool)
+                        or not math.isfinite(percent)
+                        or not (0.0 <= float(percent) <= 100.0)
+                    ):
+                        errs.append(
+                            "Keyframe times must be between 0 and 100%."
+                        )
+                    elif previous is not None and float(percent) <= previous:
+                        errs.append(
+                            "Keyframe times must be in ascending order."
+                        )
+                    if (
+                        isinstance(percent, (int, float))
+                        and not isinstance(percent, bool)
+                        and math.isfinite(percent)
+                    ):
+                        previous = float(percent)
+                    size = frame.get("pixel_size")
+                    if (
+                        not isinstance(size, int)
+                        or isinstance(size, bool)
+                        or size < 1
+                    ):
+                        errs.append(
+                            "Keyframe pixel size must be an integer of at least 1."
+                        )
                     if str(frame.get("easing", "ease")) not in (
                         "ease",
                         "linear",

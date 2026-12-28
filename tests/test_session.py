@@ -390,13 +390,104 @@ class TestValidationFailures:
         wrong_type = minimal_session_data()
         q = wrong_type["boards"][0]["categories"][0]["questions"][0]
         q.update({
-            "type": "pixel_image",
+            "type": "image",
             "image": "media/x.png",
             "keyframes": [good(), good(percent=100)],
         })
         assert_rejected(
             tmp_path, wrong_type, "unknown field 'keyframes'"
         )
+
+    def test_pixel_keyframes_load_roundtrip_and_validate(self, tmp_path):
+        media_dir = tmp_path / "media"
+        media_dir.mkdir()
+        (media_dir / "x.png").write_bytes(b"x")
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        keyframes = [
+            {
+                "percent": 0,
+                "pixel_size": 40,
+                "easing": "ease",
+            },
+            {
+                "percent": 35,
+                "pixel_size": 8,
+                "easing": "linear",
+            },
+            {
+                "percent": 100,
+                "pixel_size": 1,
+            },
+        ]
+        question.update({
+            "type": "pixel_image",
+            "image": "media/x.png",
+            "duration": 8.0,
+            "keyframes": keyframes,
+        })
+        write_session(tmp_path, data)
+        loaded = load_session(tmp_path)
+        q = loaded.boards[0].categories[0].questions[0]
+        assert [f["pixel_size"] for f in q.keyframes] == [40, 8, 1]
+        assert q.keyframes[1]["easing"] == "linear"
+        assert q.keyframes[2]["easing"] == "ease"
+        out = session_to_dict(loaded)
+        qd = out["boards"][0]["categories"][0]["questions"][0]
+        assert qd["keyframes"] == [
+            {"percent": 0.0, "pixel_size": 40, "easing": "ease"},
+            {"percent": 35.0, "pixel_size": 8, "easing": "linear"},
+            {"percent": 100.0, "pixel_size": 1, "easing": "ease"},
+        ]
+        assert "pixel_size" not in qd
+
+        bad_cases = [
+            ([{"percent": 0, "pixel_size": 40}], "at least 2"),
+            (
+                [
+                    {"percent": 50, "pixel_size": 40},
+                    {"percent": 50, "pixel_size": 8},
+                ],
+                "strictly increasing",
+            ),
+            (
+                [
+                    {"percent": 0, "pixel_size": 0},
+                    {"percent": 100, "pixel_size": 1},
+                ],
+                "pixel_size",
+            ),
+            (
+                [
+                    {"percent": 0, "pixel_size": 40.5},
+                    {"percent": 100, "pixel_size": 1},
+                ],
+                "pixel_size",
+            ),
+            (
+                [
+                    {"percent": 0, "pixel_size": 40, "easing": "bounce"},
+                    {"percent": 100, "pixel_size": 1},
+                ],
+                "easing",
+            ),
+            (
+                [
+                    {"percent": 0, "pixel_size": 40, "zoom": 2},
+                    {"percent": 100, "pixel_size": 1},
+                ],
+                "unknown field 'zoom'",
+            ),
+        ]
+        for frames, needle in bad_cases:
+            bad = minimal_session_data()
+            bad_q = bad["boards"][0]["categories"][0]["questions"][0]
+            bad_q.update({
+                "type": "pixel_image",
+                "image": "media/x.png",
+                "keyframes": frames,
+            })
+            assert_rejected(tmp_path, bad, needle)
 
     def test_pixel_size_below_two(self, tmp_path):
         data = minimal_session_data()

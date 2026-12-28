@@ -125,6 +125,34 @@ def sample_zoom_keyframes(
     )
 
 
+def sample_pixel_keyframes(
+    keyframes: list[dict], progress: float
+) -> int | None:
+    """Return the interpolated pixel block size at normalized progress."""
+    frames = [k for k in (keyframes or []) if isinstance(k, dict)]
+    if not frames:
+        return None
+    p = max(0.0, min(1.0, float(progress))) * 100.0
+    first = frames[0]
+    if p <= float(first["percent"]):
+        return max(1, int(round(float(first["pixel_size"]))))
+    last = frames[-1]
+    if p >= float(last["percent"]):
+        return max(1, int(round(float(last["pixel_size"]))))
+    for a, b in zip(frames, frames[1:]):
+        ta = float(a["percent"])
+        tb = float(b["percent"])
+        if ta <= p <= tb:
+            span = max(1e-9, tb - ta)
+            u = (p - ta) / span
+            u = _zoom_eased_progress(u, str(a.get("easing", "ease")))
+            size = float(a["pixel_size"]) + (
+                float(b["pixel_size"]) - float(a["pixel_size"])
+            ) * u
+            return max(1, int(round(size)))
+    return max(1, int(round(float(last["pixel_size"]))))
+
+
 def render_effect_frame(
     full: QPixmap,
     target,
@@ -147,8 +175,14 @@ def render_effect_frame(
         return QPixmap()
     t = max(0.0, min(1.0, float(progress)))
     if qtype == "pixel_image":
-        start_block = max(2, int(pixel_size))
-        block = int(round(start_block + (1 - start_block) * t))
+        sampled_block = (
+            sample_pixel_keyframes(keyframes, t) if keyframes else None
+        )
+        if sampled_block is not None:
+            block = max(1, int(sampled_block))
+        else:
+            start_block = max(2, int(pixel_size))
+            block = int(round(start_block + (1 - start_block) * t))
         if block <= 1:
             return full.scaled(
                 target,

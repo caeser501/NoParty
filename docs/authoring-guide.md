@@ -160,7 +160,7 @@ validator**, so don't add fields a type doesn't use (for example, an
 | -------------------- | ---------------------------------------------------------------------------- |
 | `text`               | - none.                                                                      |
 | `image`              | `image` (required): path to the picture shown with the question.                 |
-| `pixel_image`        | `image` (required); optional `pixel_size` (int >= 2, default `40`) and `duration` (seconds > 0, default `12`) - the picture starts as large blocks and resolves over `duration` seconds. |
+| `pixel_image`        | `image` (required) and `duration` (seconds > 0, default `12`); either legacy `pixel_size` (int >= 2, default `40`) for a linear reveal from that block size to clear, or `keyframes`: 2 or more objects with strictly increasing `percent` (`0`..`100`), `pixel_size` (int >= 1, where `1` is clear), and optional `easing` (`ease` default, or `linear`). Each keyframe's easing applies to the segment toward the next keyframe. |
 | `zoom_image`         | `image` (required) and `duration` (default `12`). Either legacy fields `start_zoom` (default `6`), `end_zoom` (default `1`), `focus_x` / `focus_y` (`0`..`1`, default `0.5` = centre) with `start_zoom > end_zoom >= 1`, or `keyframes`: 2 or more objects with strictly increasing `percent` (`0`..`100`), `zoom` (`>= 1`), `focus_x` / `focus_y` (`0`..`1`), and optional `easing` (`ease` default, or `linear`). Each keyframe's easing applies to the segment toward the next keyframe; zoom and focus move in straight lines between keyframes. |
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
@@ -183,8 +183,23 @@ A few examples:
   "question": "This animal's stripes are as unique as a fingerprint - no two are alike. Which big cat is being revealed?",
   "answer": "The tiger.",
   "image": "media/pixel.png",
-  "pixel_size": 24,
-  "duration": 8
+  "duration": 8,
+  "keyframes": [
+    {
+      "percent": 0,
+      "pixel_size": 24,
+      "easing": "ease"
+    },
+    {
+      "percent": 55,
+      "pixel_size": 8,
+      "easing": "linear"
+    },
+    {
+      "percent": 100,
+      "pixel_size": 1
+    }
+  ]
 }
 ```
 

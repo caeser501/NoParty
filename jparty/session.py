@@ -55,9 +55,11 @@ Question types and their extra fields (all paths relative to the session
 folder; see :data:`QUESTION_TYPES`):
   - ``text``              - question + answer only.
   - ``image``             - ``image`` (required).
-  - ``pixel_image``       - ``image`` (required); optional ``pixel_size``
-    (starting block size in px, >= 2, default 40) and ``duration``
-    (seconds for the full reveal, default 12).
+  - ``pixel_image``       - ``image`` (required); optional legacy
+    ``pixel_size`` (starting block size in px, >= 2, default 40) and
+    ``duration`` (seconds for the full reveal, default 12), or
+    ``keyframes`` with ``percent`` (0..100), ``pixel_size`` (int >= 1),
+    and optional ``easing`` (``ease`` or ``linear``).
   - ``zoom_image``        - ``image`` (required); optional legacy
     ``start_zoom`` (> ``end_zoom``, default 6), ``end_zoom`` (>= 1,
     default 1), ``duration`` (default 12), and normalized focus point
@@ -360,6 +362,53 @@ def validate_session(data) -> list[str]:
     return errors
 
 
+def _validate_pixel_keyframes(keyframes, where: str) -> list[str]:
+    if not isinstance(keyframes, list) or len(keyframes) < 2:
+        return [f"{where}: 'keyframes' must be a list of at least 2 keyframes"]
+    errors: list[str] = []
+    allowed = {"percent", "pixel_size", "easing"}
+    prev_percent: float | None = None
+    for index, keyframe in enumerate(keyframes):
+        kwhere = f"{where}.keyframes[{index}]"
+        if not isinstance(keyframe, dict):
+            errors.append(f"{kwhere}: must be an object")
+            prev_percent = None
+            continue
+        for key in keyframe:
+            if key not in allowed:
+                errors.append(f"{kwhere}: unknown field {key!r}")
+        for key in ("percent", "pixel_size"):
+            if key not in keyframe:
+                errors.append(f"{kwhere}: '{key}' is required")
+        if "percent" in keyframe:
+            value = keyframe["percent"]
+            if not _is_finite_number(value) or not (0.0 <= float(value) <= 100.0):
+                errors.append(
+                    f"{kwhere}: 'percent' must be a finite number between 0 and 100"
+                )
+            elif prev_percent is not None and float(value) <= prev_percent:
+                errors.append(
+                    f"{kwhere}: keyframe percent values must be strictly increasing"
+                )
+            if _is_finite_number(value):
+                prev_percent = float(value)
+        if "pixel_size" in keyframe:
+            value = keyframe["pixel_size"]
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+            ):
+                errors.append(
+                    f"{kwhere}: 'pixel_size' must be an integer >= 1"
+                )
+        if "easing" in keyframe and keyframe["easing"] not in ZOOM_EASINGS:
+            errors.append(
+                f"{kwhere}: 'easing' must be 'ease' or 'linear'"
+            )
+    return errors
+
+
 def _validate_zoom_keyframes(keyframes, where: str) -> list[str]:
     if not isinstance(keyframes, list) or len(keyframes) < 2:
         return [f"{where}: 'keyframes' must be a list of at least 2 keyframes"]
@@ -458,10 +507,10 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
     # fields this question type actually uses are allowed
     allowed = set(required)
     if qtype in ("pixel_image", "zoom_image"):
-        allowed |= {"pixel_size", "duration"}
+        allowed |= {"pixel_size", "duration", "keyframes"}
     if qtype == "zoom_image":
         allowed |= {
-            "start_zoom", "end_zoom", "focus_x", "focus_y", "keyframes"
+            "start_zoom", "end_zoom", "focus_x", "focus_y"
         }
     for key in q:
         if key in ("id", "type", "question", "answer", "boost"):
@@ -484,8 +533,10 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
         ):
             errors.append(f"{where}: 'duration' must be a finite number > 0")
     has_keyframes = "keyframes" in q
-    if has_keyframes:
+    if has_keyframes and qtype == "zoom_image":
         errors.extend(_validate_zoom_keyframes(q["keyframes"], where))
+    elif has_keyframes and qtype == "pixel_image":
+        errors.extend(_validate_pixel_keyframes(q["keyframes"], where))
     if "start_zoom" in q or "end_zoom" in q:
         sz = q.get("start_zoom", 6.0)
         ez = q.get("end_zoom", 1.0)
@@ -615,16 +666,26 @@ def build_session(folder: Path, data: dict) -> Session:
                 # values are multiples of 100 * multiplier, so halves only
                 # occur with odd multipliers and are rounded to even.
                 value = round(BASE_VALUES[qi] * multiplier)
-                keyframes = [
-                    {
-                        "percent": float(k["percent"]),
-                        "zoom": float(k["zoom"]),
-                        "focus_x": float(k["focus_x"]),
-                        "focus_y": float(k["focus_y"]),
-                        "easing": str(k.get("easing", "ease")),
-                    }
-                    for k in (q.get("keyframes") or [])
-                ]
+                if q["type"] == "pixel_image":
+                    keyframes = [
+                        {
+                            "percent": float(k["percent"]),
+                            "pixel_size": int(k["pixel_size"]),
+                            "easing": str(k.get("easing", "ease")),
+                        }
+                        for k in (q.get("keyframes") or [])
+                    ]
+                else:
+                    keyframes = [
+                        {
+                            "percent": float(k["percent"]),
+                            "zoom": float(k["zoom"]),
+                            "focus_x": float(k["focus_x"]),
+                            "focus_y": float(k["focus_y"]),
+                            "easing": str(k.get("easing", "ease")),
+                        }
+                        for k in (q.get("keyframes") or [])
+                    ]
                 questions.append(
                     Question(
                         id=q["id"],
@@ -697,7 +758,17 @@ def session_to_dict(session: Session) -> dict:
                 if q.type in ("pixel_image", "zoom_image"):
                     qd["duration"] = q.duration
                 if q.type == "pixel_image":
-                    qd["pixel_size"] = q.pixel_size
+                    if q.keyframes:
+                        qd["keyframes"] = [
+                            {
+                                "percent": float(k["percent"]),
+                                "pixel_size": int(k["pixel_size"]),
+                                "easing": str(k.get("easing", "ease")),
+                            }
+                            for k in q.keyframes
+                        ]
+                    else:
+                        qd["pixel_size"] = q.pixel_size
                 if q.type == "zoom_image":
                     if q.keyframes:
                         qd["keyframes"] = [

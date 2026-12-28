@@ -810,6 +810,28 @@ def test_fusion_scoreboard_buzz_tag_does_not_resize_cards(fusion_env):
     board.deleteLater()
 
 
+def test_fusion_question_header_pins_value_to_right(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    widget = QuestionWidget(game)
+    widget.resize(1600, 900)
+    widget.show()
+    _open_first_text_question(game, session)
+    game.confirm_read()
+    qapp.processEvents()
+    QTest.qWait(40)
+    pill = widget.stage_pill
+    assert pill is not None
+    assert pill.width() > widget.width() // 2
+    assert widget.category_label.geometry().x() < pill.width() // 2
+    assert widget.value_label.geometry().x() > pill.width() // 2
+    value_right = widget.value_label.geometry().x() + widget.value_label.width()
+    assert pill.width() - value_right <= 32
+    widget.close()
+    widget.deleteLater()
+
+
 def test_fusion_question_status_reserves_its_line(fusion_env):
     from types import SimpleNamespace
 

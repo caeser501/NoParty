@@ -188,6 +188,24 @@ def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
         pen(accent, 2.0)
         p.drawArc(QRectF(3, 3, 18, 18), 30 * 16, 120 * 16)
         p.drawArc(QRectF(3, 3, 18, 18), 210 * 16, 120 * 16)
+    elif name == "fullscreen":
+        pen(accent, 2.4)
+        # Four corner brackets opening outward.
+        p.drawPolyline([QPointF(4, 9), QPointF(4, 4), QPointF(9, 4)])
+        p.drawPolyline([QPointF(15, 4), QPointF(20, 4), QPointF(20, 9)])
+        p.drawPolyline([QPointF(20, 15), QPointF(20, 20), QPointF(15, 20)])
+        p.drawPolyline([QPointF(9, 20), QPointF(4, 20), QPointF(4, 15)])
+    elif name == "exit_fullscreen":
+        pen(accent, 2.2)
+        # Four inward-pointing arrows, matching the fullscreen enter brackets.
+        line(4, 4, 10, 10)
+        p.drawPolyline([QPointF(5.5, 10), QPointF(10, 10), QPointF(10, 5.5)])
+        line(20, 4, 14, 10)
+        p.drawPolyline([QPointF(18.5, 10), QPointF(14, 10), QPointF(14, 5.5)])
+        line(4, 20, 10, 14)
+        p.drawPolyline([QPointF(5.5, 14), QPointF(10, 14), QPointF(10, 18.5)])
+        line(20, 20, 14, 14)
+        p.drawPolyline([QPointF(18.5, 14), QPointF(14, 14), QPointF(14, 18.5)])
     elif name == "folder":
         pen(accent, 2.0)
         path = QPainterPath()
