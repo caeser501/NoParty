@@ -610,7 +610,7 @@ class TestQuestionEditor:
         assert inserted["zoom"] == pytest.approx(2.5, abs=0.02)
         assert inserted["focus_x"] == pytest.approx(0.2, abs=0.02)
         assert inserted["focus_y"] == pytest.approx(0.3, abs=0.02)
-        assert inserted["easing"] == "ease"
+        assert inserted["easing"] == "linear"
         assert dlg.keyframe_title_label.text() == "Keyframe 2 of 3"
         assert dlg.keyframe_remove_btn.isEnabled()
         assert dlg.keyframe_easing_combo.isEnabled()
@@ -748,6 +748,7 @@ class TestQuestionEditor:
         dlg.preview_play_btn.click()
         qapp.processEvents()
         assert dlg._preview_playing is True
+        assert dlg.preview_play_btn.accessibleName() == "Pause effect preview"
         first_x = timeline._marker_x(0)
         QTest.mouseClick(
             timeline,
@@ -760,6 +761,7 @@ class TestQuestionEditor:
         assert not dlg._preview_timer.isActive()
         assert dlg._preview_progress == pytest.approx(0.0)
         assert dlg.preview_slider.value() == 0
+        assert dlg.preview_play_btn.accessibleName() == "Play effect preview"
 
         scrub_x = track.left() + 0.25 * track.width()
         QTest.mouseClick(
@@ -789,6 +791,7 @@ class TestQuestionEditor:
         assert dlg._preview_progress == pytest.approx(1.0)
         assert not dlg.keyframe_easing_combo.isEnabled()
         assert dlg.keyframe_easing_label.text() == "Easing (last)"
+        assert dlg.preview_play_btn.accessibleName() == "Replay effect preview"
         QTest.keyClick(timeline, Qt.Key.Key_PageDown)
         qapp.processEvents()
         assert dlg._selected_keyframe == 0
@@ -810,6 +813,239 @@ class TestQuestionEditor:
         assert len(dlg._keyframes) == 3
         dlg.close()
         dlg.deleteLater()
+
+    def test_zoom_legacy_conversion_and_split_preserve_linear_motion(
+        self, qapp, tmp_path
+    ):
+        from jparty.media import sample_zoom_keyframes
+
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-kf-legacy",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "start_zoom": 4.0,
+                "end_zoom": 1.0,
+                "focus_x": 0.5,
+                "focus_y": 0.5,
+            },
+            tmp_path,
+        )
+        assert dlg._keyframes[0]["easing"] == "linear"
+        assert dlg._keyframes[1]["easing"] == "linear"
+        assert sample_zoom_keyframes(dlg._keyframes, 0.25) == pytest.approx(
+            (3.25, 0.5, 0.5)
+        )
+        dlg.preview_slider.setValue(250)
+        qapp.processEvents()
+        dlg.keyframe_add_btn.click()
+        qapp.processEvents()
+        assert len(dlg._keyframes) == 3
+        inserted = dlg._keyframes[1]
+        assert inserted["percent"] == pytest.approx(25.0, abs=0.01)
+        assert inserted["zoom"] == pytest.approx(3.25, abs=0.01)
+        assert inserted["easing"] == "linear"
+        assert sample_zoom_keyframes(dlg._keyframes, 0.5) == pytest.approx(
+            (2.5, 0.5, 0.5), abs=0.01
+        )
+        collected = dlg.collect()
+        assert [f["easing"] for f in collected["keyframes"]] == [
+            "linear",
+            "linear",
+            "linear",
+        ]
+        assert dlg.validate_collected(collected) == []
+        dlg.deleteLater()
+
+        fresh = QuestionEditorDialog(
+            {
+                "id": "q-kf-new",
+                "type": "text",
+                "question": "Q",
+                "answer": "A",
+            },
+            tmp_path,
+        )
+        fresh.type_combo.setCurrentText("zoom_image")
+        qapp.processEvents()
+        assert [f["easing"] for f in fresh._keyframes] == ["ease", "ease"]
+        fresh.deleteLater()
+
+    def test_zoom_close_markers_drag_offset_and_clamped_path(
+        self, qapp, tmp_path
+    ):
+        from PyQt6.QtCore import QEvent, QPointF, Qt
+        from PyQt6.QtGui import QMouseEvent
+
+        from jparty.editor import _ZoomFocusPicker, _ZoomKeyframeTimeline
+
+        timeline = _ZoomKeyframeTimeline()
+        timeline.resize(444, 40)
+        timeline.set_state(
+            [
+                {
+                    "percent": 45.0,
+                    "zoom": 4.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 45.5,
+                    "zoom": 3.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+            ],
+            0,
+        )
+        timeline.show()
+        qapp.processEvents()
+        positions = [timeline._marker_x(0), timeline._marker_x(1)]
+        distance = positions[1] - positions[0]
+        r0, p0 = timeline._marker_style_metrics(0, positions)
+        r1, p1 = timeline._marker_style_metrics(1, positions)
+        assert distance > 0
+        assert r0 + p0 / 2.0 + r1 + p1 / 2.0 < distance
+        timeline.close()
+        timeline.deleteLater()
+
+        drag_timeline = _ZoomKeyframeTimeline()
+        drag_timeline.resize(444, 40)
+        drag_timeline.set_state(
+            [
+                {
+                    "percent": 0.0,
+                    "zoom": 4.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 50.0,
+                    "zoom": 2.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 100.0,
+                    "zoom": 1.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "ease",
+                },
+            ],
+            0,
+        )
+        drag_timeline.show()
+        qapp.processEvents()
+        moved: list[float] = []
+        drag_timeline.keyframeMoved.connect(
+            lambda _index, percent: moved.append(percent)
+        )
+        x0 = drag_timeline._marker_x(0)
+        y = drag_timeline.rect().center().y()
+        press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(x0 + 8.0, y),
+            QPointF(x0 + 8.0, y),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        drag_timeline.mousePressEvent(press)
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(x0 + 9.0, y),
+            QPointF(x0 + 9.0, y),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        drag_timeline.mouseMoveEvent(move)
+        assert moved
+        expected = 100.0 / drag_timeline._track_rect().width()
+        assert moved[-1] == pytest.approx(expected, abs=0.05)
+        drag_timeline.close()
+        drag_timeline.deleteLater()
+
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-kf-close",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "keyframes": [
+                    {
+                        "percent": 50.0,
+                        "zoom": 3.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "ease",
+                    },
+                    {
+                        "percent": 50.05,
+                        "zoom": 2.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "ease",
+                    },
+                    {
+                        "percent": 50.1,
+                        "zoom": 1.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "ease",
+                    },
+                ],
+            },
+            tmp_path,
+        )
+        dlg._selected_keyframe = 1
+        dlg._on_keyframe_moved(1, 100.0)
+        qapp.processEvents()
+        percents = [f["percent"] for f in dlg._keyframes]
+        assert percents[0] < percents[1] < percents[2]
+        collected = dlg.collect()
+        assert dlg.validate_collected(collected) == []
+        dlg.deleteLater()
+
+        picker = _ZoomFocusPicker()
+        picker.set_state(
+            0.0,
+            0.5,
+            4.0,
+            keyframes=[
+                {
+                    "percent": 0.0,
+                    "zoom": 4.0,
+                    "focus_x": 0.0,
+                    "focus_y": 0.5,
+                    "easing": "linear",
+                },
+                {
+                    "percent": 100.0,
+                    "zoom": 1.0,
+                    "focus_x": 0.0,
+                    "focus_y": 0.5,
+                    "easing": "linear",
+                },
+            ],
+            selected_index=0,
+        )
+        points = picker._path_source_points(100.0, 100.0)
+        assert any(
+            abs(px - (100.0 / 3.0)) < 0.001 and abs(py - 50.0) < 0.001
+            for px, py in points
+        )
+        picker.deleteLater()
 
     def test_zoom_empty_and_missing_image_states(self, qapp, tmp_path):
         from PyQt6.QtGui import QColor, QPixmap
