@@ -744,6 +744,66 @@ def test_fusion_primary_buttons_define_hover_styles(fusion_env):
     panel.deleteLater()
 
 
+def test_fusion_scoreboard_buzz_tag_does_not_resize_cards(fusion_env):
+    from types import SimpleNamespace
+
+    game, _controller, session, qapp = fusion_env
+    board = ScoreBoard(game)
+    board.resize(1400, 220)
+    board.show()
+    assert game.start_game([session.boards[0]])
+    q = next(
+        clue
+        for cat in session.boards[0].categories
+        for clue in cat.questions
+        if clue.type == "text" and not clue.boost
+    )
+    assert game.select_clue(q)
+    game.confirm_read()
+    qapp.processEvents()
+    before_heights = {
+        tid: (card.height(), card.sizeHint().height(), card.layout().minimumSize().height())
+        for tid, card in board._cards.items()
+    }
+    before_tags = {
+        tid: tag.height() for tid, tag in board._buzz_tags.items()
+    }
+    before_board_hint = board.sizeHint().height()
+
+    game.handle_event(
+        "buzz",
+        {
+            "device": SimpleNamespace(
+                id="dev-stable",
+                name="Alice",
+                team_id=session.teams[0].id,
+                captain=False,
+                kicked=False,
+                ws=None,
+            )
+        },
+    )
+    qapp.processEvents()
+    for tid, card in board._cards.items():
+        assert (
+            card.height(),
+            card.sizeHint().height(),
+            card.layout().minimumSize().height(),
+        ) == before_heights[tid]
+        assert board._buzz_tags[tid].height() == before_tags[tid]
+    assert board.sizeHint().height() == before_board_hint
+    tag = board._buzz_tags[session.teams[0].id]
+    assert not tag.isHidden()
+    assert tag.text() == "BUZZED IN \u00b7 ALICE"
+    assert all(
+        board._buzz_tags[tid].text() == ""
+        for tid in board._buzz_tags
+        if tid != session.teams[0].id
+    )
+    board.close()
+    board.deleteLater()
+
+
 def test_fusion_tile_controls_respect_media_availability(fusion_env):
     from types import SimpleNamespace
 

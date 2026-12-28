@@ -221,6 +221,27 @@ class ScoreBoard(QWidget):
 
     # ---- fusion score cards -------------------------------------------
 
+    def _fusion_tag_metrics(self, scale: float) -> tuple[int, int, int, int, int]:
+        font_px = max(10, int(round(18 * scale)))
+        border = max(1, int(round(2 * scale)))
+        pad_v = max(1, int(round(2 * scale)))
+        pad_h = max(6, int(round(12 * scale)))
+        line_h = QFontMetrics(theme.display_font(font_px)).height()
+        tag_h = max(1, line_h + 2 * pad_v + 2 * border)
+        return font_px, border, pad_v, pad_h, tag_h
+
+    def _fusion_tag_style(self, active: bool, scale: float) -> str:
+        font_px, border, pad_v, pad_h, _tag_h = self._fusion_tag_metrics(scale)
+        if active:
+            color = f"background: {theme.INK}; color: #FFFFFF; border-color: {theme.INK};"
+        else:
+            color = "background: transparent; color: transparent; border-color: transparent;"
+        return (
+            f"{color} border-width: {border}px; border-style: solid;"
+            f" padding: {pad_v}px {pad_h}px;"
+            f" font-size: {font_px}px; font-weight: 700; letter-spacing: 0.05em;"
+        )
+
     def _fusion_label_style(
         self, highlighted: bool, compact: bool, size: int, negative: bool
     ) -> str:
@@ -319,7 +340,20 @@ class ScoreBoard(QWidget):
             name_line_h = QFontMetrics(
                 theme.display_font(base_name_px)
             ).lineSpacing()
-            name.setFixedHeight(max(1, name_line_h * 2))
+            _tag_font_px, _tag_border, _tag_pad_v, _tag_pad_h, tag_h = (
+                self._fusion_tag_metrics(scale)
+            )
+            inner_h = max(
+                1,
+                int(round(card_min_h * scale))
+                - 2 * int(round(pad_v * scale)),
+            )
+            # Reserve the buzz-tag slot up front so showing it never changes
+            # this card's height or pushes the scoreboard/player display.
+            name_h = name_line_h * 2
+            if not compact:
+                name_h = max(1, min(name_h, inner_h - tag_h))
+            name.setFixedHeight(max(1, name_h))
             self._name_font_px[team.id] = base_name_px
             name_col.addStretch(1)
             name_col.addWidget(name)
@@ -327,13 +361,13 @@ class ScoreBoard(QWidget):
             tag.setObjectName("buzzTag")
             tag.setTextFormat(Qt.TextFormat.PlainText)
             tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            tag.setStyleSheet(
-                f"background: {theme.INK}; color: #FFFFFF; border: 3px solid {theme.INK};"
-                f" padding: 5px 14px; margin-top: 8px;"
-                f" font-size: {int(round(22 * scale))}px; font-weight: 700;"
-                f" letter-spacing: 0.05em;"
+            tag.setMinimumWidth(0)
+            tag.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
             )
-            tag.hide()
+            tag.setFixedHeight(max(1, tag_h))
+            tag.setStyleSheet(self._fusion_tag_style(False, scale))
+            tag.setVisible(not compact)
             name_col.addWidget(tag, 0, Qt.AlignmentFlag.AlignLeft)
             name_col.addStretch(1)
             lay.addLayout(name_col, 1)
@@ -471,7 +505,8 @@ class ScoreBoard(QWidget):
                     tag = self._buzz_tags.get(team.id)
                     if tag is not None:
                         name = getattr(g, "buzz_device_name", None) if is_hl else None
-                        if is_hl and not compact and name:
+                        active = bool(is_hl and not compact and name)
+                        if active:
                             q = g.current_question
                             boost_floor = bool(
                                 q is not None
@@ -480,10 +515,17 @@ class ScoreBoard(QWidget):
                                 and not g.answer_revealed
                             )
                             label = "BOOSTED" if boost_floor else "BUZZED IN"
-                            tag.setText(f"{label} · {name.upper()}")
-                            tag.show()
+                            text = f"{label} · {name.upper()}"
                         else:
-                            tag.hide()
+                            text = ""
+                        if tag.text() != text:
+                            tag.setText(text)
+                        if bool(tag.property("buzz_active")) != active:
+                            tag.setProperty("buzz_active", active)
+                            tag.setStyleSheet(
+                                self._fusion_tag_style(active, self._scale)
+                            )
+                            tag.setVisible(not compact)
                 else:
                     if changed_negative:
                         score_label.setProperty("negative", negative)
