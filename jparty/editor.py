@@ -83,6 +83,7 @@ from jparty.session import (
     BOARD_QUESTIONS,
     MAX_DURATION,
     MAX_KEYFRAMES,
+    MAX_MULTIPLIER,
     MAX_PIXEL_SIZE,
     MAX_ZOOM,
     QUESTION_TYPES,
@@ -100,6 +101,27 @@ def _finite_number(value) -> bool:
         return math.isfinite(float(value))
     except (OverflowError, ValueError):
         return False
+
+
+def _safe_float(value, default: float = 0.0) -> float:
+    if isinstance(value, bool):
+        return float(default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return float(default)
+    return number if math.isfinite(number) else float(default)
+
+
+def _clamped_multiplier(value) -> float:
+    return max(0.005, min(MAX_MULTIPLIER, _safe_float(value, 1.0)))
+
+
+def _format_multiplier(value) -> str:
+    try:
+        return f"{_clamped_multiplier(value):g}"
+    except Exception:
+        return "1"
 
 
 def _icon(btn, name: str, size: int = 14):
@@ -646,6 +668,8 @@ class _ZoomFocusPicker(QWidget):
         self._start_zoom = max(1.0, float(start_zoom))
         self._keyframes = [dict(k) for k in (keyframes or [])]
         self._selected_keyframe = int(selected_index)
+        self._path_cache_key = None
+        self._path_cache_points = []
         self.update()
 
     @staticmethod
@@ -656,11 +680,11 @@ class _ZoomFocusPicker(QWidget):
         iw: float,
         ih: float,
     ) -> tuple[float, float]:
-        zoom = max(1.0, float(zoom))
+        zoom = max(1.0, min(MAX_ZOOM, _safe_float(zoom, 1.0)))
         sw = max(1.0, min(iw, iw / zoom))
         sh = max(1.0, min(ih, ih / zoom))
-        fx = max(0.0, min(1.0, float(focus_x)))
-        fy = max(0.0, min(1.0, float(focus_y)))
+        fx = max(0.0, min(1.0, _safe_float(focus_x, 0.5)))
+        fy = max(0.0, min(1.0, _safe_float(focus_y, 0.5)))
         cx = min(max(fx * iw, sw / 2.0), iw - sw / 2.0)
         cy = min(max(fy * ih, sh / 2.0), ih - sh / 2.0)
         return cx, cy
@@ -668,9 +692,9 @@ class _ZoomFocusPicker(QWidget):
     @classmethod
     def _frame_center(cls, frame: dict, iw: float, ih: float) -> tuple[float, float]:
         return cls._clamped_center(
-            float(frame.get("zoom", 1.0)),
-            float(frame.get("focus_x", 0.5)),
-            float(frame.get("focus_y", 0.5)),
+            _safe_float(frame.get("zoom"), 1.0),
+            _safe_float(frame.get("focus_x"), 0.5),
+            _safe_float(frame.get("focus_y"), 0.5),
             iw,
             ih,
         )
@@ -680,17 +704,20 @@ class _ZoomFocusPicker(QWidget):
             return []
         if len(self._keyframes) == 1:
             return [self._frame_center(self._keyframes[0], iw, ih)]
+        cache_key = (iw, ih, len(self._keyframes))
+        if cache_key == getattr(self, "_path_cache_key", None):
+            return list(self._path_cache_points)
         points: list[tuple[float, float]] = []
         steps = 12
         for segment_index, (start, end) in enumerate(
             zip(self._keyframes, self._keyframes[1:])
         ):
-            a_zoom = float(start.get("zoom", 1.0))
-            b_zoom = float(end.get("zoom", 1.0))
-            a_fx = float(start.get("focus_x", 0.5))
-            b_fx = float(end.get("focus_x", 0.5))
-            a_fy = float(start.get("focus_y", 0.5))
-            b_fy = float(end.get("focus_y", 0.5))
+            a_zoom = _safe_float(start.get("zoom"), 1.0)
+            b_zoom = _safe_float(end.get("zoom"), 1.0)
+            a_fx = _safe_float(start.get("focus_x"), 0.5)
+            b_fx = _safe_float(end.get("focus_x"), 0.5)
+            a_fy = _safe_float(start.get("focus_y"), 0.5)
+            b_fy = _safe_float(end.get("focus_y"), 0.5)
             easing = str(start.get("easing", "ease"))
             for step in range(steps + 1):
                 if segment_index > 0 and step == 0:
@@ -704,6 +731,8 @@ class _ZoomFocusPicker(QWidget):
                 points.append(
                     self._clamped_center(zoom, focus_x, focus_y, iw, ih)
                 )
+        self._path_cache_key = cache_key
+        self._path_cache_points = list(points)
         return points
 
     def set_focus(self, focus_x: float, focus_y: float, emit: bool = True) -> None:
@@ -1228,8 +1257,15 @@ class _VideoPreviewController(QObject):
         ):
             self.player.play()
 
+    def _cancel_prime(self) -> None:
+        if self._prime_on_frame:
+            self._prime_on_frame = False
+            self.audio.setVolume(1.0)
+
     def pause(self) -> None:
-        self._prime_on_frame = False
+        if self._prime_on_frame:
+            # Let the muted first frame arrive, then pause and restore volume.
+            return
         self.audio.setVolume(1.0)
         if (
             self.player.playbackState()
@@ -1268,7 +1304,8 @@ class _VideoPreviewController(QObject):
             image = frame.toImage()
             if image.isNull():
                 return
-            self.frameReady.emit(QPixmap.fromImage(image))
+            if not (self._prime_on_frame and self._pending_seek_ms is not None):
+                self.frameReady.emit(QPixmap.fromImage(image))
         except Exception:
             pass
         if self._prime_on_frame:
@@ -1286,9 +1323,17 @@ class _VideoPreviewController(QObject):
 
     def _on_status(self, status) -> None:
         if status == QMediaPlayer.MediaStatus.EndOfMedia:
+            self._prime_on_frame = False
+            self.audio.setVolume(1.0)
+            self._seek_timer.stop()
+            self._pending_seek_ms = None
             self.finished.emit()
 
     def _on_error(self, *_args) -> None:
+        self._prime_on_frame = False
+        self.audio.setVolume(1.0)
+        self._seek_timer.stop()
+        self._pending_seek_ms = None
         self.errorChanged.emit("Video unavailable")
 
 
@@ -1506,7 +1551,8 @@ class _FullscreenPreviewDialog(QDialog):
         layout.addWidget(self.stage)
         self.controls = QFrame(self.stage)
         self.controls.setObjectName("fullscreenControls")
-        focus_color = theme.BLUE if theme.is_fusion() else theme.ACCENT
+        button_focus = "#2196F3"
+        slider_focus = theme.BLUE if theme.is_fusion() else theme.ACCENT
         self.controls.setStyleSheet(
             "QFrame#fullscreenControls { background: rgba(16, 16, 20, 232);"
             " border: 2px solid #FFFBF0; border-radius: 8px; }"
@@ -1514,11 +1560,11 @@ class _FullscreenPreviewDialog(QDialog):
             " border: 2px solid #101014; padding: 5px 10px;"
             " font-weight: 700; }"
             "QPushButton:hover { background: #FFD23F; }"
-            f"QPushButton:focus {{ border: 2px solid {focus_color}; }}"
+            f"QPushButton:focus {{ border: 2px solid {button_focus}; }}"
             "QLabel { color: #FFFBF0; font-weight: 700; }"
             "QSlider { min-height: 24px; border: 2px solid transparent;"
             " border-radius: 4px; }"
-            f"QSlider:focus {{ border-color: {focus_color}; }}"
+            f"QSlider:focus {{ border-color: {slider_focus}; }}"
             "QSlider::groove:horizontal { height: 8px; background: #FFFBF0;"
             " border: 2px solid #101014; }"
             "QSlider::sub-page:horizontal { background: #FFD23F;"
@@ -1529,7 +1575,9 @@ class _FullscreenPreviewDialog(QDialog):
         bar = QHBoxLayout(self.controls)
         bar.setContentsMargins(12, 8, 12, 8)
         bar.setSpacing(8)
-        self.play_btn = _icon(QPushButton("Play"), "play", 14)
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setIcon(get_icon("play", "#101014"))
+        self.play_btn.setIconSize(QSize(14, 14))
         self.play_btn.setMinimumHeight(34)
         self.play_btn.clicked.connect(self._toggle_play)
         self.slider = QSlider(Qt.Orientation.Horizontal)
@@ -1542,7 +1590,9 @@ class _FullscreenPreviewDialog(QDialog):
         self.time_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        self.exit_btn = _icon(QPushButton(), "exit_fullscreen", 14)
+        self.exit_btn = QPushButton()
+        self.exit_btn.setIcon(get_icon("exit_fullscreen", "#101014"))
+        self.exit_btn.setIconSize(QSize(14, 14))
         self.exit_btn.setMinimumHeight(34)
         self.exit_btn.setFixedWidth(38)
         self.exit_btn.setToolTip("Exit fullscreen")
@@ -1625,7 +1675,7 @@ class _FullscreenPreviewDialog(QDialog):
             text, icon, tip = "Play", "play", "Play preview"
         if self.play_btn.text() != text:
             self.play_btn.setText(text)
-            self.play_btn.setIcon(get_icon(icon))
+            self.play_btn.setIcon(get_icon(icon, "#101014"))
         self.play_btn.setToolTip(tip)
         self.play_btn.setAccessibleName(tip)
 
@@ -1756,7 +1806,7 @@ class _EditorSplitterHandle(QSplitterHandle):
         painter = QPainter(self)
         rect = self.rect()
         painter.fillRect(rect, QColor(theme.PAPER))
-        line_color = QColor(theme.INK) if theme.is_fusion() else QColor(theme.BORDER)
+        line_color = QColor(theme.INK) if theme.is_fusion() else QColor(theme.MUTED)
         x = rect.center().x()
         painter.setPen(QPen(line_color, 2.0 if theme.is_fusion() else 1.5))
         painter.drawLine(x, rect.top() + 10, x, rect.bottom() - 10)
@@ -2177,7 +2227,7 @@ class QuestionEditorDialog(QDialog):
         raw = self.data.get("keyframes")
         frames: list[dict] = []
         if isinstance(raw, list) and self.data.get("type") == "zoom_image":
-            for item in raw:
+            for item in raw[:MAX_KEYFRAMES]:
                 if not isinstance(item, dict):
                     continue
                 easing = str(item.get("easing", "ease"))
@@ -2259,7 +2309,7 @@ class QuestionEditorDialog(QDialog):
         raw = self.data.get("keyframes")
         frames: list[dict] = []
         if isinstance(raw, list) and self.data.get("type") == "pixel_image":
-            for item in raw:
+            for item in raw[:MAX_KEYFRAMES]:
                 if not isinstance(item, dict):
                     continue
                 easing = str(item.get("easing", "ease"))
@@ -2820,6 +2870,7 @@ class QuestionEditorDialog(QDialog):
         if self.preview_play_btn.text() != text:
             self.preview_play_btn.setText(text)
             self.preview_play_btn.setIcon(get_icon(icon))
+        if self.preview_play_btn.toolTip() != tip:
             self.preview_play_btn.setToolTip(tip)
         if self.preview_play_btn.accessibleName() != tip:
             self.preview_play_btn.setAccessibleName(tip)
@@ -2925,6 +2976,8 @@ class QuestionEditorDialog(QDialog):
         qtype = self.type_combo.currentText()
         if qtype not in _PREVIEW_QTYPES or not self._preview_has_source:
             return
+        if self._fullscreen_dialog is not None:
+            self._fullscreen_dialog.close()
         dialog: _FullscreenPreviewDialog
         if qtype in _VIDEO_PREVIEW_TYPES:
             path, message = self._preview_video_path()
@@ -3589,7 +3642,7 @@ class SessionEditorDialog(QDialog):
         self.board_name_edit = QLineEdit()
         self.board_name_edit.textEdited.connect(self._on_board_name_changed)
         self.multiplier_spin = QDoubleSpinBox()
-        self.multiplier_spin.setRange(0.01, 1_000_000.0)
+        self.multiplier_spin.setRange(0.01, MAX_MULTIPLIER)
         self.multiplier_spin.setSingleStep(0.25)
         self.multiplier_spin.setDecimals(2)
         self.multiplier_spin.setValue(1.0)
@@ -3651,7 +3704,7 @@ class SessionEditorDialog(QDialog):
             self.board_list.clear()
             for board in self.data["boards"]:
                 self.board_list.addItem(
-                    f"{board['name']}  (×{board['multiplier']:g})"
+                    f"{board['name']}  (×{_format_multiplier(board.get('multiplier'))})"
                 )
             if self.data["boards"]:
                 self._current_board = max(
@@ -3675,7 +3728,9 @@ class SessionEditorDialog(QDialog):
         try:
             board = self.data["boards"][row]
             self.board_name_edit.setText(board["name"])
-            self.multiplier_spin.setValue(float(board["multiplier"]))
+            self.multiplier_spin.setValue(
+                _clamped_multiplier(board.get("multiplier"))
+            )
             self._refresh_grid()
         finally:
             self._loading_board = False
@@ -3690,7 +3745,9 @@ class SessionEditorDialog(QDialog):
         board["multiplier"] = float(self.multiplier_spin.value())
         item = self.board_list.item(self._current_board)
         if item is not None:
-            item.setText(f"{board['name']}  (×{board['multiplier']:g})")
+            item.setText(
+                f"{board['name']}  (×{_format_multiplier(board.get('multiplier'))})"
+            )
 
     def _on_board_name_changed(self, text: str):
         if self._loading_board:
@@ -3733,7 +3790,10 @@ class SessionEditorDialog(QDialog):
             self.category_buttons.append(header)
             for qi in range(BOARD_QUESTIONS):
                 q = category["questions"][qi]
-                value = round(BASE_VALUES[qi] * float(board["multiplier"]))
+                value = round(
+                    BASE_VALUES[qi]
+                    * _clamped_multiplier(board.get("multiplier"))
+                )
                 snippet = (q.get("question") or "").strip().replace("\n", " ")
                 if len(snippet) > 22:
                     snippet = snippet[:21] + "…"

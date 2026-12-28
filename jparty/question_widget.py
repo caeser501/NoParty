@@ -702,6 +702,7 @@ class QuestionWidget(QWidget):
         self._boost_badge_ready = False
         self._boost_badge_width = 0
         self._category_text = ""
+        self._fit_cache_key = None
 
         root = QVBoxLayout(self)
         if theme.is_fusion():
@@ -1037,7 +1038,7 @@ class QuestionWidget(QWidget):
             if available_width <= 1:
                 available_width = expected_width
         if lay is None or available_width <= 1:
-            self.category_label.setText(text)
+            self.category_label.setText(text[:512])
             return
         margins = lay.contentsMargins()
         if theme.is_fusion() and self.stage_pill is not None:
@@ -1070,6 +1071,17 @@ class QuestionWidget(QWidget):
                 - self.value_label.sizeHint().width()
                 - spacing * 2,
             )
+        measure_text = text[:512]
+        cache_key = (
+            measure_text,
+            len(text),
+            int(round(available_width)),
+            self._scale,
+            theme.is_fusion(),
+        )
+        if cache_key == self._fit_cache_key:
+            return
+        self._fit_cache_key = cache_key
         self.category_label.ensurePolished()
         metrics = QFontMetrics(self.category_label.font())
         # Match the stylesheet letter spacing so long names elide before
@@ -1077,14 +1089,14 @@ class QuestionWidget(QWidget):
         letter_spacing = 0
         if theme.is_fusion():
             letter_spacing = max(0, int(round(2 * self._scale)))
-            width = metrics.horizontalAdvance(text) + letter_spacing * max(
-                0, len(text) - 1
-            )
-            if width > available_width and text:
-                lo, hi = 0, len(text)
+            width = metrics.horizontalAdvance(
+                measure_text
+            ) + letter_spacing * max(0, len(measure_text) - 1)
+            if width > available_width and measure_text:
+                lo, hi = 0, len(measure_text)
                 while lo < hi:
                     mid = (lo + hi + 1) // 2
-                    trial = text[:mid].rstrip() + "..."
+                    trial = measure_text[:mid].rstrip() + "..."
                     trial_width = metrics.horizontalAdvance(
                         trial
                     ) + letter_spacing * max(0, len(trial) - 1)
@@ -1092,17 +1104,22 @@ class QuestionWidget(QWidget):
                         lo = mid
                     else:
                         hi = mid - 1
-                shown = (text[:lo].rstrip() + "...") if lo else "..."
+                shown = (
+                    (measure_text[:lo].rstrip() + "...") if lo else "..."
+                )
             else:
-                shown = text
+                shown = measure_text
+            if len(text) > len(measure_text):
+                shown = shown.rstrip(".") + "..."
         else:
             shown = metrics.elidedText(
-                text, Qt.TextElideMode.ElideRight, int(available_width)
+                measure_text, Qt.TextElideMode.ElideRight, int(available_width)
             )
+            if len(text) > len(measure_text) and not shown.endswith("..."):
+                shown = shown.rstrip(".") + "..."
         self.category_label.setText(shown)
-        self.category_label.setToolTip(
-            text if shown != text else ""
-        )
+        tooltip = text if len(text) <= 512 else text[:509] + "..."
+        self.category_label.setToolTip(tooltip if shown != text else "")
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1186,6 +1203,7 @@ class QuestionWidget(QWidget):
         q = g.current_question
         if q is None:
             self._category_text = ""
+            self._fit_cache_key = None
             self.category_label.setText("")
             self.category_label.setToolTip("")
             self.value_label.setText("")
@@ -1208,7 +1226,6 @@ class QuestionWidget(QWidget):
 
         self.value_label.setText(str(q.value))
         self._category_text = self._category_name(q).upper()
-        self.category_label.setText(self._category_text)
 
         # boost badge: a simple pill only
         self._sync_boost_badge(bool(q.boost and not g._boost_cancelled))

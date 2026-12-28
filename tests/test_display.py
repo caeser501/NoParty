@@ -1206,6 +1206,27 @@ def test_sample_zoom_keyframes_interpolates_easing_and_pan(qapp):
     assert sample_zoom_keyframes(held, 1.0) == pytest.approx(
         (1.0, 0.7, 0.6)
     )
+    weird = [
+        {
+            "percent": 10**400,
+            "zoom": "bad",
+            "focus_x": None,
+            "focus_y": 0.5,
+            "easing": "linear",
+        },
+        {
+            "percent": 100,
+            "zoom": 10**400,
+            "focus_x": 0.5,
+            "focus_y": 0.5,
+        },
+    ]
+    weird_result = sample_zoom_keyframes(weird, "bad")
+    assert len(weird_result) == 3
+    assert all(
+        value == value and abs(value) != float("inf")
+        for value in weird_result
+    )
 
 
 def test_sample_pixel_keyframes_easing_and_render(qapp):

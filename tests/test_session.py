@@ -492,6 +492,11 @@ class TestValidationFailures:
 
     def test_extreme_numbers_and_keyframe_counts_are_rejected(self, tmp_path):
         huge = 10**400
+        for bad_version in (huge, 10**5000):
+            data = minimal_session_data()
+            data["schema_version"] = bad_version
+            errors = validate_session(data)
+            assert any("schema_version" in err for err in errors)
         cases = [
             ({"multiplier": 1e308}, "multiplier"),
             ({"multiplier": huge}, "multiplier"),

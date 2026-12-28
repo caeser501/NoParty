@@ -532,6 +532,52 @@ class TestQuestionEditor:
         assert [f["pixel_size"] for f in pixel_dlg._pixel_keyframes] == [40, 1]
         pixel_dlg.deleteLater()
 
+        many = [
+            {
+                "percent": i * 100.0 / 500.0,
+                "zoom": 2.0,
+                "focus_x": 0.5,
+                "focus_y": 0.5,
+                "easing": "linear",
+            }
+            for i in range(500)
+        ]
+        capped = QuestionEditorDialog(
+            {
+                "id": "q-initial-cap",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "duration": 10.0,
+                "keyframes": many,
+            },
+            tmp_path,
+        )
+        assert len(capped._keyframes) == 128
+        capped.deleteLater()
+        capped_pixel = QuestionEditorDialog(
+            {
+                "id": "q-initial-cap-p",
+                "type": "pixel_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "duration": 10.0,
+                "keyframes": [
+                    {
+                        "percent": i * 100.0 / 500.0,
+                        "pixel_size": 40,
+                        "easing": "linear",
+                    }
+                    for i in range(500)
+                ],
+            },
+            tmp_path,
+        )
+        assert len(capped_pixel._pixel_keyframes) == 128
+        capped_pixel.deleteLater()
+
         cap_dlg = QuestionEditorDialog(
             {"id": "q-cap", "type": "zoom_image", "question": "Q", "answer": "A"},
             tmp_path,
@@ -558,6 +604,13 @@ class TestQuestionEditor:
         )
         assert any("at most 128" in err for err in errs)
         cap_dlg.deleteLater()
+
+        for bad_multiplier in (10**5000, 1e308, float("inf"), "abc"):
+            data = new_session_data("Hostile multiplier")
+            data["boards"][0]["multiplier"] = bad_multiplier
+            session_dlg = SessionEditorDialog(data, tmp_path)
+            assert 0.005 <= session_dlg.multiplier_spin.value() <= 1_000_000.0
+            session_dlg.deleteLater()
 
     def test_zoom_preview_scrub_focus_and_collect(self, qapp, tmp_path):
         from PyQt6.QtCore import QPoint, Qt
@@ -1401,6 +1454,7 @@ class TestQuestionEditor:
         assert dialog.controls.isVisible()
         assert dialog.play_btn.toolTip() == "Play preview"
         assert dialog.play_btn.accessibleName() == "Play preview"
+        assert "#2196F3" in dialog.controls.styleSheet()
         dialog.slider.setValue(500)
         qapp.processEvents()
         assert dialog.progress == pytest.approx(0.5)
@@ -1478,6 +1532,11 @@ class TestQuestionEditor:
         assert not video_dlg.effect_editor.isHidden()
         assert video_dlg.focus_panel.isHidden()
         assert " / " in video_dlg.preview_time_label.text()
+        assert video_dlg.preview_play_btn.toolTip() == "Play video preview"
+        assert (
+            video_dlg.preview_play_btn.accessibleName()
+            == "Play video preview"
+        )
         video_dlg.close()
         video_dlg.deleteLater()
 

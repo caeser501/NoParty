@@ -836,7 +836,7 @@ def test_fusion_question_header_elides_very_long_category(fusion_env):
     from PyQt6.QtTest import QTest
 
     game, _controller, session, qapp = fusion_env
-    session.boards[0].categories[0].name = "X" * 80
+    session.boards[0].categories[0].name = "X" * 2000
     widget = QuestionWidget(game)
     widget.set_scale(1.0)
     widget.resize(1920, 1080)
@@ -854,7 +854,9 @@ def test_fusion_question_header_elides_very_long_category(fusion_env):
     assert value_right <= pill.width()
     assert pill.width() - value_right <= 32
     assert widget.category_label.text().endswith("...")
+    assert len(widget.category_label.text()) <= 512
     assert widget.category_label.toolTip()
+    assert len(widget.category_label.toolTip()) <= 512
     widget.close()
     widget.deleteLater()
 

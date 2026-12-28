@@ -69,16 +69,26 @@ _SPOTIFY_KINDS = {
 }
 
 
+def _safe_float(value, default: float = 0.0) -> float:
+    if isinstance(value, bool):
+        return float(default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return float(default)
+    return number if math.isfinite(number) else float(default)
+
+
 def _clamp_pixel_block(value) -> int:
     try:
-        number = int(round(float(value)))
+        number = int(round(_safe_float(value, 1.0)))
     except (TypeError, ValueError, OverflowError):
         number = 1
     return max(1, min(MAX_PIXEL_SIZE, number))
 
 
 def _zoom_eased_progress(progress: float, easing: str) -> float:
-    u = max(0.0, min(1.0, float(progress)))
+    u = max(0.0, min(1.0, _safe_float(progress, 0.0)))
     if easing == "linear":
         return u
     return u * u * (3.0 - 2.0 * u)
@@ -96,40 +106,44 @@ def sample_zoom_keyframes(
     frames = [k for k in (keyframes or []) if isinstance(k, dict)]
     if not frames:
         return None
-    p = max(0.0, min(1.0, float(progress))) * 100.0
+    p = max(0.0, min(1.0, _safe_float(progress, 0.0))) * 100.0
     first = frames[0]
-    if p <= float(first["percent"]):
+    first_percent = _safe_float(first.get("percent"), 0.0)
+    if p <= first_percent:
         return (
-            max(1.0, min(MAX_ZOOM, float(first["zoom"]))),
-            float(first["focus_x"]),
-            float(first["focus_y"]),
+            max(1.0, min(MAX_ZOOM, _safe_float(first.get("zoom"), 1.0))),
+            _safe_float(first.get("focus_x"), 0.5),
+            _safe_float(first.get("focus_y"), 0.5),
         )
     last = frames[-1]
-    if p >= float(last["percent"]):
+    last_percent = _safe_float(last.get("percent"), 100.0)
+    if p >= last_percent:
         return (
-            max(1.0, min(MAX_ZOOM, float(last["zoom"]))),
-            float(last["focus_x"]),
-            float(last["focus_y"]),
+            max(1.0, min(MAX_ZOOM, _safe_float(last.get("zoom"), 1.0))),
+            _safe_float(last.get("focus_x"), 0.5),
+            _safe_float(last.get("focus_y"), 0.5),
         )
     for a, b in zip(frames, frames[1:]):
-        ta = float(a["percent"])
-        tb = float(b["percent"])
+        ta = _safe_float(a.get("percent"), 0.0)
+        tb = _safe_float(b.get("percent"), 100.0)
         if ta <= p <= tb:
             span = max(1e-9, tb - ta)
             u = (p - ta) / span
             u = _zoom_eased_progress(u, str(a.get("easing", "ease")))
-            zoom = float(a["zoom"]) + (float(b["zoom"]) - float(a["zoom"])) * u
-            fx = float(a["focus_x"]) + (
-                float(b["focus_x"]) - float(a["focus_x"])
-            ) * u
-            fy = float(a["focus_y"]) + (
-                float(b["focus_y"]) - float(a["focus_y"])
-            ) * u
+            a_zoom = _safe_float(a.get("zoom"), 1.0)
+            b_zoom = _safe_float(b.get("zoom"), 1.0)
+            zoom = a_zoom + (b_zoom - a_zoom) * u
+            a_fx = _safe_float(a.get("focus_x"), 0.5)
+            b_fx = _safe_float(b.get("focus_x"), 0.5)
+            fx = a_fx + (b_fx - a_fx) * u
+            a_fy = _safe_float(a.get("focus_y"), 0.5)
+            b_fy = _safe_float(b.get("focus_y"), 0.5)
+            fy = a_fy + (b_fy - a_fy) * u
             return max(1.0, min(MAX_ZOOM, zoom)), fx, fy
     return (
-        max(1.0, min(MAX_ZOOM, float(last["zoom"]))),
-        float(last["focus_x"]),
-        float(last["focus_y"]),
+        max(1.0, min(MAX_ZOOM, _safe_float(last.get("zoom"), 1.0))),
+        _safe_float(last.get("focus_x"), 0.5),
+        _safe_float(last.get("focus_y"), 0.5),
     )
 
 
@@ -140,26 +154,26 @@ def sample_pixel_keyframes(
     frames = [k for k in (keyframes or []) if isinstance(k, dict)]
     if not frames:
         return None
-    p = max(0.0, min(1.0, float(progress))) * 100.0
+    p = max(0.0, min(1.0, _safe_float(progress, 0.0))) * 100.0
     first = frames[0]
-    if p <= float(first["percent"]):
-        return _clamp_pixel_block(first["pixel_size"])
+    if p <= _safe_float(first.get("percent"), 0.0):
+        return _clamp_pixel_block(first.get("pixel_size"))
     last = frames[-1]
-    if p >= float(last["percent"]):
-        return _clamp_pixel_block(last["pixel_size"])
+    if p >= _safe_float(last.get("percent"), 100.0):
+        return _clamp_pixel_block(last.get("pixel_size"))
     for a, b in zip(frames, frames[1:]):
-        ta = float(a["percent"])
-        tb = float(b["percent"])
+        ta = _safe_float(a.get("percent"), 0.0)
+        tb = _safe_float(b.get("percent"), 100.0)
         if ta <= p <= tb:
             span = max(1e-9, tb - ta)
             u = (p - ta) / span
             u = _zoom_eased_progress(u, str(a.get("easing", "ease")))
-            size = _clamp_pixel_block(a["pixel_size"]) + (
-                _clamp_pixel_block(b["pixel_size"])
-                - _clamp_pixel_block(a["pixel_size"])
+            size = _clamp_pixel_block(a.get("pixel_size")) + (
+                _clamp_pixel_block(b.get("pixel_size"))
+                - _clamp_pixel_block(a.get("pixel_size"))
             ) * u
             return _clamp_pixel_block(size)
-    return _clamp_pixel_block(last["pixel_size"])
+    return _clamp_pixel_block(last.get("pixel_size"))
 
 
 def render_effect_frame(
@@ -182,7 +196,7 @@ def render_effect_frame(
     """
     if target.isEmpty():
         return QPixmap()
-    t = max(0.0, min(1.0, float(progress)))
+    t = max(0.0, min(1.0, _safe_float(progress, 0.0)))
     if qtype == "pixel_image":
         sampled_block = (
             sample_pixel_keyframes(keyframes, t) if keyframes else None
@@ -220,13 +234,13 @@ def render_effect_frame(
     sampled = sample_zoom_keyframes(keyframes, t) if keyframes else None
     if sampled is not None:
         zoom, fx, fy = sampled
-        zoom = max(1.0, float(zoom))
+        zoom = max(1.0, min(MAX_ZOOM, _safe_float(zoom, 1.0)))
     else:
-        z0 = max(1.0, min(MAX_ZOOM, float(start_zoom)))
-        z1 = max(1.0, min(MAX_ZOOM, float(end_zoom)))
+        z0 = max(1.0, min(MAX_ZOOM, _safe_float(start_zoom, 6.0)))
+        z1 = max(1.0, min(MAX_ZOOM, _safe_float(end_zoom, 1.0)))
         zoom = z0 + (z1 - z0) * t
-        fx = float(focus_x)
-        fy = float(focus_y)
+        fx = _safe_float(focus_x, 0.5)
+        fy = _safe_float(focus_y, 0.5)
     iw, ih = float(full.width()), float(full.height())
     sw = max(1.0, min(iw, iw / zoom))
     sh = max(1.0, min(ih, ih / zoom))

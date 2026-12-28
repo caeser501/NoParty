@@ -257,6 +257,16 @@ def _is_str(value) -> bool:
     return isinstance(value, str) and value.strip() != ""
 
 
+def _safe_repr(value) -> str:
+    try:
+        text = repr(value)
+    except Exception:
+        return f"<{type(value).__name__}>"
+    if len(text) > 80:
+        return text[:77] + "..."
+    return text
+
+
 def _is_finite_number(value) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -278,7 +288,9 @@ def validate_session(data) -> list[str]:
     version = data.get("schema_version")
     if not (isinstance(version, int) and not isinstance(version, bool)
             and version == SCHEMA_VERSION):
-        errors.append(f"schema_version must be {SCHEMA_VERSION}, got {version!r}")
+        errors.append(
+            f"schema_version must be {SCHEMA_VERSION}, got {_safe_repr(version)}"
+        )
 
     if not _is_str(data.get("name")):
         errors.append("'name' must be a non-empty string")
@@ -577,14 +589,14 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
             message = (
                 f"{where}: zoom requires start_zoom and end_zoom between 1.0 "
                 f"and {MAX_ZOOM:g} (got "
-                f"start_zoom={sz!r}, end_zoom={ez!r})"
+                f"start_zoom={_safe_repr(sz)}, end_zoom={_safe_repr(ez)})"
             )
         else:
             ok = in_range and sz > ez and ez >= 1.0
             message = (
                 f"{where}: zoom requires start_zoom > end_zoom >= 1.0 and at "
                 f"most {MAX_ZOOM:g} (got "
-                f"start_zoom={sz!r}, end_zoom={ez!r})"
+                f"start_zoom={_safe_repr(sz)}, end_zoom={_safe_repr(ez)})"
             )
         if not ok:
             errors.append(message)
