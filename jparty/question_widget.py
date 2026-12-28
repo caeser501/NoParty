@@ -11,6 +11,7 @@ question. Any buzz pauses media/effects immediately.
 
 from __future__ import annotations
 
+import html
 import math
 
 from PyQt6.QtCore import (
@@ -1115,11 +1116,16 @@ class QuestionWidget(QWidget):
             shown = metrics.elidedText(
                 measure_text, Qt.TextElideMode.ElideRight, int(available_width)
             )
-            if len(text) > len(measure_text) and not shown.endswith("..."):
-                shown = shown.rstrip(".") + "..."
+            if len(text) > len(measure_text):
+                shown = shown.rstrip(".\u2026") + "..."
         self.category_label.setText(shown)
         tooltip = text if len(text) <= 512 else text[:509] + "..."
-        self.category_label.setToolTip(tooltip if shown != text else "")
+        if shown != text:
+            if "<" in tooltip or "&" in tooltip:
+                tooltip = f"<span>{html.escape(tooltip)}</span>"
+            self.category_label.setToolTip(tooltip)
+        else:
+            self.category_label.setToolTip("")
 
     def showEvent(self, event):
         super().showEvent(event)

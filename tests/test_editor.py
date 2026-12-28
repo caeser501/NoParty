@@ -1557,6 +1557,15 @@ class TestQuestionEditor:
         qapp.processEvents()
         assert not video_preview.isVisible()
 
+        dlg.type_combo.setCurrentText("pixel_image")
+        qapp.processEvents()
+        assert dlg.preview_play_btn.toolTip() == "Play effect preview"
+        assert dlg.preview_play_btn.accessibleName() == "Play effect preview"
+        dlg.type_combo.setCurrentText("zoom_image")
+        qapp.processEvents()
+        assert dlg.preview_play_btn.toolTip() == "Play effect preview"
+        assert dlg.preview_play_btn.accessibleName() == "Play effect preview"
+
         dlg.close()
         dlg.deleteLater()
 

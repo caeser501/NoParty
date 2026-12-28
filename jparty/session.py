@@ -403,7 +403,7 @@ def _validate_pixel_keyframes(keyframes, where: str) -> list[str]:
             continue
         for key in keyframe:
             if key not in allowed:
-                errors.append(f"{kwhere}: unknown field {key!r}")
+                errors.append(f"{kwhere}: unknown field {_safe_repr(key)}")
         for key in ("percent", "pixel_size"):
             if key not in keyframe:
                 errors.append(f"{kwhere}: '{key}' is required")
@@ -455,7 +455,7 @@ def _validate_zoom_keyframes(keyframes, where: str) -> list[str]:
             continue
         for key in keyframe:
             if key not in allowed:
-                errors.append(f"{kwhere}: unknown field {key!r}")
+                errors.append(f"{kwhere}: unknown field {_safe_repr(key)}")
         for key in ("percent", "zoom", "focus_x", "focus_y"):
             if key not in keyframe:
                 errors.append(f"{kwhere}: '{key}' is required")
@@ -551,7 +551,9 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
         if key in ("id", "type", "question", "answer", "boost"):
             continue
         if key not in allowed:
-            errors.append(f"{where}: unknown field {key!r} for type {qtype!r}")
+            errors.append(
+                f"{where}: unknown field {_safe_repr(key)} for type {qtype!r}"
+            )
 
     # effect configuration ranges
     if "pixel_size" in q:

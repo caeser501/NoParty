@@ -518,13 +518,21 @@ class _EffectPreviewCanvas(QWidget):
         keyframes: list[dict] | None = None,
     ) -> None:
         self._qtype = qtype
-        self._progress = float(progress)
-        self._pixel_size = int(pixel_size)
-        self._start_zoom = float(start_zoom)
-        self._end_zoom = float(end_zoom)
-        self._focus_x = float(focus_x)
-        self._focus_y = float(focus_y)
-        self._keyframes = [dict(k) for k in (keyframes or [])]
+        self._progress = max(0.0, min(1.0, _safe_float(progress, 0.0)))
+        self._pixel_size = max(
+            2,
+            min(
+                MAX_PIXEL_SIZE,
+                int(round(_safe_float(pixel_size, 40.0))),
+            ),
+        )
+        self._start_zoom = max(1.0, min(MAX_ZOOM, _safe_float(start_zoom, 6.0)))
+        self._end_zoom = max(1.0, min(MAX_ZOOM, _safe_float(end_zoom, 1.0)))
+        self._focus_x = max(0.0, min(1.0, _safe_float(focus_x, 0.5)))
+        self._focus_y = max(0.0, min(1.0, _safe_float(focus_y, 0.5)))
+        if not isinstance(keyframes, (list, tuple)):
+            keyframes = ()
+        self._keyframes = [dict(k) for k in keyframes if isinstance(k, dict)]
         self.update()
 
     def paintEvent(self, event):
@@ -663,11 +671,13 @@ class _ZoomFocusPicker(QWidget):
         keyframes: list[dict] | None = None,
         selected_index: int = 0,
     ) -> None:
-        self._focus_x = max(0.0, min(1.0, float(focus_x)))
-        self._focus_y = max(0.0, min(1.0, float(focus_y)))
-        self._start_zoom = max(1.0, float(start_zoom))
-        self._keyframes = [dict(k) for k in (keyframes or [])]
-        self._selected_keyframe = int(selected_index)
+        self._focus_x = max(0.0, min(1.0, _safe_float(focus_x, 0.5)))
+        self._focus_y = max(0.0, min(1.0, _safe_float(focus_y, 0.5)))
+        self._start_zoom = max(1.0, min(MAX_ZOOM, _safe_float(start_zoom, 6.0)))
+        if not isinstance(keyframes, (list, tuple)):
+            keyframes = ()
+        self._keyframes = [dict(k) for k in keyframes if isinstance(k, dict)]
+        self._selected_keyframe = int(_safe_float(selected_index, 0.0))
         self._path_cache_key = None
         self._path_cache_points = []
         self.update()
@@ -736,8 +746,8 @@ class _ZoomFocusPicker(QWidget):
         return points
 
     def set_focus(self, focus_x: float, focus_y: float, emit: bool = True) -> None:
-        fx = max(0.0, min(1.0, float(focus_x)))
-        fy = max(0.0, min(1.0, float(focus_y)))
+        fx = max(0.0, min(1.0, _safe_float(focus_x, 0.5)))
+        fy = max(0.0, min(1.0, _safe_float(focus_y, 0.5)))
         changed = fx != self._focus_x or fy != self._focus_y
         self._focus_x, self._focus_y = fx, fy
         self.update()
@@ -942,17 +952,25 @@ class _ZoomKeyframeTimeline(QWidget):
     def set_state(
         self, keyframes: list[dict], selected: int, progress: float | None = None
     ) -> None:
-        self._keyframes = [dict(k) for k in (keyframes or [])]
+        if not isinstance(keyframes, (list, tuple)):
+            keyframes = ()
+        self._keyframes = [dict(k) for k in keyframes if isinstance(k, dict)]
         if self._keyframes:
-            self._selected = max(0, min(len(self._keyframes) - 1, int(selected)))
+            self._selected = max(
+                0,
+                min(
+                    len(self._keyframes) - 1,
+                    int(_safe_float(selected, 0.0)),
+                ),
+            )
         else:
             self._selected = 0
         if progress is not None:
-            self._progress = max(0.0, min(1.0, float(progress)))
+            self._progress = max(0.0, min(1.0, _safe_float(progress, 0.0)))
         self.update()
 
     def set_progress(self, progress: float) -> None:
-        value = max(0.0, min(1.0, float(progress)))
+        value = max(0.0, min(1.0, _safe_float(progress, 0.0)))
         if value != self._progress:
             self._progress = value
             self.update()
@@ -969,7 +987,13 @@ class _ZoomKeyframeTimeline(QWidget):
         track = self._track_rect()
         if not self._keyframes or not (0 <= index < len(self._keyframes)):
             return track.left()
-        percent = max(0.0, min(100.0, float(self._keyframes[index]["percent"])))
+        percent = max(
+            0.0,
+            min(
+                100.0,
+                _safe_float(self._keyframes[index].get("percent"), 0.0),
+            ),
+        )
         return track.left() + (percent / 100.0) * max(1.0, track.width())
 
     def _hit_index(self, x: float, radius: float = 12.0) -> int | None:
@@ -1256,11 +1280,6 @@ class _VideoPreviewController(QObject):
             != QMediaPlayer.PlaybackState.PlayingState
         ):
             self.player.play()
-
-    def _cancel_prime(self) -> None:
-        if self._prime_on_frame:
-            self._prime_on_frame = False
-            self.audio.setVolume(1.0)
 
     def pause(self) -> None:
         if self._prime_on_frame:
@@ -2792,7 +2811,9 @@ class QuestionEditorDialog(QDialog):
             self.preview_play_btn.setEnabled(True)
             self.preview_fullscreen_btn.setEnabled(True)
             self.focus_reset_btn.setEnabled(qtype == "zoom_image")
+            self._update_focus_hint()
             self._push_preview_state()
+            self._update_play_button()
             return
         if path is not None:
             pixmap = QPixmap(str(path))

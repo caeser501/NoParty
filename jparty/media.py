@@ -103,7 +103,9 @@ def sample_zoom_keyframes(
     keyframe's ``easing`` controls the segment leaving it toward the next one.
     Progress before the first or after the last keyframe holds that keyframe.
     """
-    frames = [k for k in (keyframes or []) if isinstance(k, dict)]
+    if not isinstance(keyframes, (list, tuple)):
+        return None
+    frames = [k for k in keyframes if isinstance(k, dict)]
     if not frames:
         return None
     p = max(0.0, min(1.0, _safe_float(progress, 0.0))) * 100.0
@@ -151,7 +153,9 @@ def sample_pixel_keyframes(
     keyframes: list[dict], progress: float
 ) -> int | None:
     """Return the interpolated pixel block size at normalized progress."""
-    frames = [k for k in (keyframes or []) if isinstance(k, dict)]
+    if not isinstance(keyframes, (list, tuple)):
+        return None
+    frames = [k for k in keyframes if isinstance(k, dict)]
     if not frames:
         return None
     p = max(0.0, min(1.0, _safe_float(progress, 0.0))) * 100.0
