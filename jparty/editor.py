@@ -68,6 +68,7 @@ from PyQt6.QtWidgets import (
     QSlider,
     QSpinBox,
     QSplitter,
+    QSplitterHandle,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -80,12 +81,25 @@ from jparty.session import (
     BASE_VALUES,
     BOARD_CATEGORIES,
     BOARD_QUESTIONS,
+    MAX_DURATION,
+    MAX_KEYFRAMES,
+    MAX_PIXEL_SIZE,
+    MAX_ZOOM,
     QUESTION_TYPES,
     SCHEMA_VERSION,
     SessionError,
     validate_session,
     write_session_json,
 )
+
+
+def _finite_number(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, ValueError):
+        return False
 
 
 def _icon(btn, name: str, size: int = 14):
@@ -666,27 +680,27 @@ class _ZoomFocusPicker(QWidget):
             return []
         if len(self._keyframes) == 1:
             return [self._frame_center(self._keyframes[0], iw, ih)]
-        from jparty.media import sample_zoom_keyframes
-
         points: list[tuple[float, float]] = []
         steps = 12
         for segment_index, (start, end) in enumerate(
             zip(self._keyframes, self._keyframes[1:])
         ):
-            start_percent = float(start["percent"])
-            end_percent = float(end["percent"])
+            a_zoom = float(start.get("zoom", 1.0))
+            b_zoom = float(end.get("zoom", 1.0))
+            a_fx = float(start.get("focus_x", 0.5))
+            b_fx = float(end.get("focus_x", 0.5))
+            a_fy = float(start.get("focus_y", 0.5))
+            b_fy = float(end.get("focus_y", 0.5))
+            easing = str(start.get("easing", "ease"))
             for step in range(steps + 1):
                 if segment_index > 0 and step == 0:
                     continue
-                percent = start_percent + (
-                    end_percent - start_percent
-                ) * (step / steps)
-                sampled = sample_zoom_keyframes(
-                    self._keyframes, percent / 100.0
-                )
-                if sampled is None:
-                    continue
-                zoom, focus_x, focus_y = sampled
+                u = step / steps
+                if easing != "linear":
+                    u = u * u * (3.0 - 2.0 * u)
+                zoom = a_zoom + (b_zoom - a_zoom) * u
+                focus_x = a_fx + (b_fx - a_fx) * u
+                focus_y = a_fy + (b_fy - a_fy) * u
                 points.append(
                     self._clamped_center(zoom, focus_x, focus_y, iw, ih)
                 )
@@ -946,13 +960,13 @@ class _ZoomKeyframeTimeline(QWidget):
         base_radius = 7.0 if selected else 5.0
         radius = base_radius
         x = positions[index]
-        distances = [
-            abs(x - other)
-            for other_index, other in enumerate(positions)
-            if other_index != index
-        ]
-        if distances:
-            nearest = min(distances)
+        nearest = None
+        if index > 0:
+            nearest = abs(x - positions[index - 1])
+        if index + 1 < len(positions):
+            right = abs(positions[index + 1] - x)
+            nearest = right if nearest is None else min(nearest, right)
+        if nearest is not None:
             budget = max(0.08, nearest * 0.42)
             radius = min(base_radius, budget / 1.75)
             if radius >= 4.0 / 3.0:
@@ -1173,18 +1187,41 @@ class _VideoPreviewController(QObject):
         self.player.mediaStatusChanged.connect(self._on_status)
         self.player.errorOccurred.connect(self._on_error)
         self._path_key: str | None = None
+        self._seek_timer = QTimer(self)
+        self._seek_timer.setSingleShot(True)
+        self._seek_timer.timeout.connect(self._flush_seek)
+        self._pending_seek_ms: int | None = None
+        self._last_seek = 0.0
+        self._prime_on_frame = False
 
     def load(self, path) -> None:
         self.player.stop()
+        self._seek_timer.stop()
+        self._pending_seek_ms = None
+        self._last_seek = 0.0
         self._path_key = str(path)
         self.player.setSource(QUrl.fromLocalFile(str(path)))
+        # Preroll muted so a paused preview has a real frame to show and
+        # paused seeks work on native backends that only decode after play.
+        self._prime_on_frame = True
+        self.audio.setVolume(0.0)
+        self.player.play()
 
     def clear(self) -> None:
+        self._seek_timer.stop()
+        self._pending_seek_ms = None
+        self._last_seek = 0.0
+        self._prime_on_frame = False
         self.player.stop()
         self.player.setSource(QUrl())
+        self.audio.setVolume(1.0)
         self._path_key = None
 
     def play(self) -> None:
+        if self._pending_seek_ms is not None:
+            self._flush_seek()
+        self._prime_on_frame = False
+        self.audio.setVolume(1.0)
         if (
             self.player.playbackState()
             != QMediaPlayer.PlaybackState.PlayingState
@@ -1192,14 +1229,37 @@ class _VideoPreviewController(QObject):
             self.player.play()
 
     def pause(self) -> None:
+        self._prime_on_frame = False
+        self.audio.setVolume(1.0)
         if (
             self.player.playbackState()
             == QMediaPlayer.PlaybackState.PlayingState
         ):
             self.player.pause()
 
+    def _flush_seek(self) -> None:
+        self._seek_timer.stop()
+        if self._pending_seek_ms is None:
+            return
+        target = self._pending_seek_ms
+        self._pending_seek_ms = None
+        self.player.setPosition(max(0, int(target)))
+        self._last_seek = time.monotonic()
+
     def seek(self, ms: int) -> None:
-        self.player.setPosition(max(0, int(ms)))
+        target = max(0, int(ms))
+        if self._prime_on_frame:
+            self._pending_seek_ms = target
+            return
+        now = time.monotonic()
+        if self._last_seek == 0.0 or now - self._last_seek >= 0.04:
+            self._pending_seek_ms = target
+            self._flush_seek()
+            return
+        self._pending_seek_ms = target
+        if not self._seek_timer.isActive():
+            delay = max(1, int((0.04 - (now - self._last_seek)) * 1000))
+            self._seek_timer.start(delay)
 
     def _on_frame(self, frame) -> None:
         try:
@@ -1211,11 +1271,18 @@ class _VideoPreviewController(QObject):
             self.frameReady.emit(QPixmap.fromImage(image))
         except Exception:
             pass
+        if self._prime_on_frame:
+            self._prime_on_frame = False
+            self.player.pause()
+            self.audio.setVolume(1.0)
+            if self._pending_seek_ms is not None:
+                self._flush_seek()
 
     def _on_state(self, state) -> None:
-        self.playingChanged.emit(
-            state == QMediaPlayer.PlaybackState.PlayingState
-        )
+        playing = state == QMediaPlayer.PlaybackState.PlayingState
+        if playing and self._prime_on_frame:
+            return
+        self.playingChanged.emit(playing)
 
     def _on_status(self, status) -> None:
         if status == QMediaPlayer.MediaStatus.EndOfMedia:
@@ -1433,11 +1500,13 @@ class _FullscreenPreviewDialog(QDialog):
             video_path=video_path,
             parent=self,
         )
+        self.stage.set_progress(self.progress)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stage)
         self.controls = QFrame(self.stage)
         self.controls.setObjectName("fullscreenControls")
+        focus_color = theme.BLUE if theme.is_fusion() else theme.ACCENT
         self.controls.setStyleSheet(
             "QFrame#fullscreenControls { background: rgba(16, 16, 20, 232);"
             " border: 2px solid #FFFBF0; border-radius: 8px; }"
@@ -1445,8 +1514,11 @@ class _FullscreenPreviewDialog(QDialog):
             " border: 2px solid #101014; padding: 5px 10px;"
             " font-weight: 700; }"
             "QPushButton:hover { background: #FFD23F; }"
+            f"QPushButton:focus {{ border: 2px solid {focus_color}; }}"
             "QLabel { color: #FFFBF0; font-weight: 700; }"
-            "QSlider { min-height: 24px; }"
+            "QSlider { min-height: 24px; border: 2px solid transparent;"
+            " border-radius: 4px; }"
+            f"QSlider:focus {{ border-color: {focus_color}; }}"
             "QSlider::groove:horizontal { height: 8px; background: #FFFBF0;"
             " border: 2px solid #101014; }"
             "QSlider::sub-page:horizontal { background: #FFD23F;"
@@ -1554,8 +1626,8 @@ class _FullscreenPreviewDialog(QDialog):
         if self.play_btn.text() != text:
             self.play_btn.setText(text)
             self.play_btn.setIcon(get_icon(icon))
-            self.play_btn.setToolTip(tip)
-            self.play_btn.setAccessibleName(tip)
+        self.play_btn.setToolTip(tip)
+        self.play_btn.setAccessibleName(tip)
 
     def _pause(self) -> None:
         self._timer.stop()
@@ -1673,10 +1745,30 @@ class _FullscreenPreviewDialog(QDialog):
 
     def closeEvent(self, event):
         self._timer.stop()
+        self.closed.emit()
         if self.stage.video_controller is not None:
             self.stage.video_controller.clear()
-        self.closed.emit()
         super().closeEvent(event)
+
+
+class _EditorSplitterHandle(QSplitterHandle):
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        rect = self.rect()
+        painter.fillRect(rect, QColor(theme.PAPER))
+        line_color = QColor(theme.INK) if theme.is_fusion() else QColor(theme.BORDER)
+        x = rect.center().x()
+        painter.setPen(QPen(line_color, 2.0 if theme.is_fusion() else 1.5))
+        painter.drawLine(x, rect.top() + 10, x, rect.bottom() - 10)
+        for offset in (-14, 0, 14):
+            y = rect.center().y() + offset
+            painter.drawLine(x - 3, y, x + 3, y)
+        painter.end()
+
+
+class _EditorSplitter(QSplitter):
+    def createHandle(self):
+        return _EditorSplitterHandle(self.orientation(), self)
 
 
 class QuestionEditorDialog(QDialog):
@@ -1747,17 +1839,39 @@ class QuestionEditorDialog(QDialog):
         effect_form = QFormLayout()
         self.effect_form = effect_form
         self.pixel_size_spin = QSpinBox()
-        self.pixel_size_spin.setRange(2, 1_000_000)
-        self.pixel_size_spin.setValue(int(self.data.get("pixel_size", 40)))
+        self.pixel_size_spin.setRange(2, MAX_PIXEL_SIZE)
+        self.pixel_size_spin.setValue(
+            max(
+                2,
+                min(
+                    MAX_PIXEL_SIZE,
+                    int(
+                        round(
+                            self._number_or(
+                                self.data.get("pixel_size"), 40.0
+                            )
+                        )
+                    ),
+                ),
+            )
+        )
         self.pixel_size_row = self._form_row(
             effect_form, "Start pixel size (px)", self.pixel_size_spin
         )
 
         self.duration_spin = QDoubleSpinBox()
-        self.duration_spin.setRange(0.01, 1_000_000.0)
+        self.duration_spin.setRange(0.01, MAX_DURATION)
         self.duration_spin.setSingleStep(0.5)
         self.duration_spin.setDecimals(2)
-        self.duration_spin.setValue(float(self.data.get("duration", 12.0)))
+        self.duration_spin.setValue(
+            max(
+                0.01,
+                min(
+                    MAX_DURATION,
+                    self._number_or(self.data.get("duration"), 12.0),
+                ),
+            )
+        )
         self.duration_row = self._form_row(
             effect_form, "Reveal duration (s)", self.duration_spin
         )
@@ -1959,16 +2073,9 @@ class QuestionEditorDialog(QDialog):
         self.effect_side_panel.setObjectName("effectPreviewSide")
         self.effect_side_panel.setFrameShape(QFrame.Shape.NoFrame)
         self.effect_side_panel.setMinimumWidth(360)
-        if theme.is_fusion():
-            self.effect_side_panel.setStyleSheet(
-                f"QFrame#effectPreviewSide {{ background: transparent;"
-                f" border-left: 3px solid {theme.INK}; }}"
-            )
-        else:
-            self.effect_side_panel.setStyleSheet(
-                f"QFrame#effectPreviewSide {{ background: transparent;"
-                f" border-left: 1px solid {theme.BORDER}; }}"
-            )
+        self.effect_side_panel.setStyleSheet(
+            "QFrame#effectPreviewSide { background: transparent; border: none; }"
+        )
         side_lay = QVBoxLayout(self.effect_side_panel)
         side_lay.setContentsMargins(16, 0, 0, 0)
         side_lay.setSpacing(8)
@@ -1996,12 +2103,9 @@ class QuestionEditorDialog(QDialog):
         buttons.rejected.connect(self.reject)
         left.addWidget(buttons)
         _reorder_dialog_buttons(buttons)
-        self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.main_splitter = _EditorSplitter(Qt.Orientation.Horizontal, self)
         self.main_splitter.setChildrenCollapsible(False)
-        self.main_splitter.setHandleWidth(10)
-        self.main_splitter.setStyleSheet(
-            "QSplitter::handle { background: transparent; }"
-        )
+        self.main_splitter.setHandleWidth(12)
         self.main_splitter.addWidget(self.left_panel)
         self.main_splitter.addWidget(self.effect_side_panel)
         self.main_splitter.setStretchFactor(0, 1)
@@ -2061,7 +2165,7 @@ class QuestionEditorDialog(QDialog):
             return float(default)
         try:
             number = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return float(default)
         return number if math.isfinite(number) else float(default)
 
@@ -2072,7 +2176,7 @@ class QuestionEditorDialog(QDialog):
     def _initial_keyframes(self) -> list[dict]:
         raw = self.data.get("keyframes")
         frames: list[dict] = []
-        if isinstance(raw, list):
+        if isinstance(raw, list) and self.data.get("type") == "zoom_image":
             for item in raw:
                 if not isinstance(item, dict):
                     continue
@@ -2089,7 +2193,11 @@ class QuestionEditorDialog(QDialog):
                             ),
                         ),
                         "zoom": max(
-                            1.0, self._number_or(item.get("zoom"), 1.0)
+                            1.0,
+                            min(
+                                MAX_ZOOM,
+                                self._number_or(item.get("zoom"), 1.0),
+                            ),
                         ),
                         "focus_x": max(
                             0.0,
@@ -2112,9 +2220,13 @@ class QuestionEditorDialog(QDialog):
             frames.sort(key=lambda frame: float(frame["percent"]))
             return frames
         start_zoom = max(
-            1.0, self._number_or(self.data.get("start_zoom"), 6.0)
+            1.0,
+            min(MAX_ZOOM, self._number_or(self.data.get("start_zoom"), 6.0)),
         )
-        end_zoom = max(1.0, self._number_or(self.data.get("end_zoom"), 1.0))
+        end_zoom = max(
+            1.0,
+            min(MAX_ZOOM, self._number_or(self.data.get("end_zoom"), 1.0)),
+        )
         focus_x = self._safe_focus_value("focus_x")
         focus_y = self._safe_focus_value("focus_y")
         legacy_easing = (
@@ -2164,12 +2276,15 @@ class QuestionEditorDialog(QDialog):
                         ),
                         "pixel_size": max(
                             1,
-                            int(
-                                round(
-                                    self._number_or(
-                                        item.get("pixel_size"), 1.0
+                            min(
+                                MAX_PIXEL_SIZE,
+                                int(
+                                    round(
+                                        self._number_or(
+                                            item.get("pixel_size"), 1.0
+                                        )
                                     )
-                                )
+                                ),
                             ),
                         ),
                         "easing": easing,
@@ -2180,10 +2295,13 @@ class QuestionEditorDialog(QDialog):
             return frames
         start_size = max(
             1,
-            int(
-                round(
-                    self._number_or(self.data.get("pixel_size"), 40.0)
-                )
+            min(
+                MAX_PIXEL_SIZE,
+                int(
+                    round(
+                        self._number_or(self.data.get("pixel_size"), 40.0)
+                    )
+                ),
             ),
         )
         legacy_easing = (
@@ -2382,6 +2500,13 @@ class QuestionEditorDialog(QDialog):
             "Easing (last)" if is_last else "Easing"
         )
         self.keyframe_remove_btn.setEnabled(len(frames) > 2)
+        can_add = len(frames) < MAX_KEYFRAMES
+        self.keyframe_add_btn.setEnabled(can_add)
+        self.keyframe_add_btn.setToolTip(
+            "Add a keyframe at the current preview time"
+            if can_add
+            else f"Keyframe limit reached ({MAX_KEYFRAMES})"
+        )
         self._push_preview_state()
 
     def _push_preview_state(self) -> None:
@@ -2876,6 +3001,7 @@ class QuestionEditorDialog(QDialog):
             self._set_preview_progress(dialog.progress)
         if self._fullscreen_dialog is dialog:
             self._fullscreen_dialog = None
+        dialog.deleteLater()
 
     def _on_focus_changed(self, focus_x: float, focus_y: float) -> None:
         self._set_focus(focus_x, focus_y, update_picker=False)
@@ -2964,6 +3090,8 @@ class QuestionEditorDialog(QDialog):
         from jparty.media import sample_pixel_keyframes, sample_zoom_keyframes
 
         frames = self._active_keyframes()
+        if len(frames) >= MAX_KEYFRAMES:
+            return
         progress = max(0.0, min(1.0, self._preview_progress))
         percent = progress * 100.0
         for index, frame in enumerate(frames):
@@ -3111,6 +3239,10 @@ class QuestionEditorDialog(QDialog):
             frames = d.get("keyframes")
             if not isinstance(frames, list) or len(frames) < 2:
                 errs.append("Zoom needs at least 2 keyframes.")
+            elif len(frames) > MAX_KEYFRAMES:
+                errs.append(
+                    f"Zoom supports at most {MAX_KEYFRAMES} keyframes."
+                )
             else:
                 previous: float | None = None
                 for index, frame in enumerate(frames):
@@ -3119,9 +3251,7 @@ class QuestionEditorDialog(QDialog):
                         continue
                     percent = frame.get("percent")
                     if (
-                        not isinstance(percent, (int, float))
-                        or isinstance(percent, bool)
-                        or not math.isfinite(percent)
+                        not _finite_number(percent)
                         or not (0.0 <= float(percent) <= 100.0)
                     ):
                         errs.append(
@@ -3131,27 +3261,21 @@ class QuestionEditorDialog(QDialog):
                         errs.append(
                             "Keyframe times must be in ascending order."
                         )
-                    if (
-                        isinstance(percent, (int, float))
-                        and not isinstance(percent, bool)
-                        and math.isfinite(percent)
-                    ):
+                    if _finite_number(percent):
                         previous = float(percent)
                     zoom = frame.get("zoom")
                     if (
-                        not isinstance(zoom, (int, float))
-                        or isinstance(zoom, bool)
-                        or not math.isfinite(zoom)
-                        or float(zoom) < 1.0
+                        not _finite_number(zoom)
+                        or not (1.0 <= float(zoom) <= MAX_ZOOM)
                     ):
-                        errs.append("Keyframe zoom must be at least 1.")
+                        errs.append(
+                            f"Keyframe zoom must be between 1 and "
+                            f"{MAX_ZOOM:g}."
+                        )
                     for key in ("focus_x", "focus_y"):
                         value = frame.get(key)
-                        if (
-                            not isinstance(value, (int, float))
-                            or isinstance(value, bool)
-                            or not math.isfinite(value)
-                            or not (0.0 <= float(value) <= 1.0)
+                        if not _finite_number(value) or not (
+                            0.0 <= float(value) <= 1.0
                         ):
                             errs.append(f"{key} must be between 0 and 1.")
                     if str(frame.get("easing", "ease")) not in (
@@ -3165,6 +3289,10 @@ class QuestionEditorDialog(QDialog):
             frames = d.get("keyframes")
             if not isinstance(frames, list) or len(frames) < 2:
                 errs.append("Pixel effect needs at least 2 keyframes.")
+            elif len(frames) > MAX_KEYFRAMES:
+                errs.append(
+                    f"Pixel effect supports at most {MAX_KEYFRAMES} keyframes."
+                )
             else:
                 previous: float | None = None
                 for index, frame in enumerate(frames):
@@ -3173,9 +3301,7 @@ class QuestionEditorDialog(QDialog):
                         continue
                     percent = frame.get("percent")
                     if (
-                        not isinstance(percent, (int, float))
-                        or isinstance(percent, bool)
-                        or not math.isfinite(percent)
+                        not _finite_number(percent)
                         or not (0.0 <= float(percent) <= 100.0)
                     ):
                         errs.append(
@@ -3185,20 +3311,17 @@ class QuestionEditorDialog(QDialog):
                         errs.append(
                             "Keyframe times must be in ascending order."
                         )
-                    if (
-                        isinstance(percent, (int, float))
-                        and not isinstance(percent, bool)
-                        and math.isfinite(percent)
-                    ):
+                    if _finite_number(percent):
                         previous = float(percent)
                     size = frame.get("pixel_size")
                     if (
                         not isinstance(size, int)
                         or isinstance(size, bool)
-                        or size < 1
+                        or not (1 <= size <= MAX_PIXEL_SIZE)
                     ):
                         errs.append(
-                            "Keyframe pixel size must be an integer of at least 1."
+                            "Keyframe pixel size must be an integer between "
+                            f"1 and {MAX_PIXEL_SIZE}."
                         )
                     if str(frame.get("easing", "ease")) not in (
                         "ease",
@@ -3207,8 +3330,14 @@ class QuestionEditorDialog(QDialog):
                         errs.append(
                             "Keyframe easing must be ease or linear."
                         )
-        if d["type"] in ("pixel_image", "zoom_image") and d.get("duration", 0) <= 0:
-            errs.append("Reveal duration must be greater than 0.")
+        if d["type"] in ("pixel_image", "zoom_image"):
+            duration = d.get("duration")
+            if not _finite_number(duration) or float(duration) <= 0:
+                errs.append("Reveal duration must be greater than 0.")
+            elif float(duration) > MAX_DURATION:
+                errs.append(
+                    f"Reveal duration must be at most {MAX_DURATION:g} seconds."
+                )
         return errs
 
     def _on_save(self):
@@ -3646,9 +3775,12 @@ class SessionEditorDialog(QDialog):
         board = self.data["boards"][self._current_board]
         category = board["categories"][ci]
         dlg = QuestionEditorDialog(category["questions"][qi], self.session_dir, self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            category["questions"][qi] = dlg.data
-            self._refresh_grid()
+        try:
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                category["questions"][qi] = dlg.data
+                self._refresh_grid()
+        finally:
+            dlg.deleteLater()
 
     def _on_add_board(self):
         taken = {b["id"] for b in self.data["boards"]}

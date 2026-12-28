@@ -108,6 +108,8 @@ class TestQuestionWidget:
         assert q.boost is False
         assert widget.category_label.text() != ""
         assert widget.value_label.text() == str(q.value)
+        assert widget.category_label.textFormat() == Qt.TextFormat.PlainText
+        assert widget.value_label.textFormat() == Qt.TextFormat.PlainText
 
         game.handle_event("buzz", {"device": make_device()})
         assert game.buzz_team_id == TEAM_A

@@ -185,6 +185,24 @@ def boost_clue(game):
     raise AssertionError("sample session has no boost clue")
 
 
+def test_correct_effect_answer_resumes_from_buzz_without_restart(env):
+    game, _controller, media = start(env)
+    question = next(
+        q
+        for board in game.session.boards
+        for cat in board.categories
+        for q in cat.questions
+        if q.type in ("pixel_image", "zoom_image") and not q.boost
+    )
+    assert game.select_clue(question)
+    game.handle_event("buzz", {"device": device()})
+    assert media.calls[-1] == "pause"
+    media.calls.clear()
+    game.resolve_answer(True)
+    assert "resume" in media.calls
+    assert "restart" not in media.calls and "stop" not in media.calls
+
+
 # --------------------------------------------------------------------------
 # lifecycle
 # --------------------------------------------------------------------------

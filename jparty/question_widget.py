@@ -701,6 +701,7 @@ class QuestionWidget(QWidget):
         self._boost_active = False
         self._boost_badge_ready = False
         self._boost_badge_width = 0
+        self._category_text = ""
 
         root = QVBoxLayout(self)
         if theme.is_fusion():
@@ -720,28 +721,35 @@ class QuestionWidget(QWidget):
         header_lay.setSpacing(0)
         self.category_label = QLabel("")
         self.category_label.setObjectName("questionCategory")
+        self.category_label.setTextFormat(Qt.TextFormat.PlainText)
         self.category_label.setFont(theme.display_font(24))
-        self.category_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.category_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.category_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self.value_label = QLabel("")
         self.value_label.setObjectName("questionValue")
+        self.value_label.setTextFormat(Qt.TextFormat.PlainText)
         self.value_label.setFont(theme.display_font(24))
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.boost_badge = QLabel("BOOST")
         self.boost_badge.setObjectName("boostBadge")
         self.boost_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.boost_badge.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
         if not theme.is_fusion():
             self.boost_badge.hide()
         header_lay.addStretch(1)
         if theme.is_fusion():
-            self.category_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-            )
+            self._meta_row = None
             self.stage_pill = StagePill(theme.CORAL)
             pill_lay = QHBoxLayout(self.stage_pill)
             pill_lay.setContentsMargins(22, 12, 22, 12)
             pill_lay.setSpacing(16)
-            pill_lay.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
-            pill_lay.addStretch(1)
+            pill_lay.addWidget(self.category_label, 1, Qt.AlignmentFlag.AlignVCenter)
             pill_lay.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
             pill_lay.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
             header_lay.addWidget(self.stage_pill)
@@ -749,9 +757,10 @@ class QuestionWidget(QWidget):
             self.stage_pill = None
             meta_row = QHBoxLayout()
             meta_row.setSpacing(14)
-            meta_row.addWidget(self.category_label, 0, Qt.AlignmentFlag.AlignVCenter)
-            meta_row.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            meta_row.addWidget(self.category_label, 1, Qt.AlignmentFlag.AlignVCenter)
             meta_row.addWidget(self.boost_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            meta_row.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+            self._meta_row = meta_row
             header_lay.addLayout(meta_row)
         header_lay.addStretch(1)
         root.addWidget(header_widget)
@@ -871,24 +880,24 @@ class QuestionWidget(QWidget):
         self._boost_active = active
         self._boost_badge_ready = True
         if theme.is_fusion():
-            # Reserve the badge width inside the centred header pill so
-            # cancelling a boost cannot re-centre the category/value readouts.
-            self.boost_badge.setText("BOOST")
-            self.boost_badge.setStyleSheet(
-                self._fusion_boost_badge_style(True, self._scale)
-            )
-            self.boost_badge.ensurePolished()
-            width = max(
-                self.boost_badge.sizeHint().width(),
-                self.boost_badge.minimumSizeHint().width(),
+            # Reserve the badge width inside the header so cancelling a boost
+            # cannot move the category or value readouts.
+            font_px = max(1, int(round(16 * self._scale)))
+            pad_h = max(1, int(round(10 * self._scale)))
+            border = 3
+            metrics = QFontMetrics(theme.display_font(font_px))
+            width = (
+                metrics.horizontalAdvance("BOOST")
+                + 2 * pad_h
+                + 2 * border
+                + 2
             )
             self._boost_badge_width = max(1, width)
             self.boost_badge.setFixedWidth(self._boost_badge_width)
             self.boost_badge.setStyleSheet(
                 self._fusion_boost_badge_style(active, self._scale)
             )
-            if not active:
-                self.boost_badge.setText("")
+            self.boost_badge.setText("BOOST" if active else "")
             self.boost_badge.show()
             return
         self._boost_badge_width = 0
@@ -962,6 +971,7 @@ class QuestionWidget(QWidget):
         self.status_label.setFixedHeight(self._status_line_height(scale))
         self._sync_boost_badge(self._boost_active, force=True)
         root.invalidate()
+        QTimer.singleShot(0, self._fit_header_category)
 
     def _on_question_selected(self, _question, _board):
         self._last_correct = None
@@ -1003,8 +1013,96 @@ class QuestionWidget(QWidget):
     def resizeEvent(self, event):
         if self.overlay.isVisible():
             self._on_scale_finished()
+        self._fit_header_category()
         QTimer.singleShot(0, self._sync_media_geometry)
         super().resizeEvent(event)
+
+    def _fit_header_category(self) -> None:
+        if not hasattr(self, "category_label"):
+            return
+        text = self._category_text
+        if theme.is_fusion() and self.stage_pill is not None:
+            lay = self.stage_pill.layout()
+            if lay is None:
+                return
+            available_width = self.stage_pill.width()
+        else:
+            lay = getattr(self, "_meta_row", None)
+            expected_width = (
+                self.width()
+                - self.layout().contentsMargins().left()
+                - self.layout().contentsMargins().right()
+            )
+            available_width = max(self._header_widget.width(), expected_width)
+            if available_width <= 1:
+                available_width = expected_width
+        if lay is None or available_width <= 1:
+            self.category_label.setText(text)
+            return
+        margins = lay.contentsMargins()
+        if theme.is_fusion() and self.stage_pill is not None:
+            pill_lay = self.stage_pill.layout()
+            spacing = pill_lay.spacing() if pill_lay is not None else 0
+            badge_w = self._boost_badge_width if theme.is_fusion() else 0
+            inner = (
+                available_width
+                - margins.left()
+                - margins.right()
+                - badge_w
+                - self.value_label.sizeHint().width()
+                - spacing * 2
+            )
+            available_width = max(0, inner)
+        else:
+            meta_row = lay
+            spacing = meta_row.spacing()
+            badge_w = (
+                self.boost_badge.sizeHint().width()
+                if not self.boost_badge.isHidden()
+                else 0
+            )
+            available_width = max(
+                0,
+                available_width
+                - margins.left()
+                - margins.right()
+                - badge_w
+                - self.value_label.sizeHint().width()
+                - spacing * 2,
+            )
+        self.category_label.ensurePolished()
+        metrics = QFontMetrics(self.category_label.font())
+        # Match the stylesheet letter spacing so long names elide before
+        # pushing the pinned value off the header.
+        letter_spacing = 0
+        if theme.is_fusion():
+            letter_spacing = max(0, int(round(2 * self._scale)))
+            width = metrics.horizontalAdvance(text) + letter_spacing * max(
+                0, len(text) - 1
+            )
+            if width > available_width and text:
+                lo, hi = 0, len(text)
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    trial = text[:mid].rstrip() + "..."
+                    trial_width = metrics.horizontalAdvance(
+                        trial
+                    ) + letter_spacing * max(0, len(trial) - 1)
+                    if trial_width <= available_width:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                shown = (text[:lo].rstrip() + "...") if lo else "..."
+            else:
+                shown = text
+        else:
+            shown = metrics.elidedText(
+                text, Qt.TextElideMode.ElideRight, int(available_width)
+            )
+        self.category_label.setText(shown)
+        self.category_label.setToolTip(
+            text if shown != text else ""
+        )
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1087,7 +1185,9 @@ class QuestionWidget(QWidget):
         g = self.game
         q = g.current_question
         if q is None:
+            self._category_text = ""
             self.category_label.setText("")
+            self.category_label.setToolTip("")
             self.value_label.setText("")
             self.question_label.setText("")
             self.answer_label.setText("")
@@ -1106,11 +1206,13 @@ class QuestionWidget(QWidget):
             self._sync_media_visibility()
             return
 
-        self.category_label.setText(self._category_name(q).upper())
         self.value_label.setText(str(q.value))
+        self._category_text = self._category_name(q).upper()
+        self.category_label.setText(self._category_text)
 
         # boost badge: a simple pill only
         self._sync_boost_badge(bool(q.boost and not g._boost_cancelled))
+        self._fit_header_category()
 
         # Boost questions stay hidden until the wager is in and the host
         # reveals the question; all other questions are visible immediately.

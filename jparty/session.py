@@ -98,6 +98,12 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 
+MAX_KEYFRAMES = 128
+MAX_PIXEL_SIZE = 1_000_000
+MAX_DURATION = 1_000_000.0
+MAX_ZOOM = 1_000_000.0
+MAX_MULTIPLIER = 1_000_000.0
+
 #: Base clue values per row (steps of 100). The board ``multiplier`` scales
 #: them, e.g. 1.5 -> 150/300/450/600/750.
 BASE_VALUES = (100, 200, 300, 400, 500)
@@ -252,11 +258,12 @@ def _is_str(value) -> bool:
 
 
 def _is_finite_number(value) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, ValueError):
+        return False
 
 
 def validate_session(data) -> list[str]:
@@ -319,13 +326,17 @@ def validate_session(data) -> list[str]:
         if not _is_str(board.get("name")):
             errors.append(f"{bwhere}: 'name' must be a non-empty string")
         multiplier = board.get("multiplier", 1.0)
-        if (
-            not isinstance(multiplier, (int, float))
-            or isinstance(multiplier, bool)
-            or not math.isfinite(multiplier)
-            or round(100 * multiplier) < 1  # would round every clue value to 0
+        valid_multiplier = (
+            _is_finite_number(multiplier)
+            and 0.005 <= float(multiplier) <= MAX_MULTIPLIER
+        )
+        if not valid_multiplier or (
+            valid_multiplier and round(100 * float(multiplier)) < 1
         ):
-            errors.append(f"{bwhere}: 'multiplier' must be a finite number >= 0.005")
+            errors.append(
+                f"{bwhere}: 'multiplier' must be a finite number between "
+                f"0.005 and {MAX_MULTIPLIER:g}"
+            )
 
         categories = board.get("categories")
         if not isinstance(categories, list) or len(categories) != BOARD_CATEGORIES:
@@ -365,6 +376,10 @@ def validate_session(data) -> list[str]:
 def _validate_pixel_keyframes(keyframes, where: str) -> list[str]:
     if not isinstance(keyframes, list) or len(keyframes) < 2:
         return [f"{where}: 'keyframes' must be a list of at least 2 keyframes"]
+    if len(keyframes) > MAX_KEYFRAMES:
+        return [
+            f"{where}: 'keyframes' may contain at most {MAX_KEYFRAMES} entries"
+        ]
     errors: list[str] = []
     allowed = {"percent", "pixel_size", "easing"}
     prev_percent: float | None = None
@@ -397,10 +412,11 @@ def _validate_pixel_keyframes(keyframes, where: str) -> list[str]:
             if (
                 not isinstance(value, int)
                 or isinstance(value, bool)
-                or value < 1
+                or not (1 <= value <= MAX_PIXEL_SIZE)
             ):
                 errors.append(
-                    f"{kwhere}: 'pixel_size' must be an integer >= 1"
+                    f"{kwhere}: 'pixel_size' must be an integer between 1 "
+                    f"and {MAX_PIXEL_SIZE}"
                 )
         if "easing" in keyframe and keyframe["easing"] not in ZOOM_EASINGS:
             errors.append(
@@ -412,6 +428,10 @@ def _validate_pixel_keyframes(keyframes, where: str) -> list[str]:
 def _validate_zoom_keyframes(keyframes, where: str) -> list[str]:
     if not isinstance(keyframes, list) or len(keyframes) < 2:
         return [f"{where}: 'keyframes' must be a list of at least 2 keyframes"]
+    if len(keyframes) > MAX_KEYFRAMES:
+        return [
+            f"{where}: 'keyframes' may contain at most {MAX_KEYFRAMES} entries"
+        ]
     errors: list[str] = []
     allowed = {"percent", "zoom", "focus_x", "focus_y", "easing"}
     prev_percent: float | None = None
@@ -441,9 +461,12 @@ def _validate_zoom_keyframes(keyframes, where: str) -> list[str]:
                 prev_percent = float(value)
         if "zoom" in keyframe:
             value = keyframe["zoom"]
-            if not _is_finite_number(value) or float(value) < 1.0:
+            if not _is_finite_number(value) or not (
+                1.0 <= float(value) <= MAX_ZOOM
+            ):
                 errors.append(
-                    f"{kwhere}: 'zoom' must be a finite number >= 1.0"
+                    f"{kwhere}: 'zoom' must be a finite number between 1.0 "
+                    f"and {MAX_ZOOM:g}"
                 )
         for key in ("focus_x", "focus_y"):
             if key not in keyframe:
@@ -521,17 +544,24 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
     # effect configuration ranges
     if "pixel_size" in q:
         ps = q["pixel_size"]
-        if not isinstance(ps, int) or isinstance(ps, bool) or ps < 2:
-            errors.append(f"{where}: 'pixel_size' must be an integer >= 2")
+        if (
+            not isinstance(ps, int)
+            or isinstance(ps, bool)
+            or not (2 <= ps <= MAX_PIXEL_SIZE)
+        ):
+            errors.append(
+                f"{where}: 'pixel_size' must be an integer between 2 and "
+                f"{MAX_PIXEL_SIZE}"
+            )
     if "duration" in q:
         dur = q["duration"]
-        if (
-            not isinstance(dur, (int, float))
-            or isinstance(dur, bool)
-            or not math.isfinite(dur)
-            or dur <= 0
+        if not _is_finite_number(dur) or not (
+            0.0 < float(dur) <= MAX_DURATION
         ):
-            errors.append(f"{where}: 'duration' must be a finite number > 0")
+            errors.append(
+                f"{where}: 'duration' must be a finite number > 0 and at most "
+                f"{MAX_DURATION:g}"
+            )
     has_keyframes = "keyframes" in q
     if has_keyframes and qtype == "zoom_image":
         errors.extend(_validate_zoom_keyframes(q["keyframes"], where))
@@ -541,16 +571,19 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
         sz = q.get("start_zoom", 6.0)
         ez = q.get("end_zoom", 1.0)
         finite = _is_finite_number(sz) and _is_finite_number(ez)
+        in_range = finite and float(sz) <= MAX_ZOOM and float(ez) <= MAX_ZOOM
         if has_keyframes:
-            ok = finite and sz >= 1.0 and ez >= 1.0
+            ok = in_range and sz >= 1.0 and ez >= 1.0
             message = (
-                f"{where}: zoom requires start_zoom and end_zoom >= 1.0 (got "
+                f"{where}: zoom requires start_zoom and end_zoom between 1.0 "
+                f"and {MAX_ZOOM:g} (got "
                 f"start_zoom={sz!r}, end_zoom={ez!r})"
             )
         else:
-            ok = finite and sz > ez and ez >= 1.0
+            ok = in_range and sz > ez and ez >= 1.0
             message = (
-                f"{where}: zoom requires start_zoom > end_zoom >= 1.0 (got "
+                f"{where}: zoom requires start_zoom > end_zoom >= 1.0 and at "
+                f"most {MAX_ZOOM:g} (got "
                 f"start_zoom={sz!r}, end_zoom={ez!r})"
             )
         if not ok:

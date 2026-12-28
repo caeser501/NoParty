@@ -196,16 +196,12 @@ def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
         p.drawPolyline([QPointF(20, 15), QPointF(20, 20), QPointF(15, 20)])
         p.drawPolyline([QPointF(9, 20), QPointF(4, 20), QPointF(4, 15)])
     elif name == "exit_fullscreen":
-        pen(accent, 2.2)
-        # Four inward-pointing arrows, matching the fullscreen enter brackets.
-        line(4, 4, 10, 10)
-        p.drawPolyline([QPointF(5.5, 10), QPointF(10, 10), QPointF(10, 5.5)])
-        line(20, 4, 14, 10)
-        p.drawPolyline([QPointF(18.5, 10), QPointF(14, 10), QPointF(14, 5.5)])
-        line(4, 20, 10, 14)
-        p.drawPolyline([QPointF(5.5, 14), QPointF(10, 14), QPointF(10, 18.5)])
-        line(20, 20, 14, 14)
-        p.drawPolyline([QPointF(18.5, 14), QPointF(14, 14), QPointF(14, 18.5)])
+        pen(accent, 2.4)
+        # Inward corner chevrons matching the fullscreen bracket weight.
+        p.drawPolyline([QPointF(4, 10), QPointF(10, 10), QPointF(10, 4)])
+        p.drawPolyline([QPointF(20, 14), QPointF(14, 14), QPointF(14, 20)])
+        line(10, 10, 4, 4)
+        line(14, 14, 20, 20)
     elif name == "folder":
         pen(accent, 2.0)
         path = QPainterPath()

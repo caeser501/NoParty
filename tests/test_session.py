@@ -29,6 +29,7 @@ from jparty.session import (  # noqa: E402
     list_sessions,
     load_session,
     session_to_dict,
+    validate_session,
     warn_missing_media,
 )
 
@@ -488,6 +489,91 @@ class TestValidationFailures:
                 "keyframes": frames,
             })
             assert_rejected(tmp_path, bad, needle)
+
+    def test_extreme_numbers_and_keyframe_counts_are_rejected(self, tmp_path):
+        huge = 10**400
+        cases = [
+            ({"multiplier": 1e308}, "multiplier"),
+            ({"multiplier": huge}, "multiplier"),
+            ({"multiplier": 1_000_001.0}, "multiplier"),
+        ]
+        for overrides, needle in cases:
+            data = minimal_session_data()
+            data["boards"][0].update(overrides)
+            errors = validate_session(data)
+            assert any(needle in err for err in errors), errors
+
+        question_cases = [
+            {"type": "zoom_image", "image": "media/x.png", "duration": huge},
+            {"type": "zoom_image", "image": "media/x.png", "duration": 1e7},
+            {
+                "type": "zoom_image",
+                "image": "media/x.png",
+                "start_zoom": huge,
+                "end_zoom": 1.0,
+            },
+            {
+                "type": "zoom_image",
+                "image": "media/x.png",
+                "start_zoom": 2.0,
+                "end_zoom": 1.0,
+                "keyframes": [
+                    {"percent": 0, "zoom": huge, "focus_x": 0.5, "focus_y": 0.5},
+                    {"percent": 100, "zoom": 1, "focus_x": 0.5, "focus_y": 0.5},
+                ],
+            },
+            {
+                "type": "pixel_image",
+                "image": "media/x.png",
+                "pixel_size": 10**20,
+            },
+            {
+                "type": "pixel_image",
+                "image": "media/x.png",
+                "keyframes": [
+                    {"percent": 0, "pixel_size": 10**20},
+                    {"percent": 100, "pixel_size": 1},
+                ],
+            },
+            {
+                "type": "pixel_image",
+                "image": "media/x.png",
+                "keyframes": [
+                    {"percent": 0.0, "pixel_size": 8}
+                    for _ in range(129)
+                ],
+            },
+        ]
+        for overrides in question_cases:
+            data = minimal_session_data()
+            data["boards"][0]["categories"][0]["questions"][0].update(overrides)
+            errors = validate_session(data)
+            assert errors, overrides
+            assert any(
+                "at most 128" in err or "duration" in err or "zoom" in err
+                or "pixel_size" in err
+                for err in errors
+            ), errors
+
+        zoom_many = [
+            {
+                "percent": i / 2.0,
+                "zoom": 2.0,
+                "focus_x": 0.5,
+                "focus_y": 0.5,
+                "easing": "linear",
+            }
+            for i in range(129)
+        ]
+        data = minimal_session_data()
+        data["boards"][0]["categories"][0]["questions"][0].update({
+            "type": "zoom_image",
+            "image": "media/x.png",
+            "keyframes": zoom_many,
+        })
+        assert any(
+            "at most 128" in e for e in validate_session(data)
+        )
 
     def test_pixel_size_below_two(self, tmp_path):
         data = minimal_session_data()

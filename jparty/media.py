@@ -54,7 +54,7 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty import theme
-from jparty.session import Question, Session
+from jparty.session import MAX_PIXEL_SIZE, MAX_ZOOM, Question, Session
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,14 @@ _SPOTIFY_KINDS = {
     "track", "album", "playlist", "artist", "episode", "show",
     "audiobook", "user",
 }
+
+
+def _clamp_pixel_block(value) -> int:
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        number = 1
+    return max(1, min(MAX_PIXEL_SIZE, number))
 
 
 def _zoom_eased_progress(progress: float, easing: str) -> float:
@@ -92,14 +100,14 @@ def sample_zoom_keyframes(
     first = frames[0]
     if p <= float(first["percent"]):
         return (
-            max(1.0, float(first["zoom"])),
+            max(1.0, min(MAX_ZOOM, float(first["zoom"]))),
             float(first["focus_x"]),
             float(first["focus_y"]),
         )
     last = frames[-1]
     if p >= float(last["percent"]):
         return (
-            max(1.0, float(last["zoom"])),
+            max(1.0, min(MAX_ZOOM, float(last["zoom"]))),
             float(last["focus_x"]),
             float(last["focus_y"]),
         )
@@ -117,9 +125,9 @@ def sample_zoom_keyframes(
             fy = float(a["focus_y"]) + (
                 float(b["focus_y"]) - float(a["focus_y"])
             ) * u
-            return max(1.0, zoom), fx, fy
+            return max(1.0, min(MAX_ZOOM, zoom)), fx, fy
     return (
-        max(1.0, float(last["zoom"])),
+        max(1.0, min(MAX_ZOOM, float(last["zoom"]))),
         float(last["focus_x"]),
         float(last["focus_y"]),
     )
@@ -135,10 +143,10 @@ def sample_pixel_keyframes(
     p = max(0.0, min(1.0, float(progress))) * 100.0
     first = frames[0]
     if p <= float(first["percent"]):
-        return max(1, int(round(float(first["pixel_size"]))))
+        return _clamp_pixel_block(first["pixel_size"])
     last = frames[-1]
     if p >= float(last["percent"]):
-        return max(1, int(round(float(last["pixel_size"]))))
+        return _clamp_pixel_block(last["pixel_size"])
     for a, b in zip(frames, frames[1:]):
         ta = float(a["percent"])
         tb = float(b["percent"])
@@ -146,11 +154,12 @@ def sample_pixel_keyframes(
             span = max(1e-9, tb - ta)
             u = (p - ta) / span
             u = _zoom_eased_progress(u, str(a.get("easing", "ease")))
-            size = float(a["pixel_size"]) + (
-                float(b["pixel_size"]) - float(a["pixel_size"])
+            size = _clamp_pixel_block(a["pixel_size"]) + (
+                _clamp_pixel_block(b["pixel_size"])
+                - _clamp_pixel_block(a["pixel_size"])
             ) * u
-            return max(1, int(round(size)))
-    return max(1, int(round(float(last["pixel_size"]))))
+            return _clamp_pixel_block(size)
+    return _clamp_pixel_block(last["pixel_size"])
 
 
 def render_effect_frame(
@@ -181,8 +190,14 @@ def render_effect_frame(
         if sampled_block is not None:
             block = max(1, int(sampled_block))
         else:
-            start_block = max(2, int(pixel_size))
-            block = int(round(start_block + (1 - start_block) * t))
+            start_block = max(2, min(MAX_PIXEL_SIZE, _clamp_pixel_block(pixel_size)))
+            block = max(
+                1,
+                min(
+                    MAX_PIXEL_SIZE,
+                    int(round(start_block + (1 - start_block) * t)),
+                ),
+            )
         if block <= 1:
             return full.scaled(
                 target,
@@ -207,8 +222,8 @@ def render_effect_frame(
         zoom, fx, fy = sampled
         zoom = max(1.0, float(zoom))
     else:
-        z0 = max(1.0, float(start_zoom))
-        z1 = max(1.0, float(end_zoom))
+        z0 = max(1.0, min(MAX_ZOOM, float(start_zoom)))
+        z1 = max(1.0, min(MAX_ZOOM, float(end_zoom)))
         zoom = z0 + (z1 - z0) * t
         fx = float(focus_x)
         fy = float(focus_y)

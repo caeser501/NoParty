@@ -832,6 +832,33 @@ def test_fusion_question_header_pins_value_to_right(fusion_env):
     widget.deleteLater()
 
 
+def test_fusion_question_header_elides_very_long_category(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    session.boards[0].categories[0].name = "X" * 80
+    widget = QuestionWidget(game)
+    widget.set_scale(1.0)
+    widget.resize(1920, 1080)
+    widget.show()
+    q = session.boards[0].categories[0].questions[0]
+    assert game.start_game([session.boards[0]])
+    assert game.select_clue(q)
+    game.confirm_read()
+    qapp.processEvents()
+    QTest.qWait(60)
+    pill = widget.stage_pill
+    value_right = (
+        widget.value_label.geometry().x() + widget.value_label.width()
+    )
+    assert value_right <= pill.width()
+    assert pill.width() - value_right <= 32
+    assert widget.category_label.text().endswith("...")
+    assert widget.category_label.toolTip()
+    widget.close()
+    widget.deleteLater()
+
+
 def test_fusion_question_status_reserves_its_line(fusion_env):
     from types import SimpleNamespace
 

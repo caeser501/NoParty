@@ -490,6 +490,75 @@ class TestQuestionEditor:
         assert dlg.validate_collected(dlg.collect()) == []
         dlg.deleteLater()
 
+    def test_editor_tolerates_malformed_spin_inputs_and_type_switch_keys(
+        self, qapp, tmp_path
+    ):
+        for bad in ("abc", None, 10**400):
+            dlg = QuestionEditorDialog(
+                {
+                    "id": "q-bad",
+                    "type": "pixel_image",
+                    "question": "Q",
+                    "answer": "A",
+                    "image": "media/pic.png",
+                    "pixel_size": bad,
+                    "duration": bad,
+                },
+                tmp_path,
+            )
+            assert dlg.pixel_size_spin.value() >= 2
+            assert dlg.duration_spin.value() > 0
+            dlg.deleteLater()
+
+        pixel_dlg = QuestionEditorDialog(
+            {
+                "id": "q-pk",
+                "type": "pixel_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "duration": 8.0,
+                "keyframes": [
+                    {"percent": 0, "pixel_size": 40, "easing": "ease"},
+                    {"percent": 100, "pixel_size": 1, "easing": "ease"},
+                ],
+            },
+            tmp_path,
+        )
+        pixel_dlg.type_combo.setCurrentText("zoom_image")
+        qapp.processEvents()
+        assert [f["zoom"] for f in pixel_dlg._keyframes] != [1.0, 1.0]
+        assert all(f["zoom"] >= 1.0 for f in pixel_dlg._keyframes)
+        assert [f["pixel_size"] for f in pixel_dlg._pixel_keyframes] == [40, 1]
+        pixel_dlg.deleteLater()
+
+        cap_dlg = QuestionEditorDialog(
+            {"id": "q-cap", "type": "zoom_image", "question": "Q", "answer": "A"},
+            tmp_path,
+        )
+        frames = [
+            {
+                "percent": i * 100.0 / 129.0,
+                "zoom": 2.0,
+                "focus_x": 0.5,
+                "focus_y": 0.5,
+                "easing": "linear",
+            }
+            for i in range(129)
+        ]
+        errs = cap_dlg.validate_collected(
+            {
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/x.png",
+                "duration": 10.0,
+                "keyframes": frames,
+            }
+        )
+        assert any("at most 128" in err for err in errs)
+        cap_dlg.deleteLater()
+
     def test_zoom_preview_scrub_focus_and_collect(self, qapp, tmp_path):
         from PyQt6.QtCore import QPoint, Qt
         from PyQt6.QtGui import QColor, QPixmap
@@ -1330,6 +1399,8 @@ class TestQuestionEditor:
         assert dialog.mode == "image"
         assert dialog.isVisible()
         assert dialog.controls.isVisible()
+        assert dialog.play_btn.toolTip() == "Play preview"
+        assert dialog.play_btn.accessibleName() == "Play preview"
         dialog.slider.setValue(500)
         qapp.processEvents()
         assert dialog.progress == pytest.approx(0.5)
@@ -1340,12 +1411,12 @@ class TestQuestionEditor:
         assert dialog.progress > 0.5
         dialog.play_btn.click()
         qapp.processEvents()
+        final_progress = dialog.progress
         QTest.keyClick(dialog, Qt.Key.Key_Escape)
         qapp.processEvents()
-        assert not dialog.isVisible()
         assert dlg._fullscreen_dialog is None
         # Closing fullscreen syncs the editor preview position.
-        assert dlg._preview_progress == pytest.approx(dialog.progress)
+        assert dlg._preview_progress == pytest.approx(final_progress)
 
         dlg.preview_fullscreen_btn.click()
         qapp.processEvents()
@@ -1373,6 +1444,8 @@ class TestQuestionEditor:
         )
         zoom_dlg.show()
         qapp.processEvents()
+        zoom_dlg.preview_slider.setValue(500)
+        qapp.processEvents()
         zoom_dlg.preview_fullscreen_btn.click()
         qapp.processEvents()
         effect_dialog = zoom_dlg._fullscreen_dialog
@@ -1380,6 +1453,7 @@ class TestQuestionEditor:
         assert effect_dialog.mode == "effect"
         assert effect_dialog.qtype == "zoom_image"
         assert len(effect_dialog.stage.keyframes) == 2
+        assert effect_dialog.stage.progress == pytest.approx(0.5)
         effect_dialog.slider.setValue(750)
         qapp.processEvents()
         assert effect_dialog.progress == pytest.approx(0.75)
