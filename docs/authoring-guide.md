@@ -161,7 +161,7 @@ validator**, so don't add fields a type doesn't use (for example, an
 | `text`               | - none.                                                                      |
 | `image`              | `image` (required): path to the picture shown with the question.                 |
 | `pixel_image`        | `image` (required); optional `pixel_size` (int >= 2, default `40`) and `duration` (seconds > 0, default `12`) - the picture starts as large blocks and resolves over `duration` seconds. |
-| `zoom_image`         | `image` (required); optional `start_zoom` (default `6`), `end_zoom` (default `1`), `duration` (default `12`), and normalized focus point `focus_x` / `focus_y` (`0`..`1`, default `0.5` = centre), with `start_zoom > end_zoom >= 1` - the picture starts zoomed in on the focus point and zooms out over `duration` seconds. |
+| `zoom_image`         | `image` (required) and `duration` (default `12`). Either legacy fields `start_zoom` (default `6`), `end_zoom` (default `1`), `focus_x` / `focus_y` (`0`..`1`, default `0.5` = centre) with `start_zoom > end_zoom >= 1`, or `keyframes`: 2 or more objects with strictly increasing `percent` (`0`..`100`), `zoom` (`>= 1`), `focus_x` / `focus_y` (`0`..`1`), and optional `easing` (`ease` default, or `linear`). Each keyframe's easing applies to the segment toward the next keyframe; zoom and focus move in straight lines between keyframes. |
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
 | `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
@@ -195,11 +195,29 @@ A few examples:
   "question": "This image starts far away and slowly zooms in. Which ancient stone circle in England is revealed?",
   "answer": "Stonehenge.",
   "image": "media/zoom.png",
-  "start_zoom": 8,
-  "end_zoom": 1.5,
   "duration": 10,
-  "focus_x": 0.38,
-  "focus_y": 0.55
+  "keyframes": [
+    {
+      "percent": 0,
+      "zoom": 8,
+      "focus_x": 0.38,
+      "focus_y": 0.55,
+      "easing": "ease"
+    },
+    {
+      "percent": 55,
+      "zoom": 3,
+      "focus_x": 0.45,
+      "focus_y": 0.55,
+      "easing": "linear"
+    },
+    {
+      "percent": 100,
+      "zoom": 1.5,
+      "focus_x": 0.5,
+      "focus_y": 0.55
+    }
+  ]
 }
 ```
 

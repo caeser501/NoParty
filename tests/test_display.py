@@ -1121,6 +1121,198 @@ def test_render_effect_frame_respects_zoom_focus(qapp):
     assert rc.blue() > rc.red()
 
 
+def test_sample_zoom_keyframes_interpolates_easing_and_pan(qapp):
+    from jparty.media import sample_zoom_keyframes
+
+    frames = [
+        {
+            "percent": 0.0,
+            "zoom": 4.0,
+            "focus_x": 0.2,
+            "focus_y": 0.5,
+            "easing": "linear",
+        },
+        {
+            "percent": 50.0,
+            "zoom": 2.0,
+            "focus_x": 0.6,
+            "focus_y": 0.5,
+            "easing": "ease",
+        },
+        {
+            "percent": 100.0,
+            "zoom": 1.0,
+            "focus_x": 0.8,
+            "focus_y": 0.5,
+            "easing": "ease",
+        },
+    ]
+    assert sample_zoom_keyframes(frames, 0.0) == pytest.approx(
+        (4.0, 0.2, 0.5)
+    )
+    assert sample_zoom_keyframes(frames, 0.25) == pytest.approx(
+        (3.0, 0.4, 0.5)
+    )
+    assert sample_zoom_keyframes(frames, 0.625) == pytest.approx(
+        (1.84375, 0.63125, 0.5)
+    )
+    assert sample_zoom_keyframes(frames, 0.75) == pytest.approx(
+        (1.5, 0.7, 0.5)
+    )
+    assert sample_zoom_keyframes(frames, 1.0) == pytest.approx(
+        (1.0, 0.8, 0.5)
+    )
+
+    eased = [
+        {
+            "percent": 0.0,
+            "zoom": 4.0,
+            "focus_x": 0.2,
+            "focus_y": 0.5,
+            "easing": "ease",
+        },
+        {
+            "percent": 100.0,
+            "zoom": 1.0,
+            "focus_x": 0.8,
+            "focus_y": 0.5,
+            "easing": "ease",
+        },
+    ]
+    assert sample_zoom_keyframes(eased, 0.25) == pytest.approx(
+        (4.0 - 3.0 * 0.15625, 0.2 + 0.6 * 0.15625, 0.5)
+    )
+    held = [
+        {
+            "percent": 20.0,
+            "zoom": 3.0,
+            "focus_x": 0.3,
+            "focus_y": 0.4,
+            "easing": "linear",
+        },
+        {
+            "percent": 80.0,
+            "zoom": 1.0,
+            "focus_x": 0.7,
+            "focus_y": 0.6,
+            "easing": "linear",
+        },
+    ]
+    assert sample_zoom_keyframes(held, 0.0) == pytest.approx(
+        (3.0, 0.3, 0.4)
+    )
+    assert sample_zoom_keyframes(held, 1.0) == pytest.approx(
+        (1.0, 0.7, 0.6)
+    )
+
+
+def test_render_effect_frame_uses_keyframes_over_legacy_focus(qapp):
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QColor, QPainter, QPixmap
+
+    from jparty.media import render_effect_frame
+
+    source = QPixmap(100, 60)
+    painter = QPainter(source)
+    painter.fillRect(0, 0, 50, 60, QColor("#ff0000"))
+    painter.fillRect(50, 0, 50, 60, QColor("#0000ff"))
+    painter.end()
+    target = QSize(100, 60)
+    keyframes = [
+        {
+            "percent": 0.0,
+            "zoom": 2.0,
+            "focus_x": 0.25,
+            "focus_y": 0.5,
+            "easing": "linear",
+        },
+        {
+            "percent": 100.0,
+            "zoom": 2.0,
+            "focus_x": 0.75,
+            "focus_y": 0.5,
+            "easing": "linear",
+        },
+    ]
+    left = render_effect_frame(
+        source,
+        target,
+        "zoom_image",
+        0.0,
+        start_zoom=1.0,
+        end_zoom=1.0,
+        focus_x=0.75,
+        focus_y=0.5,
+        keyframes=keyframes,
+    )
+    right = render_effect_frame(
+        source,
+        target,
+        "zoom_image",
+        1.0,
+        start_zoom=1.0,
+        end_zoom=1.0,
+        focus_x=0.25,
+        focus_y=0.5,
+        keyframes=keyframes,
+    )
+    lc = QColor(left.toImage().pixel(50, 30))
+    rc = QColor(right.toImage().pixel(50, 30))
+    assert lc.red() > lc.blue()
+    assert rc.blue() > rc.red()
+
+
+def test_media_effect_uses_question_keyframes(qapp):
+    from types import SimpleNamespace
+
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QColor, QPainter, QPixmap
+
+    media = QuestionMediaWidget()
+    media.resize(100, 60)
+    media.show()
+    qapp.processEvents()
+    full = QPixmap(100, 60)
+    painter = QPainter(full)
+    painter.fillRect(0, 0, 50, 60, QColor("#ff0000"))
+    painter.fillRect(50, 0, 50, 60, QColor("#0000ff"))
+    painter.end()
+    media._full_pixmap = full
+    media._effect_duration = 10.0
+    media._effect_elapsed = 0.0
+    media._question = SimpleNamespace(
+        type="zoom_image",
+        duration=10.0,
+        start_zoom=2.0,
+        end_zoom=1.0,
+        focus_x=0.25,
+        focus_y=0.5,
+        keyframes=[
+            {
+                "percent": 0.0,
+                "zoom": 2.0,
+                "focus_x": 0.75,
+                "focus_y": 0.5,
+                "easing": "linear",
+            },
+            {
+                "percent": 100.0,
+                "zoom": 1.0,
+                "focus_x": 0.75,
+                "focus_y": 0.5,
+                "easing": "linear",
+            },
+        ],
+    )
+    media._render_effect_frame()
+    pixmap = media._image_label.pixmap()
+    assert pixmap.size() == media._target_rect()
+    color = QColor(pixmap.toImage().pixel(pixmap.width() // 2, pixmap.height() // 2))
+    assert color.blue() > color.red()
+    media.close()
+    media.deleteLater()
+
+
 def test_spotify_seek_worker_waits_for_new_track(monkeypatch):
     import types
     from types import SimpleNamespace

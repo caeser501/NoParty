@@ -22,7 +22,7 @@ import shutil
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -431,6 +431,7 @@ class _EffectPreviewCanvas(QWidget):
         self._end_zoom = 1.0
         self._focus_x = 0.5
         self._focus_y = 0.5
+        self._keyframes: list[dict] = []
         self.setMinimumSize(400, 250)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
@@ -451,6 +452,7 @@ class _EffectPreviewCanvas(QWidget):
         end_zoom: float,
         focus_x: float,
         focus_y: float,
+        keyframes: list[dict] | None = None,
     ) -> None:
         self._qtype = qtype
         self._progress = float(progress)
@@ -459,6 +461,7 @@ class _EffectPreviewCanvas(QWidget):
         self._end_zoom = float(end_zoom)
         self._focus_x = float(focus_x)
         self._focus_y = float(focus_y)
+        self._keyframes = [dict(k) for k in (keyframes or [])]
         self.update()
 
     def paintEvent(self, event):
@@ -496,6 +499,7 @@ class _EffectPreviewCanvas(QWidget):
             end_zoom=self._end_zoom,
             focus_x=self._focus_x,
             focus_y=self._focus_y,
+            keyframes=self._keyframes,
         )
         x = content.x() + (content.width() - frame.width()) / 2.0
         y = content.y() + (content.height() - frame.height()) / 2.0
@@ -504,7 +508,7 @@ class _EffectPreviewCanvas(QWidget):
 
 
 class _ZoomFocusPicker(QWidget):
-    """Click/drag map for choosing the zoom image's starting focus point."""
+    """Click/drag map for choosing the selected zoom keyframe's focus point."""
 
     focusChanged = pyqtSignal(float, float)
 
@@ -514,7 +518,9 @@ class _ZoomFocusPicker(QWidget):
         self._focus_x = 0.5
         self._focus_y = 0.5
         self._start_zoom = 6.0
-        self.setFixedHeight(150)
+        self._keyframes: list[dict] = []
+        self._selected_keyframe = 0
+        self.setFixedHeight(136)
         self.setMinimumWidth(390)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
@@ -522,7 +528,7 @@ class _ZoomFocusPicker(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setToolTip(
-            "Click or drag to choose where the zoom starts. "
+            "Click or drag to choose the selected keyframe's focus. "
             "Arrow keys nudge the focus point."
         )
 
@@ -530,11 +536,31 @@ class _ZoomFocusPicker(QWidget):
         self._source = pixmap
         self.update()
 
-    def set_state(self, focus_x: float, focus_y: float, start_zoom: float) -> None:
+    def set_state(
+        self,
+        focus_x: float,
+        focus_y: float,
+        start_zoom: float,
+        keyframes: list[dict] | None = None,
+        selected_index: int = 0,
+    ) -> None:
         self._focus_x = max(0.0, min(1.0, float(focus_x)))
         self._focus_y = max(0.0, min(1.0, float(focus_y)))
         self._start_zoom = max(1.0, float(start_zoom))
+        self._keyframes = [dict(k) for k in (keyframes or [])]
+        self._selected_keyframe = int(selected_index)
         self.update()
+
+    @staticmethod
+    def _frame_center(frame: dict, iw: float, ih: float) -> tuple[float, float]:
+        zoom = max(1.0, float(frame.get("zoom", 1.0)))
+        sw = max(1.0, min(iw, iw / zoom))
+        sh = max(1.0, min(ih, ih / zoom))
+        fx = max(0.0, min(1.0, float(frame.get("focus_x", 0.5))))
+        fy = max(0.0, min(1.0, float(frame.get("focus_y", 0.5))))
+        cx = min(max(fx * iw, sw / 2.0), iw - sw / 2.0)
+        cy = min(max(fy * ih, sh / 2.0), ih - sh / 2.0)
+        return cx, cy
 
     def set_focus(self, focus_x: float, focus_y: float, emit: bool = True) -> None:
         fx = max(0.0, min(1.0, float(focus_x)))
@@ -582,6 +608,47 @@ class _ZoomFocusPicker(QWidget):
         sh = max(1.0, ih / zoom)
         cx = min(max(self._focus_x * iw, sw / 2.0), iw - sw / 2.0)
         cy = min(max(self._focus_y * ih, sh / 2.0), ih - sh / 2.0)
+        path_points: list[QPointF] = []
+        if self._keyframes:
+            for frame in self._keyframes:
+                fcx, fcy = self._frame_center(frame, iw, ih)
+                path_points.append(
+                    QPointF(
+                        image_rect.x() + (fcx / iw) * image_rect.width(),
+                        image_rect.y() + (fcy / ih) * image_rect.height(),
+                    )
+                )
+        else:
+            path_points.append(
+                QPointF(
+                    image_rect.x() + (cx / iw) * image_rect.width(),
+                    image_rect.y() + (cy / ih) * image_rect.height(),
+                )
+            )
+        if len(path_points) >= 2:
+            path = QPainterPath(path_points[0])
+            for point in path_points[1:]:
+                path.lineTo(point)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            under = QPen(QColor(theme.INK), 4.0)
+            under.setCapStyle(Qt.PenCapStyle.RoundCap)
+            under.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(under)
+            painter.drawPath(path)
+            over_color = theme.YELLOW if theme.is_fusion() else theme.ACCENT
+            over = QPen(QColor(over_color), 2.0)
+            over.setCapStyle(Qt.PenCapStyle.RoundCap)
+            over.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(over)
+            painter.drawPath(path)
+        for index, point in enumerate(path_points):
+            if index == self._selected_keyframe:
+                continue
+            painter.setBrush(
+                QColor(theme.CREAM if theme.is_fusion() else theme.PANEL)
+            )
+            painter.setPen(QPen(QColor(theme.INK), 2.0))
+            painter.drawEllipse(point, 4.0, 4.0)
         sx = image_rect.x() + ((cx - sw / 2.0) / iw) * image_rect.width()
         sy = image_rect.y() + ((cy - sh / 2.0) / ih) * image_rect.height()
         rw = (sw / iw) * image_rect.width()
@@ -650,6 +717,155 @@ class _ZoomFocusPicker(QWidget):
         event.accept()
 
 
+class _ZoomKeyframeTimeline(QWidget):
+    """Timeline strip with selectable, draggable zoom keyframe markers."""
+
+    keyframeSelected = pyqtSignal(int)
+    keyframeMoved = pyqtSignal(int, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._keyframes: list[dict] = []
+        self._selected = 0
+        self._drag_index: int | None = None
+        self.setFixedHeight(38)
+        self.setMinimumWidth(390)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(
+            "Click a marker to select a keyframe. Drag a marker to move its time; "
+            "arrow keys nudge it by 0.5%."
+        )
+
+    def set_state(self, keyframes: list[dict], selected: int) -> None:
+        self._keyframes = [dict(k) for k in (keyframes or [])]
+        if self._keyframes:
+            self._selected = max(0, min(len(self._keyframes) - 1, int(selected)))
+        else:
+            self._selected = 0
+        self.update()
+
+    def _track_rect(self) -> QRectF:
+        rect = QRectF(self.rect())
+        if theme.is_fusion():
+            rect = rect.adjusted(2, 2, -2, -2)
+        else:
+            rect = rect.adjusted(1, 1, -1, -1)
+        return rect.adjusted(14, 0, -14, 0)
+
+    def _marker_x(self, index: int) -> float:
+        track = self._track_rect()
+        if not self._keyframes or not (0 <= index < len(self._keyframes)):
+            return track.left()
+        percent = max(0.0, min(100.0, float(self._keyframes[index]["percent"])))
+        return track.left() + (percent / 100.0) * max(1.0, track.width())
+
+    def _hit_index(self, x: float, radius: float = 12.0) -> int | None:
+        nearest: int | None = None
+        nearest_dist = radius
+        for index in range(len(self._keyframes)):
+            dist = abs(self._marker_x(index) - x)
+            if dist <= nearest_dist:
+                nearest = index
+                nearest_dist = dist
+        return nearest
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        bg = theme.CREAM if theme.is_fusion() else theme.PANEL
+        edge = theme.INK if theme.is_fusion() else theme.BORDER
+        painter.setBrush(QColor(bg))
+        painter.setPen(QPen(QColor(edge), 2.0 if theme.is_fusion() else 1.0))
+        if theme.is_fusion():
+            painter.drawRect(rect)
+        else:
+            painter.drawRoundedRect(rect, 6.0, 6.0)
+        track = self._track_rect()
+        cy = rect.center().y()
+        painter.setPen(QPen(QColor(theme.MUTED), 2.0))
+        painter.drawLine(QPointF(track.left(), cy), QPointF(track.right(), cy))
+        for index, frame in enumerate(self._keyframes):
+            x = self._marker_x(index)
+            selected = index == self._selected
+            radius = 7.0 if selected else 5.0
+            path = QPainterPath(QPointF(x, cy - radius))
+            path.lineTo(x + radius, cy)
+            path.lineTo(x, cy + radius)
+            path.lineTo(x - radius, cy)
+            path.closeSubpath()
+            if selected:
+                fill = theme.YELLOW if theme.is_fusion() else theme.ACCENT
+            else:
+                fill = theme.CREAM if theme.is_fusion() else theme.PANEL
+            painter.setBrush(QColor(fill))
+            painter.setPen(QPen(QColor(theme.INK), 2.0))
+            painter.drawPath(path)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            x = event.position().x()
+            hit = self._hit_index(x)
+            if hit is not None:
+                self._selected = hit
+                self._drag_index = hit
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
+                self.update()
+                self.keyframeSelected.emit(hit)
+                event.accept()
+                return
+            track = self._track_rect()
+            if track.left() - 8 <= x <= track.right() + 8 and self._keyframes:
+                nearest = min(
+                    range(len(self._keyframes)),
+                    key=lambda i: abs(self._marker_x(i) - x),
+                )
+                self._selected = nearest
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
+                self.update()
+                self.keyframeSelected.emit(nearest)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if (
+            self._drag_index is not None
+            and event.buttons() & Qt.MouseButton.LeftButton
+        ):
+            track = self._track_rect()
+            fraction = (event.position().x() - track.left()) / max(
+                1.0, track.width()
+            )
+            percent = max(0.0, min(100.0, fraction * 100.0))
+            self.keyframeMoved.emit(self._drag_index, percent)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_index = None
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if self._keyframes and event.key() in (
+            Qt.Key.Key_Left,
+            Qt.Key.Key_Right,
+        ):
+            delta = -0.5 if event.key() == Qt.Key.Key_Left else 0.5
+            current = float(self._keyframes[self._selected]["percent"])
+            self.keyframeMoved.emit(self._selected, current + delta)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class QuestionEditorDialog(QDialog):
     """Edit one question's JSON dict."""
 
@@ -657,8 +873,11 @@ class QuestionEditorDialog(QDialog):
         super().__init__(parent)
         self.session_dir = Path(session_dir)
         self.data = copy.deepcopy(data)
-        self.focus_x = self._safe_focus_value("focus_x")
-        self.focus_y = self._safe_focus_value("focus_y")
+        self._keyframes = self._initial_keyframes()
+        self._selected_keyframe = 0
+        self._syncing_keyframes = False
+        self.focus_x = float(self._keyframes[0]["focus_x"])
+        self.focus_y = float(self._keyframes[0]["focus_y"])
         self.setWindowTitle(f"Edit question - {self.data.get('id', '')}")
         self.setMinimumWidth(620)
 
@@ -727,24 +946,6 @@ class QuestionEditorDialog(QDialog):
             effect_form, "Reveal duration (s)", self.duration_spin
         )
 
-        self.start_zoom_spin = QDoubleSpinBox()
-        self.start_zoom_spin.setRange(1.0, 1_000_000.0)
-        self.start_zoom_spin.setSingleStep(0.1)
-        self.start_zoom_spin.setDecimals(2)
-        self.start_zoom_spin.setValue(float(self.data.get("start_zoom", 6.0)))
-        self.start_zoom_row = self._form_row(
-            effect_form, "Start zoom", self.start_zoom_spin
-        )
-
-        self.end_zoom_spin = QDoubleSpinBox()
-        self.end_zoom_spin.setRange(1.0, 1_000_000.0)
-        self.end_zoom_spin.setSingleStep(0.1)
-        self.end_zoom_spin.setDecimals(2)
-        self.end_zoom_spin.setValue(float(self.data.get("end_zoom", 1.0)))
-        self.end_zoom_row = self._form_row(
-            effect_form, "End zoom", self.end_zoom_spin
-        )
-
         # ---- effect preview workspace ------------------------------------
         self._preview_playing = False
         self._preview_progress = 0.0
@@ -799,15 +1000,75 @@ class QuestionEditorDialog(QDialog):
         focus_lay = QVBoxLayout(self.focus_panel)
         focus_lay.setContentsMargins(0, 0, 0, 0)
         focus_lay.setSpacing(5)
-        focus_title = QLabel("Zoom start focus")
-        title_font = focus_title.font()
+        key_header = QHBoxLayout()
+        key_header.setContentsMargins(0, 0, 0, 0)
+        self.keyframe_title_label = QLabel("Keyframes")
+        title_font = self.keyframe_title_label.font()
         title_font.setBold(True)
-        focus_title.setFont(title_font)
+        self.keyframe_title_label.setFont(title_font)
         title_color = theme.INK if theme.is_fusion() else theme.TEXT
-        focus_title.setStyleSheet(
+        self.keyframe_title_label.setStyleSheet(
             f"color: {title_color}; font-weight: 700;"
         )
-        focus_lay.addWidget(focus_title)
+        key_header.addWidget(self.keyframe_title_label, 1)
+        self.keyframe_add_btn = QPushButton("Add keyframe")
+        self.keyframe_add_btn.setToolTip(
+            "Add a keyframe at the current preview time"
+        )
+        self.keyframe_add_btn.clicked.connect(self._on_add_keyframe)
+        key_header.addWidget(self.keyframe_add_btn)
+        self.keyframe_remove_btn = QPushButton("Remove")
+        self.keyframe_remove_btn.setToolTip("Remove the selected keyframe")
+        self.keyframe_remove_btn.clicked.connect(self._on_remove_keyframe)
+        key_header.addWidget(self.keyframe_remove_btn)
+        focus_lay.addLayout(key_header)
+        self.keyframe_timeline = _ZoomKeyframeTimeline(self)
+        self.keyframe_timeline.keyframeSelected.connect(
+            self._on_keyframe_selected
+        )
+        self.keyframe_timeline.keyframeMoved.connect(self._on_keyframe_moved)
+        focus_lay.addWidget(self.keyframe_timeline)
+
+        key_fields = QGridLayout()
+        key_fields.setContentsMargins(0, 0, 0, 0)
+        key_fields.setHorizontalSpacing(8)
+        key_fields.setVerticalSpacing(4)
+        self.keyframe_time_spin = QDoubleSpinBox()
+        self.keyframe_time_spin.setRange(0.0, 1_000_000.0)
+        self.keyframe_time_spin.setSingleStep(0.1)
+        self.keyframe_time_spin.setDecimals(2)
+        self.keyframe_time_spin.setSuffix(" s")
+        self.keyframe_time_spin.setToolTip("Selected keyframe time in seconds")
+        self.keyframe_time_spin.valueChanged.connect(
+            self._on_keyframe_time_changed
+        )
+        self.keyframe_zoom_spin = QDoubleSpinBox()
+        self.keyframe_zoom_spin.setRange(1.0, 1_000_000.0)
+        self.keyframe_zoom_spin.setSingleStep(0.1)
+        self.keyframe_zoom_spin.setDecimals(2)
+        self.keyframe_zoom_spin.setToolTip("Selected keyframe zoom factor")
+        self.keyframe_zoom_spin.valueChanged.connect(
+            self._on_keyframe_zoom_changed
+        )
+        self.keyframe_easing_combo = QComboBox()
+        self.keyframe_easing_combo.addItem("Ease (smooth)", "ease")
+        self.keyframe_easing_combo.addItem("Linear", "linear")
+        self.keyframe_easing_combo.setToolTip(
+            "Easing to the next keyframe; the last keyframe has no next segment."
+        )
+        self.keyframe_easing_combo.currentIndexChanged.connect(
+            self._on_keyframe_easing_changed
+        )
+        key_fields.addWidget(QLabel("Time"), 0, 0)
+        key_fields.addWidget(self.keyframe_time_spin, 0, 1)
+        key_fields.addWidget(QLabel("Zoom"), 0, 2)
+        key_fields.addWidget(self.keyframe_zoom_spin, 0, 3)
+        key_fields.setColumnStretch(1, 1)
+        key_fields.setColumnStretch(3, 1)
+        key_fields.addWidget(QLabel("Easing"), 1, 0)
+        key_fields.addWidget(self.keyframe_easing_combo, 1, 1, 1, 3)
+        focus_lay.addLayout(key_fields)
+
         self.focus_picker = _ZoomFocusPicker(self)
         self.focus_picker.focusChanged.connect(self._on_focus_changed)
         focus_lay.addWidget(self.focus_picker)
@@ -816,13 +1077,15 @@ class QuestionEditorDialog(QDialog):
         self.focus_readout = QLabel("50%, 50%")
         self.focus_readout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.focus_reset_btn = QPushButton("Center")
-        self.focus_reset_btn.setToolTip("Reset zoom start focus to the image center")
+        self.focus_reset_btn.setToolTip(
+            "Reset the selected keyframe's focus to the image center"
+        )
         self.focus_reset_btn.clicked.connect(lambda: self._set_focus(0.5, 0.5))
         focus_controls.addWidget(self.focus_readout, 1)
         focus_controls.addWidget(self.focus_reset_btn)
         focus_lay.addLayout(focus_controls)
         focus_hint = QLabel(
-            "Click or drag on the image to choose where the zoom starts."
+            "Click or drag on the image to set the selected keyframe's focus."
         )
         focus_hint.setWordWrap(True)
         focus_hint.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
@@ -856,8 +1119,6 @@ class QuestionEditorDialog(QDialog):
         for spin in (
             self.pixel_size_spin,
             self.duration_spin,
-            self.start_zoom_spin,
-            self.end_zoom_spin,
         ):
             spin.valueChanged.connect(self._on_effect_settings_changed)
 
@@ -911,17 +1172,92 @@ class QuestionEditorDialog(QDialog):
     # behaviour
     # ------------------------------------------------------------------
 
-    def _safe_focus_value(self, key: str) -> float:
-        value = self.data.get(key, 0.5)
+    @staticmethod
+    def _number_or(value, default: float) -> float:
         if isinstance(value, bool):
-            return 0.5
+            return float(default)
         try:
             number = float(value)
         except (TypeError, ValueError):
-            return 0.5
-        if not math.isfinite(number):
-            return 0.5
+            return float(default)
+        return number if math.isfinite(number) else float(default)
+
+    def _safe_focus_value(self, key: str) -> float:
+        number = self._number_or(self.data.get(key, 0.5), 0.5)
         return max(0.0, min(1.0, number))
+
+    def _initial_keyframes(self) -> list[dict]:
+        raw = self.data.get("keyframes")
+        frames: list[dict] = []
+        if isinstance(raw, list):
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                easing = str(item.get("easing", "ease"))
+                if easing not in ("ease", "linear"):
+                    easing = "ease"
+                frames.append(
+                    {
+                        "percent": max(
+                            0.0,
+                            min(
+                                100.0,
+                                self._number_or(item.get("percent"), 0.0),
+                            ),
+                        ),
+                        "zoom": max(
+                            1.0, self._number_or(item.get("zoom"), 1.0)
+                        ),
+                        "focus_x": max(
+                            0.0,
+                            min(
+                                1.0,
+                                self._number_or(item.get("focus_x"), 0.5),
+                            ),
+                        ),
+                        "focus_y": max(
+                            0.0,
+                            min(
+                                1.0,
+                                self._number_or(item.get("focus_y"), 0.5),
+                            ),
+                        ),
+                        "easing": easing,
+                    }
+                )
+        if len(frames) >= 2:
+            frames.sort(key=lambda frame: float(frame["percent"]))
+            return frames
+        start_zoom = max(
+            1.0, self._number_or(self.data.get("start_zoom"), 6.0)
+        )
+        end_zoom = max(1.0, self._number_or(self.data.get("end_zoom"), 1.0))
+        focus_x = self._safe_focus_value("focus_x")
+        focus_y = self._safe_focus_value("focus_y")
+        return [
+            {
+                "percent": 0.0,
+                "zoom": start_zoom,
+                "focus_x": focus_x,
+                "focus_y": focus_y,
+                "easing": "ease",
+            },
+            {
+                "percent": 100.0,
+                "zoom": end_zoom,
+                "focus_x": focus_x,
+                "focus_y": focus_y,
+                "easing": "ease",
+            },
+        ]
+
+    def _selected_frame(self) -> dict:
+        if not self._keyframes:
+            self._keyframes = self._initial_keyframes()
+        self._selected_keyframe = max(
+            0, min(len(self._keyframes) - 1, self._selected_keyframe)
+        )
+        return self._keyframes[self._selected_keyframe]
 
     def _sync_type(self, qtype: str):
         required = _REQUIRED_MEDIA.get(qtype, ())
@@ -932,8 +1268,6 @@ class QuestionEditorDialog(QDialog):
         self.url_row.setVisible(qtype == "spotify")
         self.pixel_size_spin.setVisible(qtype == "pixel_image")
         self.duration_spin.setVisible(is_effect)
-        self.start_zoom_spin.setVisible(qtype == "zoom_image")
-        self.end_zoom_spin.setVisible(qtype == "zoom_image")
         self.effect_editor.setVisible(is_effect)
         self.focus_panel.setVisible(qtype == "zoom_image")
         self._hide_form_labels(qtype)
@@ -942,6 +1276,7 @@ class QuestionEditorDialog(QDialog):
         if not is_effect:
             self._pause_preview()
         self._refresh_preview_image()
+        self._sync_keyframe_controls()
         if self.isVisible():
             if is_effect and self.width() < target_min:
                 self.resize(target_min, self.height())
@@ -977,21 +1312,60 @@ class QuestionEditorDialog(QDialog):
             f"{int(round(self.focus_y * 100))}%"
         )
 
+    def _sync_keyframe_controls(self) -> None:
+        if not hasattr(self, "keyframe_timeline"):
+            return
+        frame = self._selected_frame()
+        self.focus_x = float(frame["focus_x"])
+        self.focus_y = float(frame["focus_y"])
+        self.keyframe_title_label.setText(
+            f"Keyframe {self._selected_keyframe + 1} of {len(self._keyframes)}"
+        )
+        self.keyframe_timeline.set_state(
+            self._keyframes, self._selected_keyframe
+        )
+        duration = self._preview_duration()
+        self._syncing_keyframes = True
+        try:
+            self.keyframe_time_spin.setRange(0.0, max(0.01, duration))
+            self.keyframe_time_spin.setValue(
+                duration * float(frame["percent"]) / 100.0
+            )
+            self.keyframe_zoom_spin.setValue(float(frame["zoom"]))
+            easing_index = self.keyframe_easing_combo.findData(
+                frame.get("easing", "ease")
+            )
+            if easing_index >= 0:
+                self.keyframe_easing_combo.setCurrentIndex(easing_index)
+        finally:
+            self._syncing_keyframes = False
+        is_last = self._selected_keyframe == len(self._keyframes) - 1
+        self.keyframe_easing_combo.setEnabled(not is_last)
+        self.keyframe_remove_btn.setEnabled(len(self._keyframes) > 2)
+        self._push_preview_state()
+
     def _push_preview_state(self) -> None:
         qtype = self.type_combo.currentText()
+        frame = self._selected_frame()
+        frames = [dict(k) for k in self._keyframes]
+        self.focus_x = float(frame["focus_x"])
+        self.focus_y = float(frame["focus_y"])
         self.preview_canvas.set_state(
             qtype=qtype,
             progress=self._preview_progress,
             pixel_size=int(self.pixel_size_spin.value()),
-            start_zoom=float(self.start_zoom_spin.value()),
-            end_zoom=float(self.end_zoom_spin.value()),
+            start_zoom=float(frames[0]["zoom"]),
+            end_zoom=float(frames[-1]["zoom"]),
             focus_x=self.focus_x,
             focus_y=self.focus_y,
+            keyframes=frames,
         )
         self.focus_picker.set_state(
             self.focus_x,
             self.focus_y,
-            float(self.start_zoom_spin.value()),
+            float(frame["zoom"]),
+            keyframes=frames,
+            selected_index=self._selected_keyframe,
         )
         self._update_focus_readout()
         duration = self._preview_duration()
@@ -1042,7 +1416,7 @@ class QuestionEditorDialog(QDialog):
 
     def _on_effect_settings_changed(self, *_args) -> None:
         if hasattr(self, "preview_canvas"):
-            self._push_preview_state()
+            self._sync_keyframe_controls()
 
     def _pause_preview(self) -> None:
         if hasattr(self, "_preview_timer"):
@@ -1106,19 +1480,104 @@ class QuestionEditorDialog(QDialog):
         self._set_focus(focus_x, focus_y, update_picker=False)
 
     def _set_focus(self, focus_x: float, focus_y: float, update_picker: bool = True) -> None:
-        self.focus_x = round(max(0.0, min(1.0, float(focus_x))), 3)
-        self.focus_y = round(max(0.0, min(1.0, float(focus_y))), 3)
-        if update_picker:
-            self.focus_picker.set_focus(
-                self.focus_x, self.focus_y, emit=False
+        frame = self._selected_frame()
+        frame["focus_x"] = round(max(0.0, min(1.0, float(focus_x))), 3)
+        frame["focus_y"] = round(max(0.0, min(1.0, float(focus_y))), 3)
+        self._sync_keyframe_controls()
+
+    def _clamp_keyframe_percent(self, index: int, percent: float) -> float:
+        value = max(0.0, min(100.0, float(percent)))
+        if index > 0:
+            value = max(
+                value, float(self._keyframes[index - 1]["percent"]) + 0.1
             )
-        else:
-            self.focus_picker.set_state(
-                self.focus_x,
-                self.focus_y,
-                float(self.start_zoom_spin.value()),
+        if index < len(self._keyframes) - 1:
+            value = min(
+                value, float(self._keyframes[index + 1]["percent"]) - 0.1
             )
-        self._push_preview_state()
+        return round(max(0.0, min(100.0, value)), 3)
+
+    def _on_keyframe_selected(self, index: int) -> None:
+        self._selected_keyframe = max(
+            0, min(len(self._keyframes) - 1, int(index))
+        )
+        self._sync_keyframe_controls()
+
+    def _on_keyframe_moved(self, index: int, percent: float) -> None:
+        if not (0 <= index < len(self._keyframes)):
+            return
+        self._keyframes[index]["percent"] = self._clamp_keyframe_percent(
+            index, percent
+        )
+        self._selected_keyframe = index
+        self._sync_keyframe_controls()
+
+    def _on_keyframe_time_changed(self, value: float) -> None:
+        if self._syncing_keyframes:
+            return
+        frame = self._selected_frame()
+        duration = self._preview_duration()
+        percent = (float(value) / duration) * 100.0
+        frame["percent"] = self._clamp_keyframe_percent(
+            self._selected_keyframe, percent
+        )
+        self._sync_keyframe_controls()
+
+    def _on_keyframe_zoom_changed(self, value: float) -> None:
+        if self._syncing_keyframes:
+            return
+        frame = self._selected_frame()
+        frame["zoom"] = round(max(1.0, float(value)), 3)
+        self._sync_keyframe_controls()
+
+    def _on_keyframe_easing_changed(self, _index: int) -> None:
+        if self._syncing_keyframes:
+            return
+        easing = self.keyframe_easing_combo.currentData()
+        if not easing:
+            return
+        frame = self._selected_frame()
+        frame["easing"] = str(easing)
+        self._sync_keyframe_controls()
+
+    def _on_add_keyframe(self) -> None:
+        from jparty.media import sample_zoom_keyframes
+
+        progress = max(0.0, min(1.0, self._preview_progress))
+        percent = progress * 100.0
+        for index, frame in enumerate(self._keyframes):
+            if abs(float(frame["percent"]) - percent) <= 0.25:
+                self._selected_keyframe = index
+                self._sync_keyframe_controls()
+                return
+        sampled = sample_zoom_keyframes(self._keyframes, progress)
+        if sampled is None:
+            return
+        zoom, focus_x, focus_y = sampled
+        new_frame = {
+            "percent": round(percent, 3),
+            "zoom": round(max(1.0, zoom), 3),
+            "focus_x": round(focus_x, 3),
+            "focus_y": round(focus_y, 3),
+            "easing": "ease",
+        }
+        index = 0
+        while (
+            index < len(self._keyframes)
+            and float(self._keyframes[index]["percent"]) < new_frame["percent"]
+        ):
+            index += 1
+        self._keyframes.insert(index, new_frame)
+        self._selected_keyframe = index
+        self._sync_keyframe_controls()
+
+    def _on_remove_keyframe(self) -> None:
+        if len(self._keyframes) <= 2:
+            return
+        index = max(0, min(len(self._keyframes) - 1, self._selected_keyframe))
+        del self._keyframes[index]
+        self._selected_keyframe = min(index, len(self._keyframes) - 1)
+        self._sync_keyframe_controls()
 
     def hideEvent(self, event):
         self._pause_preview()
@@ -1154,7 +1613,7 @@ class QuestionEditorDialog(QDialog):
         for key in (
             "image", "audio", "video", "url",
             "pixel_size", "duration", "start_zoom", "end_zoom",
-            "focus_x", "focus_y",
+            "focus_x", "focus_y", "keyframes",
         ):
             d.pop(key, None)
         if qtype in (
@@ -1172,10 +1631,16 @@ class QuestionEditorDialog(QDialog):
             d["duration"] = float(self.duration_spin.value())
         if qtype == "zoom_image":
             d["duration"] = float(self.duration_spin.value())
-            d["start_zoom"] = float(self.start_zoom_spin.value())
-            d["end_zoom"] = float(self.end_zoom_spin.value())
-            d["focus_x"] = round(float(self.focus_x), 3)
-            d["focus_y"] = round(float(self.focus_y), 3)
+            d["keyframes"] = [
+                {
+                    "percent": round(float(frame["percent"]), 3),
+                    "zoom": round(float(frame["zoom"]), 3),
+                    "focus_x": round(float(frame["focus_x"]), 3),
+                    "focus_y": round(float(frame["focus_y"]), 3),
+                    "easing": str(frame.get("easing", "ease")),
+                }
+                for frame in self._keyframes
+            ]
         return d
 
     def validate_collected(self, d: dict) -> list[str]:
@@ -1198,19 +1663,59 @@ class QuestionEditorDialog(QDialog):
                     "or spotify:"
                 )
         if d["type"] == "zoom_image":
-            if not (d.get("start_zoom", 0) > d.get("end_zoom", 0) >= 1.0):
-                errs.append("Zoom requires start zoom > end zoom >= 1.0.")
-            for key in ("focus_x", "focus_y"):
-                if key not in d:
-                    continue
-                value = d[key]
-                if (
-                    not isinstance(value, (int, float))
-                    or isinstance(value, bool)
-                    or not math.isfinite(value)
-                    or not (0.0 <= float(value) <= 1.0)
-                ):
-                    errs.append(f"{key} must be between 0 and 1.")
+            frames = d.get("keyframes")
+            if not isinstance(frames, list) or len(frames) < 2:
+                errs.append("Zoom needs at least 2 keyframes.")
+            else:
+                previous: float | None = None
+                for index, frame in enumerate(frames):
+                    if not isinstance(frame, dict):
+                        errs.append(f"Keyframe {index + 1} is invalid.")
+                        continue
+                    percent = frame.get("percent")
+                    if (
+                        not isinstance(percent, (int, float))
+                        or isinstance(percent, bool)
+                        or not math.isfinite(percent)
+                        or not (0.0 <= float(percent) <= 100.0)
+                    ):
+                        errs.append(
+                            "Keyframe times must be between 0 and 100%."
+                        )
+                    elif previous is not None and float(percent) <= previous:
+                        errs.append(
+                            "Keyframe times must be in ascending order."
+                        )
+                    if (
+                        isinstance(percent, (int, float))
+                        and not isinstance(percent, bool)
+                        and math.isfinite(percent)
+                    ):
+                        previous = float(percent)
+                    zoom = frame.get("zoom")
+                    if (
+                        not isinstance(zoom, (int, float))
+                        or isinstance(zoom, bool)
+                        or not math.isfinite(zoom)
+                        or float(zoom) < 1.0
+                    ):
+                        errs.append("Keyframe zoom must be at least 1.")
+                    for key in ("focus_x", "focus_y"):
+                        value = frame.get(key)
+                        if (
+                            not isinstance(value, (int, float))
+                            or isinstance(value, bool)
+                            or not math.isfinite(value)
+                            or not (0.0 <= float(value) <= 1.0)
+                        ):
+                            errs.append(f"{key} must be between 0 and 1.")
+                    if str(frame.get("easing", "ease")) not in (
+                        "ease",
+                        "linear",
+                    ):
+                        errs.append(
+                            "Keyframe easing must be ease or linear."
+                        )
         if d["type"] in ("pixel_image", "zoom_image") and d.get("duration", 0) <= 0:
             errs.append("Reveal duration must be greater than 0.")
         return errs

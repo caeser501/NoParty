@@ -69,6 +69,62 @@ _SPOTIFY_KINDS = {
 }
 
 
+def _zoom_eased_progress(progress: float, easing: str) -> float:
+    u = max(0.0, min(1.0, float(progress)))
+    if easing == "linear":
+        return u
+    return u * u * (3.0 - 2.0 * u)
+
+
+def sample_zoom_keyframes(
+    keyframes: list[dict], progress: float
+) -> tuple[float, float, float] | None:
+    """Return ``(zoom, focus_x, focus_y)`` at normalized playback progress.
+
+    ``keyframes`` use percent (0..100) and must be sorted by percent. Each
+    keyframe's ``easing`` controls the segment leaving it toward the next one.
+    Progress before the first or after the last keyframe holds that keyframe.
+    """
+    frames = [k for k in (keyframes or []) if isinstance(k, dict)]
+    if not frames:
+        return None
+    p = max(0.0, min(1.0, float(progress))) * 100.0
+    first = frames[0]
+    if p <= float(first["percent"]):
+        return (
+            max(1.0, float(first["zoom"])),
+            float(first["focus_x"]),
+            float(first["focus_y"]),
+        )
+    last = frames[-1]
+    if p >= float(last["percent"]):
+        return (
+            max(1.0, float(last["zoom"])),
+            float(last["focus_x"]),
+            float(last["focus_y"]),
+        )
+    for a, b in zip(frames, frames[1:]):
+        ta = float(a["percent"])
+        tb = float(b["percent"])
+        if ta <= p <= tb:
+            span = max(1e-9, tb - ta)
+            u = (p - ta) / span
+            u = _zoom_eased_progress(u, str(a.get("easing", "ease")))
+            zoom = float(a["zoom"]) + (float(b["zoom"]) - float(a["zoom"])) * u
+            fx = float(a["focus_x"]) + (
+                float(b["focus_x"]) - float(a["focus_x"])
+            ) * u
+            fy = float(a["focus_y"]) + (
+                float(b["focus_y"]) - float(a["focus_y"])
+            ) * u
+            return max(1.0, zoom), fx, fy
+    return (
+        max(1.0, float(last["zoom"])),
+        float(last["focus_x"]),
+        float(last["focus_y"]),
+    )
+
+
 def render_effect_frame(
     full: QPixmap,
     target,
@@ -80,6 +136,7 @@ def render_effect_frame(
     end_zoom: float = 1.0,
     focus_x: float = 0.5,
     focus_y: float = 0.5,
+    keyframes: list[dict] | None = None,
 ) -> QPixmap:
     """Render one pixelation/zoom frame at an exact target size.
 
@@ -111,14 +168,21 @@ def render_effect_frame(
             Qt.TransformationMode.FastTransformation,
         )
 
-    z0 = max(1.0, float(start_zoom))
-    z1 = max(1.0, float(end_zoom))
-    zoom = z0 + (z1 - z0) * t
+    sampled = sample_zoom_keyframes(keyframes, t) if keyframes else None
+    if sampled is not None:
+        zoom, fx, fy = sampled
+        zoom = max(1.0, float(zoom))
+    else:
+        z0 = max(1.0, float(start_zoom))
+        z1 = max(1.0, float(end_zoom))
+        zoom = z0 + (z1 - z0) * t
+        fx = float(focus_x)
+        fy = float(focus_y)
     iw, ih = float(full.width()), float(full.height())
     sw = max(1.0, min(iw, iw / zoom))
     sh = max(1.0, min(ih, ih / zoom))
-    fx = max(0.0, min(1.0, float(focus_x)))
-    fy = max(0.0, min(1.0, float(focus_y)))
+    fx = max(0.0, min(1.0, fx))
+    fy = max(0.0, min(1.0, fy))
     cx = min(max(fx * iw, sw / 2.0), iw - sw / 2.0)
     cy = min(max(fy * ih, sh / 2.0), ih - sh / 2.0)
     source = QRectF(cx - sw / 2.0, cy - sh / 2.0, sw, sh)
@@ -1311,6 +1375,7 @@ class QuestionMediaWidget(QWidget):
             end_zoom=getattr(q, "end_zoom", 1.0),
             focus_x=getattr(q, "focus_x", 0.5),
             focus_y=getattr(q, "focus_y", 0.5),
+            keyframes=getattr(q, "keyframes", None),
         )
         self._image_label.setPixmap(frame)
 

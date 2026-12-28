@@ -58,10 +58,13 @@ folder; see :data:`QUESTION_TYPES`):
   - ``pixel_image``       - ``image`` (required); optional ``pixel_size``
     (starting block size in px, >= 2, default 40) and ``duration``
     (seconds for the full reveal, default 12).
-  - ``zoom_image``        - ``image`` (required); optional ``start_zoom``
-    (> ``end_zoom``, default 6), ``end_zoom`` (>= 1, default 1),
-    ``duration`` (default 12), and normalized focus point
+  - ``zoom_image``        - ``image`` (required); optional legacy
+    ``start_zoom`` (> ``end_zoom``, default 6), ``end_zoom`` (>= 1,
+    default 1), ``duration`` (default 12), and normalized focus point
     ``focus_x`` / ``focus_y`` (0..1, default 0.5 = image centre).
+    Alternatively ``keyframes`` holds two or more objects with
+    ``percent`` (0..100), ``zoom`` (>= 1), ``focus_x`` / ``focus_y``
+    (0..1), and optional ``easing`` (``ease`` or ``linear``).
   - ``video``             - ``video`` (required).
   - ``audio``             - ``audio`` (required at authoring time, but a
     missing audio file is only a *warning* so sessions still load).
@@ -116,6 +119,9 @@ QUESTION_TYPES = (
 #: question fields that hold media paths relative to the session folder
 _MEDIA_FIELDS = ("image", "video", "audio")
 
+#: easing modes accepted on zoom_image keyframes
+ZOOM_EASINGS = ("ease", "linear")
+
 
 class SessionError(Exception):
     """Raised when a session folder/JSON is missing or invalid.
@@ -156,8 +162,9 @@ class Question:
     duration: float = 12.0  # pixel_image/zoom_image: reveal time in seconds
     start_zoom: float = 6.0  # zoom_image
     end_zoom: float = 1.0  # zoom_image
-    focus_x: float = 0.5  # zoom_image: normalized start focus (0..1)
-    focus_y: float = 0.5  # zoom_image: normalized start focus (0..1)
+    focus_x: float = 0.5  # zoom_image legacy: normalized start focus (0..1)
+    focus_y: float = 0.5  # zoom_image legacy: normalized start focus (0..1)
+    keyframes: list[dict] = field(default_factory=list)  # zoom_image timeline
 
     def media_path(self, session: "Session", which: str) -> Path | None:
         """Absolute path of the ``which`` media file, or None if unset."""
@@ -240,6 +247,14 @@ class Session:
 
 def _is_str(value) -> bool:
     return isinstance(value, str) and value.strip() != ""
+
+
+def _is_finite_number(value) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def validate_session(data) -> list[str]:
@@ -345,6 +360,57 @@ def validate_session(data) -> list[str]:
     return errors
 
 
+def _validate_zoom_keyframes(keyframes, where: str) -> list[str]:
+    if not isinstance(keyframes, list) or len(keyframes) < 2:
+        return [f"{where}: 'keyframes' must be a list of at least 2 keyframes"]
+    errors: list[str] = []
+    allowed = {"percent", "zoom", "focus_x", "focus_y", "easing"}
+    prev_percent: float | None = None
+    for index, keyframe in enumerate(keyframes):
+        kwhere = f"{where}.keyframes[{index}]"
+        if not isinstance(keyframe, dict):
+            errors.append(f"{kwhere}: must be an object")
+            prev_percent = None
+            continue
+        for key in keyframe:
+            if key not in allowed:
+                errors.append(f"{kwhere}: unknown field {key!r}")
+        for key in ("percent", "zoom", "focus_x", "focus_y"):
+            if key not in keyframe:
+                errors.append(f"{kwhere}: '{key}' is required")
+        if "percent" in keyframe:
+            value = keyframe["percent"]
+            if not _is_finite_number(value) or not (0.0 <= float(value) <= 100.0):
+                errors.append(
+                    f"{kwhere}: 'percent' must be a finite number between 0 and 100"
+                )
+            elif prev_percent is not None and float(value) <= prev_percent:
+                errors.append(
+                    f"{kwhere}: keyframe percent values must be strictly increasing"
+                )
+            if _is_finite_number(value):
+                prev_percent = float(value)
+        if "zoom" in keyframe:
+            value = keyframe["zoom"]
+            if not _is_finite_number(value) or float(value) < 1.0:
+                errors.append(
+                    f"{kwhere}: 'zoom' must be a finite number >= 1.0"
+                )
+        for key in ("focus_x", "focus_y"):
+            if key not in keyframe:
+                continue
+            value = keyframe[key]
+            if not _is_finite_number(value) or not (0.0 <= float(value) <= 1.0):
+                errors.append(
+                    f"{kwhere}: '{key}' must be a finite number between 0 and 1"
+                )
+        if "easing" in keyframe and keyframe["easing"] not in ZOOM_EASINGS:
+            errors.append(
+                f"{kwhere}: 'easing' must be 'ease' or 'linear'"
+            )
+    return errors
+
+
 def _validate_question(q, where: str, question_ids: set) -> list[str]:
     errors: list[str] = []
     if not isinstance(q, dict):
@@ -394,7 +460,9 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
     if qtype in ("pixel_image", "zoom_image"):
         allowed |= {"pixel_size", "duration"}
     if qtype == "zoom_image":
-        allowed |= {"start_zoom", "end_zoom", "focus_x", "focus_y"}
+        allowed |= {
+            "start_zoom", "end_zoom", "focus_x", "focus_y", "keyframes"
+        }
     for key in q:
         if key in ("id", "type", "question", "answer", "boost"):
             continue
@@ -415,34 +483,34 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
             or dur <= 0
         ):
             errors.append(f"{where}: 'duration' must be a finite number > 0")
+    has_keyframes = "keyframes" in q
+    if has_keyframes:
+        errors.extend(_validate_zoom_keyframes(q["keyframes"], where))
     if "start_zoom" in q or "end_zoom" in q:
         sz = q.get("start_zoom", 6.0)
         ez = q.get("end_zoom", 1.0)
-        ok = (
-            isinstance(sz, (int, float))
-            and not isinstance(sz, bool)
-            and isinstance(ez, (int, float))
-            and not isinstance(ez, bool)
-            and math.isfinite(sz)
-            and math.isfinite(ez)
-            and sz > ez
-            and ez >= 1.0
-        )
-        if not ok:
-            errors.append(
+        finite = _is_finite_number(sz) and _is_finite_number(ez)
+        if has_keyframes:
+            ok = finite and sz >= 1.0 and ez >= 1.0
+            message = (
+                f"{where}: zoom requires start_zoom and end_zoom >= 1.0 (got "
+                f"start_zoom={sz!r}, end_zoom={ez!r})"
+            )
+        else:
+            ok = finite and sz > ez and ez >= 1.0
+            message = (
                 f"{where}: zoom requires start_zoom > end_zoom >= 1.0 (got "
                 f"start_zoom={sz!r}, end_zoom={ez!r})"
             )
+        if not ok:
+            errors.append(message)
     if qtype == "zoom_image":
         for key in ("focus_x", "focus_y"):
             if key not in q:
                 continue
             value = q[key]
-            if (
-                not isinstance(value, (int, float))
-                or isinstance(value, bool)
-                or not math.isfinite(value)
-                or not (0.0 <= float(value) <= 1.0)
+            if not _is_finite_number(value) or not (
+                0.0 <= float(value) <= 1.0
             ):
                 errors.append(
                     f"{where}: '{key}' must be a finite number between 0 and 1"
@@ -547,6 +615,16 @@ def build_session(folder: Path, data: dict) -> Session:
                 # values are multiples of 100 * multiplier, so halves only
                 # occur with odd multipliers and are rounded to even.
                 value = round(BASE_VALUES[qi] * multiplier)
+                keyframes = [
+                    {
+                        "percent": float(k["percent"]),
+                        "zoom": float(k["zoom"]),
+                        "focus_x": float(k["focus_x"]),
+                        "focus_y": float(k["focus_y"]),
+                        "easing": str(k.get("easing", "ease")),
+                    }
+                    for k in (q.get("keyframes") or [])
+                ]
                 questions.append(
                     Question(
                         id=q["id"],
@@ -565,6 +643,7 @@ def build_session(folder: Path, data: dict) -> Session:
                         end_zoom=float(q.get("end_zoom", 1.0)),
                         focus_x=float(q.get("focus_x", 0.5)),
                         focus_y=float(q.get("focus_y", 0.5)),
+                        keyframes=keyframes,
                     )
                 )
             categories.append(Category(name=category_data["name"], questions=questions))
@@ -620,10 +699,22 @@ def session_to_dict(session: Session) -> dict:
                 if q.type == "pixel_image":
                     qd["pixel_size"] = q.pixel_size
                 if q.type == "zoom_image":
-                    qd["start_zoom"] = q.start_zoom
-                    qd["end_zoom"] = q.end_zoom
-                    qd["focus_x"] = q.focus_x
-                    qd["focus_y"] = q.focus_y
+                    if q.keyframes:
+                        qd["keyframes"] = [
+                            {
+                                "percent": float(k["percent"]),
+                                "zoom": float(k["zoom"]),
+                                "focus_x": float(k["focus_x"]),
+                                "focus_y": float(k["focus_y"]),
+                                "easing": str(k.get("easing", "ease")),
+                            }
+                            for k in q.keyframes
+                        ]
+                    else:
+                        qd["start_zoom"] = q.start_zoom
+                        qd["end_zoom"] = q.end_zoom
+                        qd["focus_x"] = q.focus_x
+                        qd["focus_y"] = q.focus_y
                 if q.type in ("video", "audio_video_reveal", "image_video_reveal"):
                     if q.video:
                         qd["video"] = q.video

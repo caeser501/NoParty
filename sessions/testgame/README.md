@@ -52,7 +52,7 @@ directly on it:
 
 - **Pixelation** starts at `pixel_size` px blocks and shrinks to clear over
   `duration` seconds.
-- **Zoom** starts at `start_zoom` and zooms out to `end_zoom` over `duration`
+- **Zoom** uses the legacy `start_zoom`/`end_zoom` fallback here and zooms out to `end_zoom` over `duration`
   seconds.
 - **Any buzz** freezes video/audio/effects at their current frame immediately;
   judging (or the host Pause/Resume) continues from there.

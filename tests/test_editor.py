@@ -69,13 +69,112 @@ class TestSerialization:
         assert [
             (q.id, q.type, q.question, q.answer, q.boost, q.image, q.audio,
              q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom,
-             q.focus_x, q.focus_y)
+             q.focus_x, q.focus_y, q.keyframes)
             for q in orig_qs
         ] == [
             (q.id, q.type, q.question, q.answer, q.boost, q.image, q.audio,
              q.video, q.url, q.pixel_size, q.duration, q.start_zoom, q.end_zoom,
-             q.focus_x, q.focus_y)
+             q.focus_x, q.focus_y, q.keyframes)
             for q in new_qs
+        ]
+
+    def test_zoom_keyframes_roundtrip_and_preserve_easing(self, tmp_path):
+        media_dir = tmp_path / "media"
+        media_dir.mkdir()
+        (media_dir / "zoom.png").write_bytes(b"img")
+        data = {
+            "schema_version": 1,
+            "name": "Zoom Keyframes",
+            "teams": [{"id": "team-1", "name": "Team 1"}],
+            "boards": [
+                {
+                    "id": "board-1",
+                    "name": "Board 1",
+                    "multiplier": 1.0,
+                    "categories": [
+                        {
+                            "name": f"Category {ci + 1}",
+                            "questions": [
+                                {
+                                    "id": f"b1c{ci}q{qi}",
+                                    "type": "text",
+                                    "question": "Q?",
+                                    "answer": "A",
+                                }
+                                for qi in range(5)
+                            ],
+                        }
+                        for ci in range(5)
+                    ],
+                }
+            ],
+            "final_jeopardy": {
+                "category": "Final",
+                "question": "Q?",
+                "answer": "A",
+            },
+        }
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question.update({
+            "type": "zoom_image",
+            "image": "media/zoom.png",
+            "duration": 12.0,
+            "keyframes": [
+                {
+                    "percent": 0,
+                    "zoom": 8.0,
+                    "focus_x": 0.2,
+                    "focus_y": 0.3,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 40,
+                    "zoom": 3.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                    "easing": "linear",
+                },
+                {
+                    "percent": 100,
+                    "zoom": 1.0,
+                    "focus_x": 0.8,
+                    "focus_y": 0.7,
+                },
+            ],
+        })
+        assert validate_session(data) == []
+        write_session_json(tmp_path, data)
+        loaded = load_session(tmp_path)
+        q = loaded.boards[0].categories[0].questions[0]
+        assert [frame["percent"] for frame in q.keyframes] == [0.0, 40.0, 100.0]
+        assert q.keyframes[0]["easing"] == "ease"
+        assert q.keyframes[1]["easing"] == "linear"
+        assert q.keyframes[2]["easing"] == "ease"
+        out = session_to_dict(loaded)
+        out_q = out["boards"][0]["categories"][0]["questions"][0]
+        assert "start_zoom" not in out_q
+        assert out_q["keyframes"] == [
+            {
+                "percent": 0.0,
+                "zoom": 8.0,
+                "focus_x": 0.2,
+                "focus_y": 0.3,
+                "easing": "ease",
+            },
+            {
+                "percent": 40.0,
+                "zoom": 3.0,
+                "focus_x": 0.5,
+                "focus_y": 0.5,
+                "easing": "linear",
+            },
+            {
+                "percent": 100.0,
+                "zoom": 1.0,
+                "focus_x": 0.8,
+                "focus_y": 0.7,
+                "easing": "ease",
+            },
         ]
 
     def test_write_session_json_rejects_invalid_data(self, tmp_path):
@@ -158,16 +257,17 @@ class TestQuestionEditor:
         assert dlg.audio_row.isHidden()
         assert not dlg.pixel_size_spin.isHidden()
         assert not dlg.duration_spin.isHidden()
-        assert dlg.start_zoom_spin.isHidden()
         assert not dlg.effect_editor.isHidden()
         assert dlg.focus_panel.isHidden()
 
         dlg.type_combo.setCurrentText("zoom_image")
-        assert not dlg.start_zoom_spin.isHidden()
-        assert not dlg.end_zoom_spin.isHidden()
         assert dlg.pixel_size_spin.isHidden()
         assert not dlg.effect_editor.isHidden()
         assert not dlg.focus_panel.isHidden()
+        assert not dlg.keyframe_timeline.isHidden()
+        assert not dlg.keyframe_time_spin.isHidden()
+        assert not dlg.keyframe_zoom_spin.isHidden()
+        assert not dlg.keyframe_easing_combo.isHidden()
 
         dlg.type_combo.setCurrentText("audio_video_reveal")
         assert not dlg.audio_row.isHidden()
@@ -264,8 +364,13 @@ class TestQuestionEditor:
             },
             tmp_path,
         )
-        assert zd.start_zoom_spin.value() == 60.0
-        assert zd.end_zoom_spin.value() == 1.0
+        assert len(zd._keyframes) == 2
+        assert zd.keyframe_zoom_spin.value() == 60.0
+        zd._on_keyframe_selected(1)
+        assert zd.keyframe_zoom_spin.value() == 1.0
+        collected = zd.collect()
+        assert collected["keyframes"][0]["zoom"] == 60.0
+        assert zd.validate_collected(collected) == []
         zd.deleteLater()
 
         sd = SessionEditorDialog(new_session_data("S"), tmp_path)
@@ -294,6 +399,40 @@ class TestQuestionEditor:
         assert "duration" not in d
         dlg.deleteLater()
 
+        zoom_dlg = QuestionEditorDialog(
+            {
+                "id": "q2",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/pic.png",
+                "duration": 5.0,
+                "keyframes": [
+                    {
+                        "percent": 0,
+                        "zoom": 4.0,
+                        "focus_x": 0.2,
+                        "focus_y": 0.3,
+                        "easing": "ease",
+                    },
+                    {
+                        "percent": 100,
+                        "zoom": 1.0,
+                        "focus_x": 0.5,
+                        "focus_y": 0.5,
+                        "easing": "ease",
+                    },
+                ],
+            },
+            tmp_path,
+        )
+        zoom_dlg.type_combo.setCurrentText("text")
+        dropped = zoom_dlg.collect()
+        assert "image" not in dropped
+        assert "duration" not in dropped
+        assert "keyframes" not in dropped
+        zoom_dlg.deleteLater()
+
     def test_validation_reports_missing_and_bad_values(self, qapp, tmp_path, monkeypatch):
         warnings = []
         monkeypatch.setattr(
@@ -304,14 +443,24 @@ class TestQuestionEditor:
             tmp_path,
         )
         dlg.type_combo.setCurrentText("zoom_image")
-        dlg.start_zoom_spin.setValue(2.0)
-        dlg.end_zoom_spin.setValue(5.0)
         errs = dlg.validate_collected(dlg.collect())
         assert any("image" in e for e in errs)
-        assert any("zoom" in e.lower() for e in errs)
         bad_focus = dlg.collect()
-        bad_focus["focus_x"] = 1.2
+        bad_focus["keyframes"][0]["focus_x"] = 1.2
         assert any("focus_x" in e for e in dlg.validate_collected(bad_focus))
+        bad_time = dlg.collect()
+        bad_time["keyframes"][1]["percent"] = 0.0
+        assert any(
+            "ascending" in e for e in dlg.validate_collected(bad_time)
+        )
+        bad_zoom = dlg.collect()
+        bad_zoom["keyframes"][0]["zoom"] = 0.5
+        assert any("zoom" in e.lower() for e in dlg.validate_collected(bad_zoom))
+        bad_easing = dlg.collect()
+        bad_easing["keyframes"][0]["easing"] = "bounce"
+        assert any(
+            "easing" in e.lower() for e in dlg.validate_collected(bad_easing)
+        )
         dlg._on_save()  # shows warning, does not accept
         assert warnings
         assert dlg.result() == 0
@@ -385,8 +534,9 @@ class TestQuestionEditor:
             f"{int(round(dlg.focus_y * 100))}%"
         )
         collected = dlg.collect()
-        assert collected["focus_x"] == dlg.focus_x
-        assert collected["focus_y"] == dlg.focus_y
+        assert collected["keyframes"][0]["focus_x"] == dlg.focus_x
+        assert collected["keyframes"][0]["focus_y"] == dlg.focus_y
+        assert "focus_x" not in collected
         assert dlg.validate_collected(collected) == []
 
         dlg.focus_reset_btn.click()
@@ -406,6 +556,128 @@ class TestQuestionEditor:
         qapp.processEvents()
         assert dlg._preview_playing is False
         assert not dlg._preview_timer.isActive()
+        dlg.close()
+        dlg.deleteLater()
+
+    def test_zoom_keyframe_timeline_inspector_and_serialization(
+        self, qapp, tmp_path
+    ):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtGui import QColor, QPixmap
+        from PyQt6.QtTest import QTest
+
+        session_dir = tmp_path / "zoom-keyframe-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(200, 100)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "zoom.png"))
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-kf",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "start_zoom": 4.0,
+                "end_zoom": 1.0,
+                "focus_x": 0.2,
+                "focus_y": 0.3,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        QTest.qWait(30)
+        assert len(dlg._keyframes) == 2
+        assert dlg.keyframe_title_label.text() == "Keyframe 1 of 2"
+        assert dlg.keyframe_easing_combo.isEnabled()
+        assert not dlg.keyframe_remove_btn.isEnabled()
+        assert dlg.keyframe_time_spin.suffix() == " s"
+        assert dlg.keyframe_time_spin.value() == pytest.approx(0.0)
+        assert dlg.keyframe_zoom_spin.value() == pytest.approx(4.0)
+
+        dlg.preview_slider.setValue(500)
+        qapp.processEvents()
+        assert dlg._preview_progress == pytest.approx(0.5)
+        dlg.keyframe_add_btn.click()
+        qapp.processEvents()
+        assert len(dlg._keyframes) == 3
+        assert dlg._selected_keyframe == 1
+        inserted = dlg._keyframes[1]
+        assert inserted["percent"] == pytest.approx(50.0, abs=0.01)
+        assert inserted["zoom"] == pytest.approx(2.5, abs=0.02)
+        assert inserted["focus_x"] == pytest.approx(0.2, abs=0.02)
+        assert inserted["focus_y"] == pytest.approx(0.3, abs=0.02)
+        assert inserted["easing"] == "ease"
+        assert dlg.keyframe_title_label.text() == "Keyframe 2 of 3"
+        assert dlg.keyframe_remove_btn.isEnabled()
+        assert dlg.keyframe_easing_combo.isEnabled()
+
+        dlg.keyframe_zoom_spin.setValue(3.0)
+        qapp.processEvents()
+        assert dlg._keyframes[1]["zoom"] == pytest.approx(3.0)
+        linear_index = dlg.keyframe_easing_combo.findData("linear")
+        assert linear_index >= 0
+        dlg.keyframe_easing_combo.setCurrentIndex(linear_index)
+        qapp.processEvents()
+        assert dlg._keyframes[1]["easing"] == "linear"
+
+        rect = dlg.focus_picker._image_rect()
+        assert not rect.isEmpty()
+        point = QPoint(
+            int(round(rect.x() + rect.width() * 0.75)),
+            int(round(rect.y() + rect.height() * 0.25)),
+        )
+        QTest.mouseClick(
+            dlg.focus_picker, Qt.MouseButton.LeftButton, pos=point
+        )
+        qapp.processEvents()
+        assert dlg._keyframes[1]["focus_x"] == pytest.approx(0.75, abs=0.03)
+        assert dlg._keyframes[1]["focus_y"] == pytest.approx(0.25, abs=0.03)
+        assert dlg._keyframes[0]["focus_x"] == pytest.approx(0.2, abs=0.001)
+
+        dlg.keyframe_time_spin.setValue(7.5)
+        qapp.processEvents()
+        assert dlg._keyframes[1]["percent"] == pytest.approx(75.0, abs=0.01)
+
+        timeline = dlg.keyframe_timeline
+        marker_x = timeline._marker_x(0)
+        QTest.mouseClick(
+            timeline,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(int(round(marker_x)), timeline.rect().center().y()),
+        )
+        qapp.processEvents()
+        assert dlg._selected_keyframe == 0
+        assert dlg.keyframe_title_label.text() == "Keyframe 1 of 3"
+        assert dlg.keyframe_easing_combo.isEnabled()
+
+        dlg._on_keyframe_selected(2)
+        qapp.processEvents()
+        assert dlg.keyframe_title_label.text() == "Keyframe 3 of 3"
+        assert not dlg.keyframe_easing_combo.isEnabled()
+
+        dlg._on_keyframe_selected(1)
+        dlg._on_keyframe_moved(1, 100.0)
+        qapp.processEvents()
+        assert dlg._keyframes[1]["percent"] == pytest.approx(99.9, abs=0.01)
+
+        dlg.keyframe_remove_btn.click()
+        qapp.processEvents()
+        assert len(dlg._keyframes) == 2
+        assert not dlg.keyframe_remove_btn.isEnabled()
+        assert dlg.keyframe_title_label.text() == "Keyframe 2 of 2"
+
+        dlg._on_keyframe_selected(0)
+        dlg.keyframe_zoom_spin.setValue(6.0)
+        qapp.processEvents()
+        collected = dlg.collect()
+        assert "start_zoom" not in collected and "focus_x" not in collected
+        assert collected["keyframes"][0]["zoom"] == pytest.approx(6.0)
+        assert collected["keyframes"][0]["percent"] == pytest.approx(0.0)
+        assert collected["keyframes"][1]["percent"] == pytest.approx(100.0)
+        assert dlg.validate_collected(collected) == []
         dlg.close()
         dlg.deleteLater()
 

@@ -158,7 +158,7 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 - **Final Question** runs manually: captains submit wagers (capped by score, up to 1000 when negative) and answers, then the host starts review and judges teams in ascending score order to reach a winner or tie.
 - Host-driven board advance: after the last question on a board, the host chooses **Next board** or **Start Final Question**; boards can also be skipped/reordered in the lobby.
 - **Settings…** dialog during play updates upcoming/current board multipliers dynamically and can skip future boards.
-- Lobby session picker, host panel score adjustments, and the built-in session editor (with live effect previews, timeline scrubbing, and a zoom-start focus map) are included; for the detailed host checklist see [`docs/manual-checklist.md`](docs/manual-checklist.md) and the wire format in [`docs/buzzer-protocol.md`](docs/buzzer-protocol.md).
+- Lobby session picker, host panel score adjustments, and the built-in session editor (with live effect previews, timeline scrubbing, and a zoom keyframe timeline/inspector plus focus-path map with ease or linear segments) are included; for the detailed host checklist see [`docs/manual-checklist.md`](docs/manual-checklist.md) and the wire format in [`docs/buzzer-protocol.md`](docs/buzzer-protocol.md).
 
 ## Assets and license
 
@@ -172,4 +172,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **383 tests** (verified passing in this checkout).
+Current suite: **390 tests** (verified passing in this checkout).

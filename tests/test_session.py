@@ -293,6 +293,111 @@ class TestValidationFailures:
         })
         assert_rejected(tmp_path, wrong_type, "unknown field 'focus_x'")
 
+    def test_zoom_keyframes_load_roundtrip_and_allow_zoom_in(self, tmp_path):
+        media_dir = tmp_path / "media"
+        media_dir.mkdir()
+        (media_dir / "x.png").write_bytes(b"x")
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question.update({
+            "type": "zoom_image",
+            "image": "media/x.png",
+            "duration": 8.0,
+            "keyframes": [
+                {
+                    "percent": 0,
+                    "zoom": 1.0,
+                    "focus_x": 0.2,
+                    "focus_y": 0.3,
+                    "easing": "linear",
+                },
+                {
+                    "percent": 60,
+                    "zoom": 4.0,
+                    "focus_x": 0.6,
+                    "focus_y": 0.7,
+                    "easing": "ease",
+                },
+                {
+                    "percent": 100,
+                    "zoom": 2.0,
+                    "focus_x": 0.5,
+                    "focus_y": 0.5,
+                },
+            ],
+        })
+        write_session(tmp_path, data)
+        loaded = load_session(tmp_path)
+        q = loaded.boards[0].categories[0].questions[0]
+        assert [f["percent"] for f in q.keyframes] == [0.0, 60.0, 100.0]
+        assert [f["zoom"] for f in q.keyframes] == [1.0, 4.0, 2.0]
+        assert q.keyframes[0]["easing"] == "linear"
+        assert q.keyframes[2]["easing"] == "ease"
+        out = session_to_dict(loaded)
+        qd = out["boards"][0]["categories"][0]["questions"][0]
+        assert qd["keyframes"] == q.keyframes
+        assert "start_zoom" not in qd and "focus_x" not in qd
+
+    def test_zoom_keyframe_validation_errors(self, tmp_path):
+        def with_keyframes(keyframes):
+            data = minimal_session_data()
+            q = data["boards"][0]["categories"][0]["questions"][0]
+            q.update({
+                "type": "zoom_image",
+                "image": "media/x.png",
+                "keyframes": keyframes,
+            })
+            return data
+
+        good = lambda **overrides: {
+            "percent": 0,
+            "zoom": 4.0,
+            "focus_x": 0.5,
+            "focus_y": 0.5,
+            **overrides,
+        }
+        assert_rejected(tmp_path, with_keyframes([good()]), "at least 2")
+        assert_rejected(
+            tmp_path,
+            with_keyframes([good(percent=50), good(percent=50)]),
+            "strictly increasing",
+        )
+        assert_rejected(
+            tmp_path,
+            with_keyframes([good(percent=0), good(percent=101)]),
+            "percent",
+        )
+        assert_rejected(
+            tmp_path,
+            with_keyframes([good(zoom=0.5), good(percent=100)]),
+            "zoom",
+        )
+        assert_rejected(
+            tmp_path,
+            with_keyframes([good(focus_x=1.5), good(percent=100)]),
+            "focus_x",
+        )
+        assert_rejected(
+            tmp_path,
+            with_keyframes([good(easing="bounce"), good(percent=100)]),
+            "easing",
+        )
+        assert_rejected(
+            tmp_path,
+            with_keyframes([good(extra=1), good(percent=100)]),
+            "unknown field 'extra'",
+        )
+        wrong_type = minimal_session_data()
+        q = wrong_type["boards"][0]["categories"][0]["questions"][0]
+        q.update({
+            "type": "pixel_image",
+            "image": "media/x.png",
+            "keyframes": [good(), good(percent=100)],
+        })
+        assert_rejected(
+            tmp_path, wrong_type, "unknown field 'keyframes'"
+        )
+
     def test_pixel_size_below_two(self, tmp_path):
         data = minimal_session_data()
         question = data["boards"][0]["categories"][0]["questions"][0]
