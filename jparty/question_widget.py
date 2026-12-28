@@ -698,6 +698,9 @@ class QuestionWidget(QWidget):
         self._shown_question = None
         self._answer_shown = False
         self._scale = 1.0
+        self._boost_active = False
+        self._boost_badge_ready = False
+        self._boost_badge_width = 0
 
         root = QVBoxLayout(self)
         if theme.is_fusion():
@@ -726,7 +729,8 @@ class QuestionWidget(QWidget):
         self.boost_badge = QLabel("BOOST")
         self.boost_badge.setObjectName("boostBadge")
         self.boost_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.boost_badge.hide()
+        if not theme.is_fusion():
+            self.boost_badge.hide()
         header_lay.addStretch(1)
         if theme.is_fusion():
             self.stage_pill = StagePill(theme.CORAL)
@@ -795,7 +799,9 @@ class QuestionWidget(QWidget):
         self.status_label.setObjectName("statusLabel")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setWordWrap(True)
-        self.status_label.hide()
+        # Always keep one status line in the layout so showing Correct/Wrong
+        # cannot shrink the card above it.
+        self.status_label.setFixedHeight(self._status_line_height(1.0))
         root.addSpacing(6)
         root.addWidget(self.status_label)
 
@@ -829,6 +835,65 @@ class QuestionWidget(QWidget):
     # ------------------------------------------------------------------
     # slots
     # ------------------------------------------------------------------
+
+    def _status_line_height(self, scale: float) -> int:
+        px = max(1, int(round(28 * scale)))
+        metrics = QFontMetrics(theme.display_font(px))
+        return max(1, max(metrics.height(), metrics.lineSpacing()))
+
+    def _fusion_boost_badge_style(self, active: bool, scale: float) -> str:
+        px = int(round(16 * scale))
+        pad_v = int(round(4 * scale))
+        pad_h = int(round(10 * scale))
+        if active:
+            colors = (
+                f"background: {theme.YELLOW}; color: {theme.INK};"
+                f" border: 3px solid {theme.INK};"
+            )
+        else:
+            colors = (
+                "background: transparent; color: transparent;"
+                " border: 3px solid transparent;"
+            )
+        return (
+            f"{colors} padding: {pad_v}px {pad_h}px;"
+            f" font-size: {px}px; font-weight: 700;"
+        )
+
+    def _sync_boost_badge(self, active: bool, *, force: bool = False) -> None:
+        active = bool(active)
+        if not force and self._boost_badge_ready and active == self._boost_active:
+            return
+        self._boost_active = active
+        self._boost_badge_ready = True
+        if theme.is_fusion():
+            # Reserve the badge width inside the centred header pill so
+            # cancelling a boost cannot re-centre the category/value readouts.
+            self.boost_badge.setText("BOOST")
+            self.boost_badge.setStyleSheet(
+                self._fusion_boost_badge_style(True, self._scale)
+            )
+            self.boost_badge.ensurePolished()
+            width = max(
+                self.boost_badge.sizeHint().width(),
+                self.boost_badge.minimumSizeHint().width(),
+            )
+            self._boost_badge_width = max(1, width)
+            self.boost_badge.setFixedWidth(self._boost_badge_width)
+            self.boost_badge.setStyleSheet(
+                self._fusion_boost_badge_style(active, self._scale)
+            )
+            if not active:
+                self.boost_badge.setText("")
+            self.boost_badge.show()
+            return
+        self._boost_badge_width = 0
+        if active:
+            self.boost_badge.setText("BOOST")
+            self.boost_badge.show()
+        else:
+            self.boost_badge.setText("")
+            self.boost_badge.hide()
 
     def set_scale(self, scale: float):
         self._scale = scale
@@ -871,11 +936,6 @@ class QuestionWidget(QWidget):
                 f" padding: {int(round(3 * scale))}px {int(round(14 * scale))}px;"
                 f" font-size: {int(round(30 * scale))}px; font-weight: 700;"
             )
-            self.boost_badge.setStyleSheet(
-                f"background: {theme.YELLOW}; color: {theme.INK}; border: 3px solid {theme.INK};"
-                f" padding: {int(round(4 * scale))}px {int(round(10 * scale))}px;"
-                f" font-size: {int(round(16 * scale))}px; font-weight: 700;"
-            )
             self.status_label.setStyleSheet(
                 f"font-size: {int(round(28 * scale))}px; font-weight: 700;"
             )
@@ -895,6 +955,8 @@ class QuestionWidget(QWidget):
             self.status_label.setStyleSheet(
                 f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
             )
+        self.status_label.setFixedHeight(self._status_line_height(scale))
+        self._sync_boost_badge(self._boost_active, force=True)
         root.invalidate()
 
     def _on_question_selected(self, _question, _board):
@@ -1026,8 +1088,7 @@ class QuestionWidget(QWidget):
             self.question_label.setText("")
             self.answer_label.setText("")
             self.status_label.setText("")
-            self.status_label.hide()
-            self.boost_badge.hide()
+            self._sync_boost_badge(False)
             self.card.reset_front()
             self.card.set_front_color(None)
             self.card.set_front("")
@@ -1045,11 +1106,7 @@ class QuestionWidget(QWidget):
         self.value_label.setText(str(q.value))
 
         # boost badge: a simple pill only
-        if q.boost and not g._boost_cancelled:
-            self.boost_badge.setText("BOOST")
-            self.boost_badge.show()
-        else:
-            self.boost_badge.hide()
+        self._sync_boost_badge(bool(q.boost and not g._boost_cancelled))
 
         # Boost questions stay hidden until the wager is in and the host
         # reveals the question; all other questions are visible immediately.
@@ -1129,7 +1186,6 @@ class QuestionWidget(QWidget):
             status = "Wrong"
             result = "wrong"
         self.status_label.setText(status)
-        self.status_label.setVisible(bool(status))
         self._set_result_property(result)
         self._sync_sticker()
 

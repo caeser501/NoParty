@@ -14,6 +14,7 @@ import pytest
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtMultimedia import QMediaPlayer
 
+from jparty import theme
 from jparty.controller import BuzzerController, Device
 from jparty.final_display import FinalDisplay
 from jparty.game import Game, Phase
@@ -278,7 +279,8 @@ class TestQuestionWidget:
         do_play(game, board_idx)
         game.select_clue(first_clue(game.session, board_index=board_idx, boost=True))
         game.cancel_boost()
-        assert widget.boost_badge.isHidden()
+        assert widget.boost_badge.text() == ""
+        assert widget.boost_badge.isHidden() is (not theme.is_fusion())
         assert game._boost_cancelled is True
         widget.deleteLater()
 

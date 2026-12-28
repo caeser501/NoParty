@@ -220,7 +220,8 @@ class TestStageFlow:
         assert panel._clue_group.isHidden()
         assert display.current_page == "onboarding"
         assert display.stack.currentWidget() is display.onboarding_pages[2]
-        assert display.onboarding_pages[2].progress.isHidden()
+        assert display.onboarding_pages[2].progress.isHidden() is False
+        assert display.onboarding_pages[2].progress.blank is True
         # While testing, host tile clicks / stage jumps cannot consume a clue
         # or leave the test page.
         assert not game.select_clue(text_q)
@@ -411,6 +412,42 @@ class TestBuzzerTestPage:
         assert controller._buzz_test_mode is False
         page.deleteLater()
 
+    def test_progress_slot_stays_stable_for_midgame_buzzer_test(
+        self, setup, qapp
+    ):
+        game, controller, media, _sounds, session = setup
+        page = OnboardingBuzzerPage(game)
+        page.resize(1600, 900)
+        page.show()
+        game.start_onboarding(list(session.boards))
+        game.goto_onboarding(2)
+        page.refresh()
+        qapp.processEvents()
+        assert page.progress.isHidden() is False
+        assert page.progress.blank is False
+        before = (
+            page.title_label.geometry(),
+            page.subtitle_label.geometry(),
+            page.roster.geometry(),
+            page.last_buzz_label.geometry(),
+            page.progress.geometry(),
+        )
+        game.start_game(list(session.boards))
+        assert game.start_buzzer_test()
+        page.refresh()
+        qapp.processEvents()
+        assert page.progress.isHidden() is False
+        assert page.progress.blank is True
+        assert (
+            page.title_label.geometry(),
+            page.subtitle_label.geometry(),
+            page.roster.geometry(),
+            page.last_buzz_label.geometry(),
+            page.progress.geometry(),
+        ) == before
+        game.stop_buzzer_test()
+        page.deleteLater()
+
     def test_buzzer_test_counts_show_on_host_team_cards_only_during_onboarding(
         self, setup, qapp
     ):
@@ -501,6 +538,24 @@ class TestBuzzerTestPage:
         assert welcome.roster._user_labels[(alice.team_id, alice.id)].text() == "Alice"
         welcome.close()
         welcome.deleteLater()
+
+    def test_roster_placeholder_hides_immediately_when_players_join(
+        self, setup, qapp
+    ):
+        game, controller, media, _sounds, session = setup
+        roster = TeamRosterWidget(game)
+        roster.resize(1200, 160)
+        roster.show()
+        qapp.processEvents()
+        team = session.teams[0]
+        placeholder = roster._empty_labels[team.id]
+        assert not placeholder.isHidden()
+        alice = _device(team.id, "Alice")
+        controller.devices[alice.token] = alice
+        game.devices_changed.emit()
+        assert placeholder.isHidden()
+        roster.close()
+        roster.deleteLater()
 
     def test_roster_wraps_and_grows_for_many_players(self, setup, qapp):
         game, controller, media, _sounds, session = setup

@@ -749,7 +749,8 @@ def test_fusion_scoreboard_buzz_tag_does_not_resize_cards(fusion_env):
 
     game, _controller, session, qapp = fusion_env
     board = ScoreBoard(game)
-    board.resize(1400, 220)
+    board.set_scale(1.0)
+    board.resize(1400, 168)
     board.show()
     assert game.start_game([session.boards[0]])
     q = next(
@@ -793,6 +794,11 @@ def test_fusion_scoreboard_buzz_tag_does_not_resize_cards(fusion_env):
         assert board._buzz_tags[tid].height() == before_tags[tid]
     assert board.sizeHint().height() == before_board_hint
     tag = board._buzz_tags[session.teams[0].id]
+    box = board._score_boxes[session.teams[0].id]
+    card = board._cards[session.teams[0].id]
+    box_offset = max(1, int(round(4 * board._scale)))
+    assert tag.y() + tag.height() == box.y() + box.height() - box_offset
+    assert card.height() - (tag.y() + tag.height()) >= 24
     assert not tag.isHidden()
     assert tag.text() == "BUZZED IN \u00b7 ALICE"
     assert all(
@@ -802,6 +808,131 @@ def test_fusion_scoreboard_buzz_tag_does_not_resize_cards(fusion_env):
     )
     board.close()
     board.deleteLater()
+
+
+def test_fusion_question_status_reserves_its_line(fusion_env):
+    from types import SimpleNamespace
+
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    widget = QuestionWidget(game)
+    widget.resize(1400, 700)
+    widget.show()
+    assert game.start_game([session.boards[0]])
+    q = next(
+        clue
+        for cat in session.boards[0].categories
+        for clue in cat.questions
+        if clue.type == "text" and not clue.boost
+    )
+    assert game.select_clue(q)
+    game.confirm_read()
+    QTest.qWait(50)
+    before = (widget.card.geometry(), widget.status_label.geometry())
+    assert widget.status_label.text() == ""
+    assert widget.status_label.isHidden() is False
+
+    game.handle_event(
+        "buzz",
+        {
+            "device": SimpleNamespace(
+                id="dev-status",
+                name="Alice",
+                team_id=session.teams[0].id,
+                captain=False,
+                kicked=False,
+                ws=None,
+            )
+        },
+    )
+    game.resolve_answer(False)
+    QTest.qWait(50)
+    assert widget.status_label.text() == "Wrong"
+    assert (
+        widget.card.geometry(),
+        widget.status_label.geometry(),
+    ) == before
+    widget.close()
+    widget.deleteLater()
+
+
+def test_fusion_boost_badge_cancel_keeps_header_pill_stable(fusion_env):
+    from PyQt6.QtTest import QTest
+
+    game, _controller, session, qapp = fusion_env
+    widget = QuestionWidget(game)
+    widget.resize(1400, 700)
+    widget.show()
+    board = next(
+        board
+        for board in session.boards
+        if any(clue.boost for cat in board.categories for clue in cat.questions)
+    )
+    assert game.start_game([board])
+    clue = next(
+        clue
+        for cat in board.categories
+        for clue in cat.questions
+        if clue.boost
+    )
+    assert game.select_clue(clue)
+    QTest.qWait(50)
+    before = (
+        widget.stage_pill.geometry(),
+        widget.category_label.geometry(),
+        widget.value_label.geometry(),
+        widget.boost_badge.geometry(),
+    )
+    assert widget.boost_badge.text() == "BOOST"
+    game.cancel_boost()
+    qapp.processEvents()
+    assert widget.boost_badge.text() == ""
+    assert not widget.boost_badge.isHidden()
+    assert (
+        widget.stage_pill.geometry(),
+        widget.category_label.geometry(),
+        widget.value_label.geometry(),
+        widget.boost_badge.geometry(),
+    ) == before
+    widget.close()
+    widget.deleteLater()
+
+
+def test_fusion_lobby_roster_height_stable_for_first_four_players(fusion_env):
+    from jparty.controller import Device
+
+    game, controller, session, qapp = fusion_env
+    welcome = WelcomeScreen(game)
+    welcome.set_scale(1.0)
+    welcome.show()
+    qapp.processEvents()
+    before = (
+        welcome.roster.height(),
+        welcome.roster.geometry(),
+        welcome.ticket_panel.geometry(),
+        welcome.qr_panel.geometry(),
+    )
+    team = session.teams[0]
+    for index, name in enumerate(("Alice", "Bob", "Cara", "Dan")):
+        dev = Device(
+            f"dev-roster-{index}",
+            name,
+            f"{name:0<32}"[:32],
+            team.id,
+        )
+        dev.ws = object()
+        controller.devices[dev.token] = dev
+        game.devices_changed.emit()
+        qapp.processEvents()
+        assert (
+            welcome.roster.height(),
+            welcome.roster.geometry(),
+            welcome.ticket_panel.geometry(),
+            welcome.qr_panel.geometry(),
+        ) == before
+    welcome.close()
+    welcome.deleteLater()
 
 
 def test_fusion_tile_controls_respect_media_availability(fusion_env):

@@ -348,11 +348,20 @@ class ScoreBoard(QWidget):
                 int(round(card_min_h * scale))
                 - 2 * int(round(pad_v * scale)),
             )
+            box_h_px = int(round(box_h * scale))
+            box_offset = max(1, int(round((3 if compact else 4) * scale)))
+            # Line the buzz tag's bottom up with the painted score box bottom
+            # so both keep the same visual gap to the card's lower edge.
+            tag_bottom = (inner_h + box_h_px) // 2 - box_offset
+            tag_bottom = max(tag_h, min(inner_h, tag_bottom))
+            bottom_reserve = max(0, inner_h - tag_bottom)
             # Reserve the buzz-tag slot up front so showing it never changes
             # this card's height or pushes the scoreboard/player display.
             name_h = name_line_h * 2
             if not compact:
-                name_h = max(1, min(name_h, inner_h - tag_h))
+                name_h = max(
+                    1, min(name_h, inner_h - tag_h - bottom_reserve)
+                )
             name.setFixedHeight(max(1, name_h))
             self._name_font_px[team.id] = base_name_px
             name_col.addStretch(1)
@@ -369,7 +378,10 @@ class ScoreBoard(QWidget):
             tag.setStyleSheet(self._fusion_tag_style(False, scale))
             tag.setVisible(not compact)
             name_col.addWidget(tag, 0, Qt.AlignmentFlag.AlignLeft)
-            name_col.addStretch(1)
+            if compact:
+                name_col.addStretch(1)
+            else:
+                name_col.addSpacing(bottom_reserve)
             lay.addLayout(name_col, 1)
 
             box = _FusionScoreBox()
@@ -403,6 +415,7 @@ class ScoreBoard(QWidget):
             item = self._layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         self._cards.clear()
         self._name_labels.clear()

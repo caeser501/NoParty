@@ -146,8 +146,10 @@ class TeamRosterWidget(QWidget):
             self.setFixedHeight(0)
             return
         # Keep team boxes visible even before any phone joins (or after the
-        # last player disconnects), with an empty roster placeholder.
-        rows = max(1, (self._max_users + 1) // 2)
+        # last player disconnects), with an empty roster placeholder. Reserve
+        # two rows up front so the third/fourth player joining cannot push the
+        # panels above the roster.
+        rows = max(2, (self._max_users + 1) // 2)
         base = 122 if theme.is_fusion() else 88
         self.setFixedHeight(int(round((base + (rows - 1) * 30) * s)))
 
@@ -205,6 +207,7 @@ class TeamRosterWidget(QWidget):
         desired_ids = {d.id for d in users}
         for dev_id, label in list(existing.items()):
             if dev_id not in desired_ids:
+                label.hide()
                 label.deleteLater()
                 del self._user_labels[(team_id, dev_id)]
                 existing.pop(dev_id, None)
@@ -212,6 +215,7 @@ class TeamRosterWidget(QWidget):
             layout.takeAt(0)
         placeholder = self._empty_labels.pop(team_id, None)
         if placeholder is not None:
+            placeholder.hide()
             placeholder.deleteLater()
         if users:
             cols = 2
@@ -262,6 +266,7 @@ class TeamRosterWidget(QWidget):
             item = self._layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         self._cards.clear()
         self._name_labels.clear()
@@ -561,6 +566,7 @@ class BuzzerTestGrid(QWidget):
         desired_ids = {d.id for d in users}
         for dev_id, label in list(existing.items()):
             if dev_id not in desired_ids:
+                label.hide()
                 label.deleteLater()
                 del self._user_labels[(team_id, dev_id)]
                 existing.pop(dev_id, None)
@@ -568,6 +574,7 @@ class BuzzerTestGrid(QWidget):
             grid.takeAt(0)
         placeholder = self._empty_labels.pop(team_id, None)
         if placeholder is not None:
+            placeholder.hide()
             placeholder.deleteLater()
         s = self._scale
         cols = max(1, self._columns)
@@ -632,6 +639,7 @@ class BuzzerTestGrid(QWidget):
             item = self._layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         self._cards.clear()
         self._user_labels.clear()
@@ -782,8 +790,15 @@ class OnboardingProgress(QWidget):
         super().__init__(parent)
         self.current = current
         self.total = total
+        self.blank = False
         self._scale = 1.0
         self.setFixedSize(120, 18)
+
+    def set_blank(self, blank: bool):
+        blank = bool(blank)
+        if self.blank != blank:
+            self.blank = blank
+            self.update()
 
     def set_scale(self, scale: float):
         self._scale = scale
@@ -791,6 +806,8 @@ class OnboardingProgress(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        if self.blank:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         s = self._scale
@@ -1054,9 +1071,10 @@ class OnboardingBuzzerPage(OnboardingPage):
     def refresh(self):
         from jparty.game import Phase
 
-        # Mid-game Test buzzers reuses this page; hide the onboarding dots so
-        # it doesn't look like a step back through the intro.
-        self.progress.setVisible(self.game.phase is Phase.ONBOARDING)
+        # Mid-game Test buzzers reuses this page; blank the onboarding dots so
+        # it doesn't look like a step back, but keep their layout slot so the
+        # title and roster do not shift.
+        self.progress.set_blank(self.game.phase is not Phase.ONBOARDING)
 
     def _on_test_buzz(self, team_id: str, device_id: str):
         self.roster.flash(team_id, device_id)
