@@ -507,7 +507,8 @@ class TestQuestionEditor:
         assert dlg.preview_canvas._source is not None
         assert dlg.effect_side_panel.width() >= 460
         assert dlg.preview_canvas.width() >= 400
-        assert dlg.preview_canvas.height() >= 250
+        assert dlg.preview_canvas.height() >= 200
+        assert dlg.focus_picker.height() >= 210
         assert (dlg.focus_x, dlg.focus_y) == pytest.approx((0.2, 0.3))
         assert dlg.preview_slider.value() == 0
         assert dlg.preview_time_label.text() == "0.00 / 10.00 s"
@@ -678,6 +679,177 @@ class TestQuestionEditor:
         assert collected["keyframes"][0]["percent"] == pytest.approx(0.0)
         assert collected["keyframes"][1]["percent"] == pytest.approx(100.0)
         assert dlg.validate_collected(collected) == []
+        dlg.close()
+        dlg.deleteLater()
+
+    def test_zoom_playhead_keyboard_double_click_and_accessibility(
+        self, qapp, tmp_path
+    ):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtGui import QColor, QPixmap
+        from PyQt6.QtTest import QTest
+
+        session_dir = tmp_path / "zoom-nav-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(200, 100)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "zoom.png"))
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-kf-nav",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "start_zoom": 4.0,
+                "end_zoom": 1.0,
+                "focus_x": 0.2,
+                "focus_y": 0.3,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        QTest.qWait(30)
+        assert dlg.keyframe_timeline.accessibleName() == "Keyframe timeline"
+        assert dlg.focus_picker.accessibleName()
+        assert dlg.preview_slider.accessibleName()
+        assert dlg.keyframe_time_spin.accessibleName()
+        assert dlg.keyframe_zoom_spin.accessibleName()
+        assert dlg.keyframe_easing_combo.accessibleName()
+        assert (
+            dlg.keyframe_easing_label.buddy() is dlg.keyframe_easing_combo
+        )
+
+        dlg.preview_slider.setValue(500)
+        qapp.processEvents()
+        dlg.keyframe_add_btn.click()
+        qapp.processEvents()
+        assert len(dlg._keyframes) == 3
+        assert dlg._selected_keyframe == 1
+        assert dlg._preview_progress == pytest.approx(0.5)
+
+        timeline = dlg.keyframe_timeline
+        track = timeline._track_rect()
+        y = timeline.rect().center().y()
+        double_x = track.left() + 0.75 * track.width()
+        QTest.mouseDClick(
+            timeline,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(int(round(double_x)), y),
+        )
+        qapp.processEvents()
+        assert len(dlg._keyframes) == 4
+        assert dlg._selected_keyframe == 2
+        assert dlg._keyframes[2]["percent"] == pytest.approx(75.0, abs=0.2)
+        assert dlg._preview_progress == pytest.approx(0.75, abs=0.01)
+
+        dlg.preview_play_btn.click()
+        qapp.processEvents()
+        assert dlg._preview_playing is True
+        first_x = timeline._marker_x(0)
+        QTest.mouseClick(
+            timeline,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(int(round(first_x)), y),
+        )
+        qapp.processEvents()
+        assert dlg._selected_keyframe == 0
+        assert dlg._preview_playing is False
+        assert not dlg._preview_timer.isActive()
+        assert dlg._preview_progress == pytest.approx(0.0)
+        assert dlg.preview_slider.value() == 0
+
+        scrub_x = track.left() + 0.25 * track.width()
+        QTest.mouseClick(
+            timeline,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(int(round(scrub_x)), y),
+        )
+        qapp.processEvents()
+        assert dlg._preview_progress == pytest.approx(0.25, abs=0.01)
+        assert dlg._selected_keyframe == 0
+
+        dlg.keyframe_zoom_spin.setValue(3.5)
+        qapp.processEvents()
+        assert dlg._keyframes[0]["zoom"] == pytest.approx(3.5)
+        assert dlg._preview_progress == pytest.approx(0.0)
+
+        timeline.setFocus()
+        QTest.keyClick(timeline, Qt.Key.Key_PageDown)
+        qapp.processEvents()
+        assert dlg._selected_keyframe == 1
+        assert dlg._preview_progress == pytest.approx(
+            dlg._keyframes[1]["percent"] / 100.0, abs=0.01
+        )
+        QTest.keyClick(timeline, Qt.Key.Key_End)
+        qapp.processEvents()
+        assert dlg._selected_keyframe == 3
+        assert dlg._preview_progress == pytest.approx(1.0)
+        assert not dlg.keyframe_easing_combo.isEnabled()
+        assert dlg.keyframe_easing_label.text() == "Easing (last)"
+        QTest.keyClick(timeline, Qt.Key.Key_PageDown)
+        qapp.processEvents()
+        assert dlg._selected_keyframe == 0
+        assert dlg._preview_progress == pytest.approx(0.0)
+
+        timeline.keyframeMoved.emit(0, 20.0)
+        qapp.processEvents()
+        assert dlg._keyframes[0]["percent"] == pytest.approx(20.0)
+        assert dlg._selected_keyframe == 0
+        assert dlg._preview_progress == pytest.approx(0.2)
+        assert dlg.preview_slider.value() == 200
+
+        QTest.keyClick(timeline, Qt.Key.Key_PageDown)
+        qapp.processEvents()
+        selected_before = dlg._selected_keyframe
+        assert selected_before == 1
+        QTest.keyClick(timeline, Qt.Key.Key_Delete)
+        qapp.processEvents()
+        assert len(dlg._keyframes) == 3
+        dlg.close()
+        dlg.deleteLater()
+
+    def test_zoom_empty_and_missing_image_states(self, qapp, tmp_path):
+        from PyQt6.QtGui import QColor, QPixmap
+
+        session_dir = tmp_path / "zoom-empty-sess"
+        (session_dir / "media").mkdir(parents=True)
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-kf-empty",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "duration": 10.0,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        assert not dlg.focus_reset_btn.isEnabled()
+        assert not dlg.preview_play_btn.isEnabled()
+        assert "Media & options" in dlg.focus_hint.text()
+        assert "Media & options" in dlg.focus_picker._message
+        assert "Media & options" in dlg.preview_canvas._message
+
+        dlg.image_edit.setText("media/missing.png")
+        qapp.processEvents()
+        assert dlg.focus_picker._message == "Image unavailable"
+        assert dlg.preview_canvas._message == "Image unavailable"
+        assert not dlg.focus_reset_btn.isEnabled()
+        assert not dlg.preview_play_btn.isEnabled()
+
+        pix = QPixmap(200, 100)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "zoom.png"))
+        dlg.image_edit.setText("media/zoom.png")
+        qapp.processEvents()
+        assert dlg.focus_reset_btn.isEnabled()
+        assert dlg.preview_play_btn.isEnabled()
+        assert dlg.focus_hint.text().startswith("Click or drag")
+        assert dlg.preview_canvas._source is not None
         dlg.close()
         dlg.deleteLater()
 
