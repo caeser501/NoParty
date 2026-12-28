@@ -814,6 +814,54 @@ class TestQuestionEditor:
         dlg.close()
         dlg.deleteLater()
 
+    def test_question_editor_splitter_resizes_sidebar_and_preview(
+        self, qapp, tmp_path
+    ):
+        from PyQt6.QtGui import QColor, QPixmap
+
+        session_dir = tmp_path / "split-sess"
+        (session_dir / "media").mkdir(parents=True)
+        pix = QPixmap(400, 240)
+        pix.fill(QColor("#336699"))
+        assert pix.save(str(session_dir / "media" / "zoom.png"))
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-split",
+                "type": "zoom_image",
+                "question": "Q",
+                "answer": "A",
+                "image": "media/zoom.png",
+                "duration": 10.0,
+                "start_zoom": 4.0,
+                "end_zoom": 1.0,
+            },
+            session_dir,
+        )
+        dlg.show()
+        qapp.processEvents()
+        default_side = dlg.effect_side_panel.width()
+        default_preview_w = dlg.preview_canvas.width()
+        default_preview_h = dlg.preview_canvas.height()
+        assert dlg.main_splitter.handleWidth() >= 8
+        assert dlg.main_splitter.handle(1).toolTip()
+
+        dlg.resize(1400, 880)
+        qapp.processEvents()
+        assert dlg.preview_canvas.width() > default_preview_w
+        assert dlg.preview_canvas.height() > default_preview_h
+
+        dlg.main_splitter.setSizes([900, 360])
+        qapp.processEvents()
+        narrow_side = dlg.effect_side_panel.width()
+        assert narrow_side < default_side
+
+        dlg.main_splitter.setSizes([400, 900])
+        qapp.processEvents()
+        assert dlg.effect_side_panel.width() > narrow_side
+        assert dlg.preview_canvas.width() > default_preview_w
+        dlg.close()
+        dlg.deleteLater()
+
     def test_zoom_legacy_conversion_and_split_preserve_linear_motion(
         self, qapp, tmp_path
     ):

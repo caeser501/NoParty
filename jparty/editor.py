@@ -57,6 +57,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QSplitter,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -432,7 +433,7 @@ class _EffectPreviewCanvas(QWidget):
         self._focus_x = 0.5
         self._focus_y = 0.5
         self._keyframes: list[dict] = []
-        self.setMinimumSize(400, 200)
+        self.setMinimumSize(300, 200)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -523,7 +524,7 @@ class _ZoomFocusPicker(QWidget):
         self._selected_keyframe = 0
         self._message = "Choose an image in Media & options to place the zoom focus"
         self.setFixedHeight(210)
-        self.setMinimumWidth(390)
+        self.setMinimumWidth(300)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
@@ -806,7 +807,7 @@ class _ZoomKeyframeTimeline(QWidget):
         self._drag_offset = 0.0
         self._scrub_playhead = False
         self.setFixedHeight(40)
-        self.setMinimumWidth(390)
+        self.setMinimumWidth(300)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
@@ -1086,9 +1087,10 @@ class QuestionEditorDialog(QDialog):
         self.setMinimumWidth(620)
 
         root = QVBoxLayout(self)
-        main_row = QHBoxLayout()
-        main_row.setSpacing(16)
-        left = QVBoxLayout()
+        self._splitter_sized = False
+        self.left_panel = QWidget(self)
+        left = QVBoxLayout(self.left_panel)
+        left.setContentsMargins(0, 0, 0, 0)
         left.setSpacing(6)
 
         top = QFormLayout()
@@ -1329,7 +1331,7 @@ class QuestionEditorDialog(QDialog):
         self.effect_side_panel = QFrame(self)
         self.effect_side_panel.setObjectName("effectPreviewSide")
         self.effect_side_panel.setFrameShape(QFrame.Shape.NoFrame)
-        self.effect_side_panel.setMinimumWidth(460)
+        self.effect_side_panel.setMinimumWidth(360)
         if theme.is_fusion():
             self.effect_side_panel.setStyleSheet(
                 f"QFrame#effectPreviewSide {{ background: transparent;"
@@ -1366,12 +1368,31 @@ class QuestionEditorDialog(QDialog):
         buttons.rejected.connect(self.reject)
         left.addWidget(buttons)
         _reorder_dialog_buttons(buttons)
-        main_row.addLayout(left, 1)
-        main_row.addWidget(self.effect_side_panel, 0)
-        root.addLayout(main_row)
+        self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.setHandleWidth(10)
+        self.main_splitter.setStyleSheet(
+            "QSplitter::handle { background: transparent; }"
+        )
+        self.main_splitter.addWidget(self.left_panel)
+        self.main_splitter.addWidget(self.effect_side_panel)
+        self.main_splitter.setStretchFactor(0, 1)
+        self.main_splitter.setStretchFactor(1, 1)
+        self.main_splitter.handle(1).setToolTip(
+            "Drag to resize the preview sidebar"
+        )
+        root.addWidget(self.main_splitter)
 
         self._sync_type(self.type_combo.currentText())
         self.question_edit.setFocus()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._splitter_sized:
+            self._splitter_sized = True
+            total = max(1, self.main_splitter.width())
+            first = total // 2
+            self.main_splitter.setSizes([first, total - first])
 
     # ------------------------------------------------------------------
     # construction helpers
