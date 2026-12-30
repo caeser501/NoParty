@@ -634,6 +634,9 @@ QComboBox:disabled {{
     color: #a99bd4;
     border-color: {_CLASSIC_TOKENS['PANEL']};
 }}
+QComboBox:focus {{
+    border: 2px solid {_CLASSIC_TOKENS['ACCENT']};
+}}
 QComboBox QAbstractItemView {{
     background: {_CLASSIC_TOKENS['PANEL']};
     color: {_CLASSIC_TOKENS['TEXT']};
@@ -651,6 +654,37 @@ QGroupBox::title {{
     left: 10px;
     padding: 0 4px;
     color: {_CLASSIC_TOKENS['ACCENT']};
+}}
+QTabWidget::pane {{
+    border: 1px solid {_CLASSIC_TOKENS['BORDER']};
+    border-radius: 8px;
+    background: {_CLASSIC_TOKENS['PANEL']};
+    top: 2px;
+}}
+QTabBar::tab {{
+    background: {_CLASSIC_TOKENS['PANEL_2']};
+    color: {_CLASSIC_TOKENS['TEXT']};
+    border: 1px solid {_CLASSIC_TOKENS['BORDER']};
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    padding: 6px 14px;
+    margin-right: 4px;
+    font-weight: 700;
+}}
+QTabBar::tab:selected {{
+    background: {_CLASSIC_TOKENS['ACCENT']};
+    color: #1a1427;
+    border-color: {_CLASSIC_TOKENS['ACCENT']};
+}}
+QTabBar::tab:hover:!selected {{
+    background: {_CLASSIC_TOKENS['ACCENT_2']};
+    border-color: {_CLASSIC_TOKENS['ACCENT_2']};
+}}
+QTabBar::tab:focus {{
+    border: 2px solid {_CLASSIC_TOKENS['ACCENT']};
+}}
+QTabBar::tab:selected:focus {{
+    border: 2px solid {_CLASSIC_TOKENS['BG']};
 }}
 QScrollArea {{
     background: transparent;
@@ -1049,6 +1083,9 @@ QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QListWidget, QTextEdit, QPlainTe
 QComboBox {{
     padding-right: 32px;
 }}
+QComboBox:focus {{
+    border: 4px solid {_FUSION_TOKENS['BLUE']};
+}}
 QComboBox#stageCombo {{
     background: {_FUSION_TOKENS['YELLOW']};
     font-weight: 700;
@@ -1182,6 +1219,9 @@ QTabBar::tab {{
 }}
 QTabBar::tab:selected {{
     background: {_FUSION_TOKENS['YELLOW']};
+}}
+QTabBar::tab:focus {{
+    border: 4px solid {_FUSION_TOKENS['BLUE']};
 }}
 QScrollArea {{
     background: transparent;

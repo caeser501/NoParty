@@ -423,6 +423,13 @@ class TestQuestionEditor:
         assert dlg.answer_edit.toPlainText() == "English A."
         assert dlg.question_edit_de.toPlainText() == "Deutsche Frage?"
         assert dlg.answer_edit_de.toPlainText() == "Deutsche Antwort."
+        assert dlg.question_edit.accessibleName() == "English question"
+        assert dlg.answer_edit.accessibleName() == "English answer"
+        assert dlg.question_edit_de.accessibleName() == "German question"
+        assert dlg.answer_edit_de.accessibleName() == "German answer"
+        for index in range(dlg.language_tabs.count()):
+            page_lay = dlg.language_tabs.widget(index).layout()
+            assert page_lay.itemAt(page_lay.count() - 1).spacerItem() is not None
         dlg.question_edit_de.setPlainText("Neue Frage?")
         dlg.answer_edit_de.setPlainText("Neue Antwort.")
         collected = dlg.collect()
@@ -467,6 +474,25 @@ class TestQuestionEditor:
         ] == ["English", "Deutsch"]
         assert dlg.fj_question_edit_de.toPlainText() == "Deutsche Finalfrage?"
         assert dlg.fj_answer_edit_de.toPlainText() == "Deutsche Finalantwort."
+        assert (
+            dlg.fj_question_edit.accessibleName()
+            == "Final Question prompt (English)"
+        )
+        assert (
+            dlg.fj_answer_edit.accessibleName()
+            == "Final Question answer (English)"
+        )
+        assert (
+            dlg.fj_question_edit_de.accessibleName()
+            == "Final Question prompt (German)"
+        )
+        assert (
+            dlg.fj_answer_edit_de.accessibleName()
+            == "Final Question answer (German)"
+        )
+        for index in range(dlg.final_language_tabs.count()):
+            page_lay = dlg.final_language_tabs.widget(index).layout()
+            assert page_lay.itemAt(page_lay.count() - 1).spacerItem() is not None
         dlg.fj_question_edit_de.setPlainText("Neue Finalfrage?")
         collected = dlg.collect()
         assert collected["final_jeopardy"]["translations"] == {
@@ -485,6 +511,40 @@ class TestQuestionEditor:
         cleared = dlg.collect()
         assert "translations" not in cleared["final_jeopardy"]
         dlg.deleteLater()
+
+    def test_editor_text_fields_tolerate_non_string_values(
+        self, qapp, tmp_path
+    ):
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-raw",
+                "type": "text",
+                "question": 123,
+                "answer": None,
+                "translations": {
+                    "de": {"question": 456, "answer": True}
+                },
+            },
+            tmp_path,
+        )
+        assert dlg.question_edit.toPlainText() == ""
+        assert dlg.answer_edit.toPlainText() == ""
+        assert dlg.question_edit_de.toPlainText() == ""
+        assert dlg.answer_edit_de.toPlainText() == ""
+        dlg.deleteLater()
+
+        data = new_session_data("Raw Final")
+        data["final_jeopardy"]["question"] = 123
+        data["final_jeopardy"]["answer"] = None
+        data["final_jeopardy"]["translations"] = {
+            "de": {"question": 789, "answer": False}
+        }
+        session_dlg = SessionEditorDialog(data, tmp_path)
+        assert session_dlg.fj_question_edit.toPlainText() == ""
+        assert session_dlg.fj_answer_edit.toPlainText() == ""
+        assert session_dlg.fj_question_edit_de.toPlainText() == ""
+        assert session_dlg.fj_answer_edit_de.toPlainText() == ""
+        session_dlg.deleteLater()
 
     def test_collect_drops_fields_from_previous_type(self, qapp, tmp_path):
         dlg = QuestionEditorDialog(

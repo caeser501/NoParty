@@ -1314,6 +1314,7 @@ class QuestionWidget(QWidget):
                 self.card.set_back(answer_text)
                 self.card.show_back(answer_text, animate=True)
             elif g.answer_revealed:
+                self.card.set_front(front_text)
                 if self.card._back != answer_text:
                     self.card.set_back(answer_text)
                     self.card.show_back(answer_text, animate=False)

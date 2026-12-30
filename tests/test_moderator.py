@@ -160,6 +160,8 @@ def test_language_selectors_control_host_and_display_text(env, qapp):
 
     host_combo = panel._host_language_combo
     display_combo = panel._display_language_combo
+    assert panel._host_language_label.buddy() is host_combo
+    assert panel._display_language_label.buddy() is display_combo
     host_combo.setCurrentIndex(host_combo.findData("de"))
     qapp.processEvents()
     assert game.host_language == "de"

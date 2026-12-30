@@ -285,6 +285,23 @@ def _is_str(value) -> bool:
     return isinstance(value, str) and value.strip() != ""
 
 
+def _text_problem(value) -> str | None:
+    """Return why a question/answer text is invalid, or ``None``."""
+    if not _is_str(value):
+        return "must be a non-empty string"
+    for char in value:
+        code = ord(char)
+        if (
+            (code < 32 and char not in "\t\n\r")
+            or 127 <= code <= 159
+            or code in (0x061C, 0x200E, 0x200F)
+            or 0x202A <= code <= 0x202E
+            or 0x2066 <= code <= 0x2069
+        ):
+            return "must not contain control or bidirectional override characters"
+    return None
+
+
 def _safe_repr(value) -> str:
     try:
         text = repr(value)
@@ -406,9 +423,14 @@ def validate_session(data) -> list[str]:
     if not isinstance(fj, dict):
         errors.append("'final_jeopardy' must be an object")
     else:
-        for key in ("category", "question", "answer"):
-            if not _is_str(fj.get(key)):
-                errors.append(f"final_jeopardy: '{key}' must be a non-empty string")
+        if not _is_str(fj.get("category")):
+            errors.append(
+                "final_jeopardy: 'category' must be a non-empty string"
+            )
+        for key in ("question", "answer"):
+            problem = _text_problem(fj.get(key))
+            if problem:
+                errors.append(f"final_jeopardy: '{key}' {problem}")
         errors.extend(_validate_translations(fj, "final_jeopardy"))
 
     return errors
@@ -442,10 +464,9 @@ def _validate_translations(obj: dict, where: str) -> list[str]:
                     f"{bwhere}: unknown field {_safe_repr(key)}"
                 )
         for key in ("question", "answer"):
-            if not _is_str(block.get(key)):
-                errors.append(
-                    f"{bwhere}: '{key}' must be a non-empty string"
-                )
+            problem = _text_problem(block.get(key))
+            if problem:
+                errors.append(f"{bwhere}: '{key}' {problem}")
     return errors
 
 
@@ -457,10 +478,19 @@ def _parse_translations(raw) -> dict[str, dict[str, str]]:
         if language == "en":
             continue
         block = raw.get(language)
-        if isinstance(block, dict):
+        if not isinstance(block, dict):
+            continue
+        question = block.get("question")
+        answer = block.get("answer")
+        if (
+            isinstance(question, str)
+            and question.strip()
+            and isinstance(answer, str)
+            and answer.strip()
+        ):
             out[language] = {
-                "question": block["question"],
-                "answer": block["answer"],
+                "question": question,
+                "answer": answer,
             }
     return out
 
@@ -604,10 +634,10 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
     else:
         question_ids.add(qid)
 
-    if not _is_str(q.get("question")):
-        errors.append(f"{where}: 'question' must be a non-empty string")
-    if not _is_str(q.get("answer")):
-        errors.append(f"{where}: 'answer' must be a non-empty string")
+    for key in ("question", "answer"):
+        problem = _text_problem(q.get(key))
+        if problem:
+            errors.append(f"{where}: '{key}' {problem}")
 
     boost = q.get("boost", False)
     if not isinstance(boost, bool):
@@ -774,6 +804,8 @@ def read_session_data(folder) -> dict:
     except ValueError as e:
         # ValueError covers JSONDecodeError and our NaN/Infinity rejection
         raise SessionError(f"session.json is not valid JSON: {e}")
+    except RecursionError:
+        raise SessionError("session.json is nested too deeply")
     except OSError as e:
         raise SessionError(f"cannot read {path}: {e}")
 
@@ -959,27 +991,22 @@ def session_to_dict(session: Session) -> dict:
                 "categories": categories_data,
             }
         )
+    final_translations = _translations_to_dict(
+        session.final_jeopardy.translations
+    )
+    final_data = {
+        "category": session.final_jeopardy.category,
+        "question": session.final_jeopardy.question,
+        "answer": session.final_jeopardy.answer,
+    }
+    if final_translations:
+        final_data["translations"] = final_translations
     return {
         "schema_version": SCHEMA_VERSION,
         "name": session.name,
         "teams": [{"id": t.id, "name": t.name} for t in session.teams],
         "boards": boards_data,
-        "final_jeopardy": {
-            "category": session.final_jeopardy.category,
-            "question": session.final_jeopardy.question,
-            "answer": session.final_jeopardy.answer,
-            **(
-                {
-                    "translations": _translations_to_dict(
-                        session.final_jeopardy.translations
-                    )
-                }
-                if _translations_to_dict(
-                    session.final_jeopardy.translations
-                )
-                else {}
-            ),
-        },
+        "final_jeopardy": final_data,
     }
 
 
@@ -995,7 +1022,10 @@ def write_session_json(folder, data: dict) -> Path:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "session.json"
-    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    try:
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    except RecursionError:
+        raise SessionError("session data is nested too deeply to save")
     fd, tmp_name = tempfile.mkstemp(
         prefix=".session.", suffix=".tmp", dir=str(folder)
     )

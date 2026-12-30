@@ -69,17 +69,36 @@ def _bold(label: QLabel) -> QLabel:
     return label
 
 
-class _WrappedStatusLabel(QLabel):
-    """Word-wrapped status label that reserves its full wrapped height.
+class _WrappedHeightLabel(QLabel):
+    """Word-wrapped label that reserves its full wrapped height.
 
     QLabel's word-wrap height hint is not always propagated through nested
-    layouts (the Finished tie list could lose its second line), so keep the
-    minimum height in sync with the current width.
+    layouts, so keep the minimum height in sync with the current width.
     """
 
     def setText(self, text: str) -> None:
         super().setText(text)
         self._sync_height()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_height()
+
+    def _sync_height(self) -> None:
+        width = self.width()
+        if width <= 0:
+            return
+        # Qt clamps heightForWidth() to the current minimumHeight(), so clear
+        # it first or a previous tall label can never shrink again.
+        self.setMinimumHeight(0)
+        height = self.heightForWidth(width)
+        if height > 0:
+            self.setMinimumHeight(height)
+        self.updateGeometry()
+
+
+class _WrappedStatusLabel(_WrappedHeightLabel):
+    """Status label that asks for its natural unwrapped width."""
 
     def sizeHint(self):
         # QLabel's word-wrapped sizeHint picks an arbitrary narrow width,
@@ -96,22 +115,6 @@ class _WrappedStatusLabel(QLabel):
             self.setWordWrap(old_wrap)
             self.setMinimumHeight(old_min)
         return hint
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._sync_height()
-
-    def _sync_height(self) -> None:
-        width = self.width()
-        if width <= 0:
-            return
-        # Qt clamps heightForWidth() to the current minimumHeight(), so clear
-        # it first or a previous tall tie status can never shrink again.
-        self.setMinimumHeight(0)
-        height = self.heightForWidth(width)
-        if height > 0:
-            self.setMinimumHeight(height)
-        self.updateGeometry()
 
 
 class GameSettingsDialog(QDialog):
@@ -254,14 +257,17 @@ class ModeratorPanel(QWidget):
         language_row.setContentsMargins(0, 0, 0, 0)
         language_row.setSpacing(6)
         language_row.addStretch(1)
-        host_lang_label = QLabel("Host text")
-        host_lang_label.setStyleSheet("font-size: 12px; font-weight: 700;")
-        language_row.addWidget(host_lang_label)
+        self._host_language_label = QLabel("Host text")
+        self._host_language_label.setStyleSheet(
+            "font-size: 12px; font-weight: 700;"
+        )
+        language_row.addWidget(self._host_language_label)
         self._host_language_combo = QComboBox()
         self._host_language_combo.setToolTip(
             "Language for question and answer text shown to the host"
         )
         self._host_language_combo.setAccessibleName("Host question language")
+        self._host_language_label.setBuddy(self._host_language_combo)
         for language in LANGUAGES:
             self._host_language_combo.addItem(
                 LANGUAGE_LABELS.get(language, language), language
@@ -270,9 +276,11 @@ class ModeratorPanel(QWidget):
             self._on_host_language_combo
         )
         language_row.addWidget(self._host_language_combo)
-        display_lang_label = QLabel("Display text")
-        display_lang_label.setStyleSheet("font-size: 12px; font-weight: 700;")
-        language_row.addWidget(display_lang_label)
+        self._display_language_label = QLabel("Display text")
+        self._display_language_label.setStyleSheet(
+            "font-size: 12px; font-weight: 700;"
+        )
+        language_row.addWidget(self._display_language_label)
         self._display_language_combo = QComboBox()
         self._display_language_combo.setToolTip(
             "Language for question and answer text shown on the player display"
@@ -280,6 +288,7 @@ class ModeratorPanel(QWidget):
         self._display_language_combo.setAccessibleName(
             "Display question language"
         )
+        self._display_language_label.setBuddy(self._display_language_combo)
         for language in LANGUAGES:
             self._display_language_combo.addItem(
                 LANGUAGE_LABELS.get(language, language), language
@@ -358,7 +367,9 @@ class ModeratorPanel(QWidget):
         )
         clue_lay.addWidget(self._clue_meta)
 
-        self._clue_text = QLabel("")
+        self._clue_text = (
+            _WrappedHeightLabel("") if theme.is_fusion() else QLabel("")
+        )
         self._clue_text.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_text.setWordWrap(True)
         self._clue_text.setTextInteractionFlags(
@@ -367,7 +378,9 @@ class ModeratorPanel(QWidget):
         self._clue_text.setStyleSheet("font-size: 15px;")
         clue_lay.addWidget(self._clue_text)
 
-        self._answer_label = QLabel("")
+        self._answer_label = (
+            _WrappedHeightLabel("") if theme.is_fusion() else QLabel("")
+        )
         self._answer_label.setTextFormat(Qt.TextFormat.PlainText)
         self._answer_label.setWordWrap(True)
         self._answer_label.setTextInteractionFlags(
@@ -666,8 +679,8 @@ class ModeratorPanel(QWidget):
         g.buzzer_test_counts_changed.connect(self._on_buzzer_test_counts_changed)
         g.game_finished.connect(self._on_game_finished)
         g.moderator_note.connect(self._on_note)
-        g.host_language_changed.connect(self._on_language_changed)
-        g.display_language_changed.connect(self._on_language_changed)
+        g.host_language_changed.connect(self._on_host_language_changed)
+        g.display_language_changed.connect(self._on_display_language_changed)
         self.controller.event.connect(self._on_controller_event)
 
     def _sync_language_selectors(self):
@@ -692,9 +705,12 @@ class ModeratorPanel(QWidget):
         if language:
             self.game.set_display_language(language)
 
-    def _on_language_changed(self, _language: str):
+    def _on_host_language_changed(self, _language: str):
         self._sync_language_selectors()
         self._refresh()
+
+    def _on_display_language_changed(self, _language: str):
+        self._sync_language_selectors()
 
     # ------------------------------------------------------------------
     # slot helpers

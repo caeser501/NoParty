@@ -855,6 +855,8 @@ class _AnswerCaption(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._text = ""
+        self._fit_key = None
+        self._fit_result = None
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
@@ -865,7 +867,11 @@ class _AnswerCaption(QWidget):
         return self._text
 
     def set_text(self, text: str) -> None:
-        self._text = str(text or "").strip()
+        value = str(text or "").strip()
+        if value != self._text:
+            self._text = value
+            self._fit_key = None
+            self._fit_result = None
         self.setVisible(bool(self._text))
         self.update()
 
@@ -881,40 +887,51 @@ class _AnswerCaption(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         display = self._text.upper()
-        lo = 12
-        hi = max(lo, min(34, int(rect.height() * 0.55)))
-        best = None
-        while lo <= hi:
-            mid = (lo + hi) // 2
-            font = theme.display_font(mid)
-            metrics = QFontMetrics(font)
-            lines = _wrap_text(display, metrics, rect.width())
-            pitch = max(
-                1,
-                int(round((metrics.ascent() + metrics.descent()) * 1.0)),
-            )
-            fits = (
-                all(
-                    metrics.horizontalAdvance(line) <= rect.width()
-                    for line in lines
+        key = (display, rect.width(), rect.height())
+        cached = self._fit_result if self._fit_key == key else None
+        if cached is not None:
+            font, metrics, lines, pitch = cached
+        else:
+            lo = 12
+            hi = max(lo, min(34, int(rect.height() * 0.55)))
+            best = None
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                font = theme.display_font(mid)
+                metrics = QFontMetrics(font)
+                lines = _wrap_text(display, metrics, rect.width())
+                pitch = max(
+                    1,
+                    int(round((metrics.ascent() + metrics.descent()) * 1.0)),
                 )
-                and len(lines) * pitch <= rect.height() - 12
-            )
-            if fits:
+                fits = (
+                    all(
+                        metrics.horizontalAdvance(line) <= rect.width()
+                        for line in lines
+                    )
+                    and len(lines) * pitch <= rect.height() - 12
+                )
+                if fits:
+                    best = (font, metrics, lines, pitch)
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            if best is None:
+                font = theme.display_font(12)
+                metrics = QFontMetrics(font)
+                lines = _wrap_text(display, metrics, rect.width())
+                pitch = max(
+                    1,
+                    int(
+                        round(
+                            (metrics.ascent() + metrics.descent()) * 1.0
+                        )
+                    ),
+                )
                 best = (font, metrics, lines, pitch)
-                lo = mid + 1
-            else:
-                hi = mid - 1
-        if best is None:
-            font = theme.display_font(12)
-            metrics = QFontMetrics(font)
-            lines = _wrap_text(display, metrics, rect.width())
-            pitch = max(
-                1,
-                int(round((metrics.ascent() + metrics.descent()) * 1.0)),
-            )
-            best = (font, metrics, lines, pitch)
-        font, metrics, lines, pitch = best
+            self._fit_key = key
+            self._fit_result = best
+            font, metrics, lines, pitch = best
         total = len(lines) * pitch
         top = rect.top() + (rect.height() - total) / 2.0
         painter.setFont(font)
@@ -1327,10 +1344,17 @@ class QuestionMediaWidget(QWidget):
     def set_answer_caption(self, text: str) -> None:
         """Show the answer text beneath the media, or hide it when empty."""
         caption = str(text or "").strip()
-        changed = caption != self._answer_caption.text()
+        before = (
+            not self._answer_caption.isHidden(),
+            self._answer_caption.height(),
+        )
         self._answer_caption.set_text(caption)
         self._update_caption_height()
-        if not changed:
+        after = (
+            not self._answer_caption.isHidden(),
+            self._answer_caption.height(),
+        )
+        if before == after:
             return
         self._layout.activate()
         if self._full_pixmap is None or self._question is None:

@@ -113,6 +113,11 @@ def _safe_float(value, default: float = 0.0) -> float:
     return number if math.isfinite(number) else float(default)
 
 
+def _plain_text_value(value) -> str:
+    """Return ``value`` when it is a string, otherwise blank text."""
+    return value if isinstance(value, str) else ""
+
+
 def _clamped_multiplier(value) -> float:
     return max(0.005, min(MAX_MULTIPLIER, _safe_float(value, 1.0)))
 
@@ -1892,16 +1897,19 @@ class QuestionEditorDialog(QDialog):
         english_lay.setSpacing(4)
         english_lay.addWidget(QLabel("Question"))
         self.question_edit = QPlainTextEdit(
-            self.data.get("question", "") or ""
+            _plain_text_value(self.data.get("question"))
         )
+        self.question_edit.setAccessibleName("English question")
         self.question_edit.setFixedHeight(76)
         english_lay.addWidget(self.question_edit)
         english_lay.addWidget(QLabel("Answer"))
         self.answer_edit = QPlainTextEdit(
-            self.data.get("answer", "") or ""
+            _plain_text_value(self.data.get("answer"))
         )
+        self.answer_edit.setAccessibleName("English answer")
         self.answer_edit.setFixedHeight(54)
         english_lay.addWidget(self.answer_edit)
+        english_lay.addStretch(1)
         self.language_tabs.addTab(english_page, "English")
         german_page = QWidget()
         german_lay = QVBoxLayout(german_page)
@@ -1909,16 +1917,19 @@ class QuestionEditorDialog(QDialog):
         german_lay.setSpacing(4)
         german_lay.addWidget(QLabel("Question"))
         self.question_edit_de = QPlainTextEdit(
-            str(german.get("question", "") or "")
+            _plain_text_value(german.get("question"))
         )
+        self.question_edit_de.setAccessibleName("German question")
         self.question_edit_de.setFixedHeight(76)
         german_lay.addWidget(self.question_edit_de)
         german_lay.addWidget(QLabel("Answer"))
         self.answer_edit_de = QPlainTextEdit(
-            str(german.get("answer", "") or "")
+            _plain_text_value(german.get("answer"))
         )
+        self.answer_edit_de.setAccessibleName("German answer")
         self.answer_edit_de.setFixedHeight(54)
         german_lay.addWidget(self.answer_edit_de)
+        german_lay.addStretch(1)
         self.language_tabs.addTab(german_page, "Deutsch")
         left.addWidget(self.language_tabs)
 
@@ -4001,7 +4012,12 @@ class SessionEditorDialog(QDialog):
         fj_english_lay.setContentsMargins(0, 4, 0, 0)
         fj_english_lay.setSpacing(4)
         fj_english_lay.addWidget(QLabel("Question"))
-        self.fj_question_edit = QPlainTextEdit(fj.get("question", "") or "")
+        self.fj_question_edit = QPlainTextEdit(
+            _plain_text_value(fj.get("question"))
+        )
+        self.fj_question_edit.setAccessibleName(
+            "Final Question prompt (English)"
+        )
         self.fj_question_edit.setFixedHeight(90)
         self.fj_question_edit.textChanged.connect(
             lambda: self.data["final_jeopardy"].__setitem__(
@@ -4010,7 +4026,12 @@ class SessionEditorDialog(QDialog):
         )
         fj_english_lay.addWidget(self.fj_question_edit)
         fj_english_lay.addWidget(QLabel("Answer"))
-        self.fj_answer_edit = QPlainTextEdit(fj.get("answer", "") or "")
+        self.fj_answer_edit = QPlainTextEdit(
+            _plain_text_value(fj.get("answer"))
+        )
+        self.fj_answer_edit.setAccessibleName(
+            "Final Question answer (English)"
+        )
         self.fj_answer_edit.setFixedHeight(64)
         self.fj_answer_edit.textChanged.connect(
             lambda: self.data["final_jeopardy"].__setitem__(
@@ -4018,6 +4039,7 @@ class SessionEditorDialog(QDialog):
             )
         )
         fj_english_lay.addWidget(self.fj_answer_edit)
+        fj_english_lay.addStretch(1)
         self.final_language_tabs.addTab(fj_english_page, "English")
         fj_german_page = QWidget()
         fj_german_lay = QVBoxLayout(fj_german_page)
@@ -4025,16 +4047,23 @@ class SessionEditorDialog(QDialog):
         fj_german_lay.setSpacing(4)
         fj_german_lay.addWidget(QLabel("Question"))
         self.fj_question_edit_de = QPlainTextEdit(
-            str(fj_german.get("question", "") or "")
+            _plain_text_value(fj_german.get("question"))
+        )
+        self.fj_question_edit_de.setAccessibleName(
+            "Final Question prompt (German)"
         )
         self.fj_question_edit_de.setFixedHeight(90)
         fj_german_lay.addWidget(self.fj_question_edit_de)
         fj_german_lay.addWidget(QLabel("Answer"))
         self.fj_answer_edit_de = QPlainTextEdit(
-            str(fj_german.get("answer", "") or "")
+            _plain_text_value(fj_german.get("answer"))
+        )
+        self.fj_answer_edit_de.setAccessibleName(
+            "Final Question answer (German)"
         )
         self.fj_answer_edit_de.setFixedHeight(64)
         fj_german_lay.addWidget(self.fj_answer_edit_de)
+        fj_german_lay.addStretch(1)
         self.final_language_tabs.addTab(fj_german_page, "Deutsch")
         form.addRow(self.final_language_tabs)
         return page

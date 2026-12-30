@@ -26,9 +26,11 @@ from jparty.session import (  # noqa: E402
     BOARD_QUESTIONS,
     QUESTION_TYPES,
     SessionError,
+    build_session,
     list_sessions,
     load_session,
     localized_text,
+    read_session_data,
     session_to_dict,
     validate_session,
     warn_missing_media,
@@ -648,6 +650,86 @@ class TestValidationFailures:
         assert any(
             "final_jeopardy" in err for err in validate_session(bad_final)
         )
+
+    def test_question_text_has_no_artificial_length_limit(self):
+        data = minimal_session_data()
+        long_text = ("Eine sehr lange Frage " * 400).strip()
+        q = data["boards"][0]["categories"][0]["questions"][0]
+        q["question"] = long_text
+        q["answer"] = long_text + " Antwort"
+        q["translations"] = {
+            "de": {"question": long_text + " DE", "answer": long_text + " DA"}
+        }
+        data["final_jeopardy"]["question"] = long_text
+        data["final_jeopardy"]["answer"] = long_text + " Final"
+        data["final_jeopardy"]["translations"] = {
+            "de": {"question": long_text + " FD", "answer": long_text + " FA"}
+        }
+        assert validate_session(data) == []
+
+    def test_question_text_rejects_control_and_bidi_characters(self):
+        samples = ["bad\x00text", "bell\x07", "esc\x1b[31m", "bidi\u202e", "iso\u2066"]
+
+        def assert_rejected_text(mutate):
+            data = minimal_session_data()
+            mutate(data)
+            errors = validate_session(data)
+            assert any(
+                "control or bidirectional" in err for err in errors
+            ), errors
+
+        for sample in samples:
+
+            def set_question(data, value=sample):
+                data["boards"][0]["categories"][0]["questions"][0][
+                    "question"
+                ] = value
+
+            def set_translation(data, value=sample):
+                data["boards"][0]["categories"][0]["questions"][0][
+                    "translations"
+                ] = {"de": {"question": "Q", "answer": value}}
+
+            def set_final(data, value=sample):
+                data["final_jeopardy"]["answer"] = value
+
+            assert_rejected_text(set_question)
+            assert_rejected_text(set_translation)
+            assert_rejected_text(set_final)
+
+        allowed = minimal_session_data()
+        allowed["boards"][0]["categories"][0]["questions"][0]["question"] = (
+            "Zeile eins\nZeile zwei\tEnde"
+        )
+        assert validate_session(allowed) == []
+
+    def test_parse_translations_ignores_incomplete_or_non_string_blocks(
+        self, tmp_path
+    ):
+        data = minimal_session_data()
+        data["boards"][0]["categories"][0]["questions"][0]["translations"] = {
+            "de": {"question": "Nur Frage"}
+        }
+        session = build_session(tmp_path, data)
+        assert (
+            session.boards[0].categories[0].questions[0].translations == {}
+        )
+
+        data2 = minimal_session_data()
+        data2["boards"][0]["categories"][0]["questions"][0]["translations"] = {
+            "de": {"question": 123, "answer": True}
+        }
+        session2 = build_session(tmp_path, data2)
+        assert (
+            session2.boards[0].categories[0].questions[0].translations == {}
+        )
+
+    def test_deeply_nested_json_raises_session_error(self, tmp_path):
+        depth = 5000
+        payload = "[" * depth + "0" + "]" * depth
+        (tmp_path / "session.json").write_text(payload, encoding="utf-8")
+        with pytest.raises(SessionError, match="nested too deeply"):
+            read_session_data(tmp_path)
 
     def test_pixel_size_below_two(self, tmp_path):
         data = minimal_session_data()

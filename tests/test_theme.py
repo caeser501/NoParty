@@ -29,6 +29,16 @@ def test_team_card_border_matches_opaque_token():
     assert "QFrame#teamCard {\n    background: transparent;\n    border: none;\n}" in fusion
 
 
+def test_theme_styles_focus_and_classic_tabs():
+    fusion = theme.stylesheet("fusion")
+    classic = theme.stylesheet("classic")
+    for qss in (fusion, classic):
+        assert "QComboBox:focus" in qss
+        assert "QTabBar::tab:focus" in qss
+    assert "QTabWidget::pane" in classic
+    assert "QTabBar::tab:selected" in classic
+
+
 def test_normalize_theme_defaults_to_fusion_and_accepts_classic():
     assert theme.DEFAULT_THEME == "fusion"
     assert theme.normalize_theme(None) == "fusion"

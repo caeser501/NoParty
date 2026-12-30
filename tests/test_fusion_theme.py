@@ -468,6 +468,46 @@ def test_fusion_finished_tie_status_reserves_wrapped_height(fusion_env):
     panel.deleteLater()
 
 
+def test_fusion_moderator_long_clue_and_answer_reserve_wrapped_height(
+    fusion_env,
+):
+    from PyQt6.QtTest import QTest
+
+    from jparty.moderator import ModeratorPanel
+
+    game, controller, session, qapp = fusion_env
+    panel = ModeratorPanel(game, controller)
+    panel.resize(430, 900)
+    panel.show()
+    qapp.processEvents()
+    question = _open_first_text_question(game, session)
+    question.translations = {
+        "de": {
+            "question": (
+                "Dies ist eine sehr lange deutsche Frage, die über mehrere "
+                "Zeilen umbrechen muss und dabei nichts abschneiden darf. "
+            )
+            * 5,
+            "answer": (
+                "Diese ebenfalls lange deutsche Antwort muss vollständig "
+                "sichtbar bleiben und darf nicht überdeckt werden. "
+            )
+            * 3,
+        }
+    }
+    game.set_host_language("de")
+    panel._refresh()
+    qapp.processEvents()
+    QTest.qWait(80)
+    clue = panel._clue_text
+    answer = panel._answer_label
+    assert clue.text().startswith("Dies ist eine sehr lange")
+    assert clue.height() >= clue.heightForWidth(clue.width()) - 1
+    assert answer.height() >= answer.heightForWidth(answer.width()) - 1
+    panel.close()
+    panel.deleteLater()
+
+
 def test_fusion_session_editor_fits_small_laptop_window(fusion_env, tmp_path):
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QScrollArea

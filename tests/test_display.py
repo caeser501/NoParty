@@ -309,6 +309,7 @@ def test_question_stage_language_switch_updates_question_and_answer_live(env):
     assert widget.card._back == "Deutsche Antwort."
     game.set_display_language("en")
     assert widget.card._back == q.answer
+    assert widget.card._front == q.question
     assert widget.card._show_back is True
     widget.deleteLater()
 
@@ -328,9 +329,47 @@ def test_media_answer_caption_follows_display_language(env):
     game.set_display_language("de")
     game.reveal_answer()
     assert media._answer_caption.text() == "Deutsche Bildantwort."
+    assert media._full_pixmap is not None
+    renders = []
+    media._render_image_frame = lambda: renders.append(1)
     game.set_display_language("en")
     assert media._answer_caption.text() == q.answer
+    assert renders == []
     widget.deleteLater()
+
+
+def test_answer_caption_fit_cache_reused_until_text_or_size_changes(
+    qapp, monkeypatch
+):
+    import jparty.question_widget as question_widget
+    from jparty.media import _AnswerCaption
+
+    caption = _AnswerCaption()
+    caption.resize(420, 90)
+    caption.set_text("A long answer that needs fitting")
+    calls = []
+    original = question_widget._wrap_text
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(question_widget, "_wrap_text", counted)
+    caption.show()
+    qapp.processEvents()
+    caption.grab()
+    first = len(calls)
+    assert first > 0
+    caption.grab()
+    assert len(calls) == first
+    caption.set_text("A different answer")
+    caption.grab()
+    assert len(calls) > first
+    before_resize = len(calls)
+    caption.resize(460, 90)
+    caption.grab()
+    assert len(calls) > before_resize
+    caption.deleteLater()
 
 
 def test_final_display_question_follows_display_language(env):
