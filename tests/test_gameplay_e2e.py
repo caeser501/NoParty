@@ -1000,6 +1000,14 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     controls = host.board_widget._controls
     assert host.board_widget._control_card is card_p
     assert controls.pause_btn.isVisible() and controls.replay_btn.isVisible()
+    assert controls.speed_btn.isVisible()
+    assert panel._speed_btn.isVisible()
+    _click(controls.speed_btn, qapp, visible=True)
+    assert media.effect_speed == 2
+    _click(panel._speed_btn, qapp, visible=True)
+    assert media.effect_speed == 3
+    _click(panel._speed_btn, qapp, visible=True)
+    assert media.effect_speed == 1
 
     night.wait_for(
         lambda: media._effect_elapsed > 0, timeout=1.5, message="effect to tick"
@@ -1045,6 +1053,7 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     assert media._answer_caption.isHidden() is True
     assert panel._pause_btn.isHidden() is True
     assert panel._replay_btn.isHidden() is True
+    assert panel._speed_btn.isHidden() is True
     assert panel._stop_btn.isHidden() is True
     assert panel._spotify_btn.isHidden() is True
     assert panel._context_bar.isHidden() is True

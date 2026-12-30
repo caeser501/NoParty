@@ -275,9 +275,21 @@ class TestQuestionEditor:
         assert dlg.keyframe_zoom_label.text() == "Zoom"
 
         dlg.type_combo.setCurrentText("audio_video_reveal")
-        assert not dlg.audio_row.isHidden()
+        assert dlg.audio_row.isHidden()
         assert not dlg.video_row.isHidden()
         assert dlg.url_row.isHidden()
+        dlg.video_edit.setText("media/clip.mp4")
+        collected = dlg.collect()
+        assert collected["type"] == "audio_video_reveal"
+        assert collected["video"] == "media/clip.mp4"
+        assert "audio" not in collected
+        assert dlg.validate_collected(collected) == []
+        collected["video"] = ""
+        assert any(
+            "'video' is required" in e
+            for e in dlg.validate_collected(collected)
+        )
+        dlg.video_edit.setText("media/clip.mp4")
 
         dlg.type_combo.setCurrentText("image_video_reveal")
         assert not dlg.image_row.isHidden()

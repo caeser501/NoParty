@@ -882,6 +882,42 @@ class TestWarnMissingMedia:
         assert "media/missing.wav" in warnings[0]
         assert "missing" in warnings[0]
 
+    def test_audio_video_reveal_uses_video_only(self, tmp_path):
+        media_dir = tmp_path / "media"
+        media_dir.mkdir()
+        (media_dir / "clip.mp4").write_bytes(b"video")
+        data = minimal_session_data()
+        question = data["boards"][0]["categories"][0]["questions"][0]
+        question.update(
+            {
+                "type": "audio_video_reveal",
+                "video": "media/clip.mp4",
+            }
+        )
+        assert validate_session(data) == []
+        loaded = load_session(write_session(tmp_path, data))
+        q = loaded.boards[0].categories[0].questions[0]
+        assert q.video == "media/clip.mp4"
+        assert q.audio is None
+        out = session_to_dict(loaded)
+        out_q = out["boards"][0]["categories"][0]["questions"][0]
+        assert out_q["video"] == "media/clip.mp4"
+        assert "audio" not in out_q
+
+        legacy = minimal_session_data()
+        legacy_q = legacy["boards"][0]["categories"][0]["questions"][0]
+        legacy_q.update(
+            {
+                "type": "audio_video_reveal",
+                "audio": "media/clip.wav",
+                "video": "media/clip.mp4",
+            }
+        )
+        assert any(
+            "unknown field 'audio'" in err
+            for err in validate_session(legacy)
+        )
+
     def test_missing_image_raises_session_error(self, tmp_path):
         data = minimal_session_data()
         question = data["boards"][0]["categories"][0]["questions"][0]

@@ -575,6 +575,85 @@ class TestMediaControls:
         assert "Pause" in panel._pause_btn.toolTip()
 
 
+class TestClueTextSize:
+    def test_text_size_buttons_resize_only_question_and_answer(self, env):
+        import re
+
+        game, _controller, _media, panel = play(env)
+        clues = [
+            q
+            for board in game.session.boards
+            for category in board.categories
+            for q in category.questions
+            if q.type == "text" and not q.boost
+        ]
+        game.select_clue(clues[0])
+        panel._refresh()
+
+        def font_px(label):
+            match = re.search(r"font-size: (\d+)px", label.styleSheet())
+            assert match is not None
+            return int(match.group(1))
+
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            15,
+            14,
+        )
+        assert panel._text_smaller_btn.isEnabled()
+        assert panel._text_larger_btn.isEnabled()
+        meta_style = panel._clue_meta.styleSheet()
+        status_style = panel._clue_status.styleSheet()
+        buzzer_style = panel._buzzer_btn.styleSheet()
+
+        panel._text_larger_btn.click()
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            18,
+            17,
+        )
+        panel._text_larger_btn.click()
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            21,
+            20,
+        )
+        assert not panel._text_larger_btn.isEnabled()
+        panel._text_larger_btn.click()
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            21,
+            20,
+        )
+
+        for expected in ((18, 17), (15, 14), (14, 13), (12, 11)):
+            panel._text_smaller_btn.click()
+            assert (
+                font_px(panel._clue_text),
+                font_px(panel._answer_label),
+            ) == expected
+        assert not panel._text_smaller_btn.isEnabled()
+        panel._text_smaller_btn.click()
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            12,
+            11,
+        )
+        assert panel._clue_meta.styleSheet() == meta_style
+        assert panel._clue_status.styleSheet() == status_style
+        assert panel._buzzer_btn.styleSheet() == buzzer_style
+
+        # The chosen size is remembered for later questions in this panel.
+        panel._text_larger_btn.click()
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            14,
+            13,
+        )
+        game.close_question()
+        panel._refresh()
+        game.select_clue(clues[1])
+        panel._refresh()
+        assert (font_px(panel._clue_text), font_px(panel._answer_label)) == (
+            14,
+            13,
+        )
+
+
 # --------------------------------------------------------------------------
 # team management
 # --------------------------------------------------------------------------

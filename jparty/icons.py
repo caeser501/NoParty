@@ -47,6 +47,26 @@ def _draw(name: str, size: int, tint: str | None = None) -> QPixmap:
         path.lineTo(7, 20)
         path.closeSubpath()
         p.drawPath(path)
+    elif name in ("speed_1", "speed_2", "speed_3"):
+        count = int(name.rsplit("_", 1)[1])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(text)
+        if count == 1:
+            spans = [(7.0, 19.5)]
+            top, bottom = 4.0, 20.0
+        elif count == 2:
+            spans = [(4.0, 11.0), (13.0, 20.0)]
+            top, bottom = 4.5, 19.5
+        else:
+            spans = [(2.5, 7.5), (9.5, 14.5), (16.5, 21.5)]
+            top, bottom = 5.0, 19.0
+        for left, right in spans:
+            path = QPainterPath()
+            path.moveTo(left, top)
+            path.lineTo(right, 12.0)
+            path.lineTo(left, bottom)
+            path.closeSubpath()
+            p.drawPath(path)
     elif name == "pause":
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(accent)

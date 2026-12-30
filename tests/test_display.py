@@ -714,6 +714,39 @@ class TestWindows:
         assert win.board_widget._board is None
         win.deleteLater()
 
+    def test_question_card_gap_to_scoreboard_not_bigger_than_top_gap(
+        self, env, qapp
+    ):
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtTest import QTest
+
+        game, _controller, media = env
+        win = DisplayWindow(game)
+        win.resize(1920, 1080)
+        win.show()
+        qapp.processEvents()
+        do_play(game)
+        q = first_clue(game.session, type_="image")
+        game.select_clue(q)
+        qapp.processEvents()
+        QTest.qWait(400)
+        qapp.processEvents()
+        widget = win.question_widget
+        header = widget._header_widget.geometry()
+        card = widget.card.geometry()
+        top_gap = card.top() - (header.top() + header.height())
+        score_card = next(iter(win.scoreboard._cards.values()))
+        score_top = (
+            win.scoreboard.mapTo(win, QPoint(0, 0)).y() + score_card.y()
+        )
+        widget_top = widget.mapTo(win, QPoint(0, 0)).y()
+        bottom_gap = score_top - (widget_top + card.top() + card.height())
+        assert bottom_gap <= top_gap
+        assert bottom_gap >= 0
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()
+
     def test_display_advances_board_after_finish(self, env):
         game, controller, media = env
         win = DisplayWindow(game)
@@ -815,7 +848,6 @@ class FakeMediaPlayer:
 
 
 def _audio_video_question(tmp_path):
-    (tmp_path / "audio.wav").write_bytes(b"RIFF")
     (tmp_path / "video.mp4").write_bytes(b"fake")
     session = Session(
         path=tmp_path,
@@ -831,7 +863,6 @@ def _audio_video_question(tmp_path):
         question="q",
         answer="a",
         value=100,
-        audio="audio.wav",
         video="video.mp4",
     )
     return session, q
@@ -1100,7 +1131,12 @@ class TestMediaStateMachine:
         fake = FakeMediaPlayer()
         media._player = fake
         media.load(q, session)
+        video_url = QUrl.fromLocalFile(str(tmp_path / "video.mp4"))
+        assert fake.source() == video_url
         assert fake.state == fake.PlaybackState.PlayingState  # audio started
+        assert media._video_widget.isHidden() is True
+        assert media._video_revealed is False
+        assert not media._visualizer.isHidden()
 
         media.pause()  # buzz freezes playback
         assert media.paused is True
@@ -1110,15 +1146,16 @@ class TestMediaStateMachine:
         assert media.paused is False
         assert media._video_revealed is True
         assert not media._video_widget.isHidden()
+        assert media._visualizer.isHidden()
         assert media._answer_caption.isHidden() is False
         assert media._answer_caption.text() == q.answer
-        assert fake.source() == QUrl.fromLocalFile(str(tmp_path / "video.mp4"))
+        assert fake.source() == video_url
         assert fake.state == fake.PlaybackState.PlayingState
         media.deleteLater()
 
-    def test_missing_audio_in_audio_video_reveal_shows_feedback(self, qapp, tmp_path):
+    def test_missing_video_in_audio_video_reveal_shows_feedback(self, qapp, tmp_path):
         session, q = _audio_video_question(tmp_path)
-        (tmp_path / "audio.wav").unlink()
+        (tmp_path / "video.mp4").unlink()
         media = QuestionMediaWidget()
         fake = FakeMediaPlayer()
         media._player = fake
@@ -1126,13 +1163,13 @@ class TestMediaStateMachine:
         assert "play" not in fake.calls
         assert fake.state == fake.PlaybackState.StoppedState
         assert not media._image_label.isHidden()
-        assert "unavailable" in media._image_label.text()
-        # the video is still revealed (and the placeholder hidden) on resolve
+        assert "Video unavailable" in media._image_label.text()
+        assert media._video_widget.isHidden() is True
+        assert media._video_revealed is False
         media.reveal()
-        assert media._video_revealed is True
-        assert media._image_label.isHidden()
-        assert not media._video_widget.isHidden()
-        assert fake.state == fake.PlaybackState.PlayingState
+        assert media._video_revealed is False
+        assert media._video_widget.isHidden() is True
+        assert fake.state == fake.PlaybackState.StoppedState
         media.deleteLater()
 
     def test_end_of_media_hides_visualizer_and_restart_restores_it(self, qapp):
@@ -1257,6 +1294,30 @@ class TestMediaStateMachine:
         media.stop()
         assert media._effect_elapsed == 0.0
         assert not media._timer.isActive()
+        media.deleteLater()
+
+    def test_effect_speed_cycles_and_scales_elapsed(self, qapp):
+        from types import SimpleNamespace
+
+        media = QuestionMediaWidget()
+        media._question = SimpleNamespace(type="pixel_image")
+        media._effect_duration = 10.0
+        media._effect_elapsed = 0.0
+        media._effect_running = True
+        media._timer.start()
+        assert media.effect_speed == 1
+        media._tick()
+        assert media._effect_elapsed == pytest.approx(0.05)
+        assert media.cycle_effect_speed() == 2
+        media._tick()
+        assert media._effect_elapsed == pytest.approx(0.15)
+        assert media.cycle_effect_speed() == 3
+        media._tick()
+        assert media._effect_elapsed == pytest.approx(0.30)
+        assert media.cycle_effect_speed() == 1
+        assert media.cycle_effect_speed() == 2
+        media.clear()
+        assert media.effect_speed == 1
         media.deleteLater()
 
     def test_effect_frames_keep_fixed_target_geometry(self, qapp):

@@ -70,8 +70,9 @@ folder; see :data:`QUESTION_TYPES`):
   - ``video``             - ``video`` (required).
   - ``audio``             - ``audio`` (required at authoring time, but a
     missing audio file is only a *warning* so sessions still load).
-  - ``audio_video_reveal``- ``audio`` + ``video`` (required); audio plays
-    during the question, the video is revealed when the answer resolves.
+  - ``audio_video_reveal``- ``video`` (required); the video's audio plays
+    with the picture hidden during the question, then the video is revealed
+    when the answer resolves.
   - ``image_video_reveal`` - ``image`` + ``video`` (required); image shows
     during the question, the video is revealed when the answer resolves.
     The answer caption stays visible under the media.
@@ -683,7 +684,7 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
         "zoom_image": ("image",),
         "video": ("video",),
         "audio": ("audio",),
-        "audio_video_reveal": ("audio", "video"),
+        "audio_video_reveal": ("video",),
         "image_video_reveal": ("image", "video"),
         "spotify": ("url",),
         "text": (),
@@ -999,7 +1000,7 @@ def session_to_dict(session: Session) -> dict:
                 if q.type in ("video", "audio_video_reveal", "image_video_reveal"):
                     if q.video:
                         qd["video"] = q.video
-                if q.type in ("audio", "audio_video_reveal"):
+                if q.type == "audio":
                     if q.audio:
                         qd["audio"] = q.audio
                 if q.type == "spotify" and q.url:

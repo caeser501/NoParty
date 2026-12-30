@@ -322,7 +322,7 @@ _REQUIRED_MEDIA = {
     "zoom_image": ("image",),
     "video": ("video",),
     "audio": ("audio",),
-    "audio_video_reveal": ("audio", "video"),
+    "audio_video_reveal": ("video",),
     "image_video_reveal": ("image", "video"),
     "spotify": ("url",),
 }
@@ -344,8 +344,8 @@ _MEDIA_TYPES = {
     "video": ("video", ("Videos (*.mp4 *.webm *.mov *.mkv *.avi)",)),
     "audio": ("audio", ("Audio (*.wav *.mp3 *.ogg *.flac *.m4a)",)),
     "audio_video_reveal": (
-        "audio",
-        ("Audio (*.wav *.mp3 *.ogg *.flac *.m4a)",),
+        "video",
+        ("Videos (*.mp4 *.webm *.mov *.mkv *.avi)",),
     ),
     "image_video_reveal": (
         "image",
@@ -3336,7 +3336,7 @@ class QuestionEditorDialog(QDialog):
             d["image"] = self.image_edit.text().strip()
         if qtype in ("video", "audio_video_reveal", "image_video_reveal"):
             d["video"] = self.video_edit.text().strip()
-        if qtype in ("audio", "audio_video_reveal"):
+        if qtype == "audio":
             d["audio"] = self.audio_edit.text().strip()
         if qtype == "spotify":
             d["url"] = self.url_edit.text().strip()

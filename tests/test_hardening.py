@@ -98,3 +98,24 @@ def test_app_icon_assets_are_transparent_multi_size_and_wired(qapp):
     assert "setWindowIcon" in (root / "jparty" / "main.py").read_text(
         encoding="utf-8"
     )
+
+
+def test_sound_effects_share_the_same_peak_volume():
+    import wave
+    from pathlib import Path
+
+    import numpy as np
+
+    root = Path(__file__).resolve().parents[1]
+    data_dir = root / "jparty" / "data"
+    names = ["boost.wav", "buzzer.wav", "right.wav", "wrong.wav"]
+    peaks = {}
+    for name in names:
+        with wave.open(str(data_dir / name), "rb") as w:
+            assert w.getframerate() == 44100
+            assert w.getnchannels() == 2 and w.getsampwidth() == 2
+            raw = w.readframes(w.getnframes())
+        samples = np.frombuffer(raw, dtype="<i2")
+        peaks[name] = int(np.max(np.abs(samples.astype(np.int32))))
+    # All cues peak at -1 dBFS (29204) so no effect is noticeably louder.
+    assert set(peaks.values()) == {29204}

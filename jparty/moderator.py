@@ -55,6 +55,17 @@ from jparty.utils import ElidedLabel, add_balanced_button_row, format_score
 
 logger = logging.getLogger(__name__)
 
+# Question/answer font sizes in the host panel, smallest to largest. The
+# middle entry preserves the original 15px question / 14px answer defaults.
+_HOST_TEXT_SIZES = (
+    (12, 11),
+    (14, 13),
+    (15, 14),
+    (18, 17),
+    (21, 20),
+)
+_HOST_TEXT_DEFAULT_STEP = 2
+
 
 def _icon(btn, name: str, size: int = 16, tint: str | None = None):
     btn.setIcon(get_icon(name, tint))
@@ -223,6 +234,7 @@ class ModeratorPanel(QWidget):
         self._team_score_labels: dict[str, QLabel] = {}
         self._delta_buttons: list[tuple[QPushButton, int]] = []
         self._last_note = ""
+        self._clue_text_step = _HOST_TEXT_DEFAULT_STEP
 
         self._build_ui()
         self._connect_signals()
@@ -381,6 +393,32 @@ class ModeratorPanel(QWidget):
         clue_lay = QVBoxLayout(clue_group)
         clue_lay.setSpacing(4 if theme.is_fusion() else 6)
 
+        text_size_row = QHBoxLayout()
+        text_size_row.setContentsMargins(0, 0, 0, 0)
+        text_size_row.setSpacing(4)
+        text_size_row.addStretch(1)
+        self._text_smaller_btn = QPushButton("A-")
+        self._text_smaller_btn.setProperty("compact", True)
+        self._text_smaller_btn.setToolTip(
+            "Decrease question and answer text size"
+        )
+        self._text_smaller_btn.setAccessibleName(
+            "Decrease question and answer text size"
+        )
+        self._text_smaller_btn.clicked.connect(self._on_smaller_text)
+        text_size_row.addWidget(self._text_smaller_btn)
+        self._text_larger_btn = QPushButton("A+")
+        self._text_larger_btn.setProperty("compact", True)
+        self._text_larger_btn.setToolTip(
+            "Increase question and answer text size"
+        )
+        self._text_larger_btn.setAccessibleName(
+            "Increase question and answer text size"
+        )
+        self._text_larger_btn.clicked.connect(self._on_larger_text)
+        text_size_row.addWidget(self._text_larger_btn)
+        clue_lay.addLayout(text_size_row)
+
         self._clue_meta = QLabel("No question open.")
         self._clue_meta.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_meta.setWordWrap(True)
@@ -395,7 +433,6 @@ class ModeratorPanel(QWidget):
         self._clue_text.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        self._clue_text.setStyleSheet("font-size: 15px;")
         clue_lay.addWidget(self._clue_text)
 
         self._answer_label = _WrappedHeightLabel("")
@@ -404,13 +441,8 @@ class ModeratorPanel(QWidget):
         self._answer_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        self._answer_label.setStyleSheet(
-            f"font-size: 14px; font-weight: 700; color: {theme.INK};"
-            f" background: {theme.YELLOW}; padding: 2px 6px;"
-            if theme.is_fusion()
-            else "font-size: 14px; font-weight: bold; color: #ffd479;"
-        )
         clue_lay.addWidget(self._answer_label)
+        self._apply_clue_text_size()
 
         self._clue_status = (
             _WrappedStatusLabel("")
@@ -554,6 +586,12 @@ class ModeratorPanel(QWidget):
         self._replay_btn = _icon(QPushButton("Replay"), "replay")
         self._replay_btn.setToolTip("Replay media from the start")
         self._replay_btn.clicked.connect(self.game.restart_media)
+        self._speed_btn = _icon(QPushButton(), "speed_1", size=20)
+        self._speed_btn.setToolTip(
+            "Image effect speed 1x (click for 2x)"
+        )
+        self._speed_btn.setAccessibleName("Image effect speed 1x")
+        self._speed_btn.clicked.connect(self.game.cycle_effect_speed)
         self._stop_btn = _icon(QPushButton("Stop"), "stop")
         self._stop_btn.setToolTip("Stop media playback")
         self._stop_btn.clicked.connect(self.game.stop_media)
@@ -575,6 +613,7 @@ class ModeratorPanel(QWidget):
             self._reset_buzz_btn,
             self._pause_btn,
             self._replay_btn,
+            self._speed_btn,
             self._stop_btn,
             self._spotify_btn,
         )
@@ -981,6 +1020,37 @@ class ModeratorPanel(QWidget):
         else:
             self.game.pause_media()
         self._refresh()
+
+    def _set_clue_text_step(self, step: int):
+        step = max(0, min(len(_HOST_TEXT_SIZES) - 1, step))
+        if step == self._clue_text_step:
+            return
+        self._clue_text_step = step
+        self._apply_clue_text_size()
+
+    def _on_smaller_text(self):
+        self._set_clue_text_step(self._clue_text_step - 1)
+
+    def _on_larger_text(self):
+        self._set_clue_text_step(self._clue_text_step + 1)
+
+    def _apply_clue_text_size(self):
+        q_size, a_size = _HOST_TEXT_SIZES[self._clue_text_step]
+        self._clue_text.setStyleSheet(f"font-size: {q_size}px;")
+        if theme.is_fusion():
+            self._answer_label.setStyleSheet(
+                f"font-size: {a_size}px; font-weight: 700;"
+                f" color: {theme.INK}; background: {theme.YELLOW};"
+                " padding: 2px 6px;"
+            )
+        else:
+            self._answer_label.setStyleSheet(
+                f"font-size: {a_size}px; font-weight: bold; color: #ffd479;"
+            )
+        self._text_smaller_btn.setEnabled(self._clue_text_step > 0)
+        self._text_larger_btn.setEnabled(
+            self._clue_text_step < len(_HOST_TEXT_SIZES) - 1
+        )
 
     # ---- team management ------------------------------------------------
 
@@ -1602,6 +1672,10 @@ class ModeratorPanel(QWidget):
             g.phase is Phase.PLAYING and q is None and not testing
         )
         is_spotify = q is not None and getattr(q, "type", None) == "spotify"
+        is_effect = q is not None and getattr(q, "type", None) in (
+            "pixel_image",
+            "zoom_image",
+        )
         visible = g.question_visible if q is not None else False
         media_ready = getattr(g.media, "controls_available", None)
         if media_ready is None:
@@ -1609,22 +1683,34 @@ class ModeratorPanel(QWidget):
             media_ready = bool(getattr(g.media, "has_media", False))
         media_controls = q is not None and bool(media_ready) and visible
         has_transport = media_controls and not is_spotify
+        show_speed = has_transport and is_effect
         show_spotify = (
             is_spotify and visible and g.buzz_team_id is None
         )
         self._pause_btn.setVisible(media_controls)
         self._stop_btn.setVisible(has_transport)
         self._replay_btn.setVisible(has_transport)
+        self._speed_btn.setVisible(show_speed)
         self._spotify_btn.setVisible(show_spotify)
         self._pause_btn.setEnabled(media_controls)
         self._stop_btn.setEnabled(has_transport)
         self._replay_btn.setEnabled(has_transport)
+        self._speed_btn.setEnabled(show_speed)
         self._spotify_btn.setEnabled(show_spotify)
         self._sync_context_bar_visibility()
         paused = g.media.paused
         self._pause_btn.setText("Resume" if paused else "Pause")
         self._pause_btn.setToolTip("Resume media" if paused else "Pause media")
         self._pause_btn.setIcon(get_icon("play" if paused else "pause"))
+        speed = getattr(g.media, "effect_speed", 1)
+        if speed not in (1, 2, 3):
+            speed = 1
+        next_speed = 1 if speed == 3 else speed + 1
+        self._speed_btn.setIcon(get_icon(f"speed_{speed}"))
+        self._speed_btn.setToolTip(
+            f"Image effect speed {speed}x (click for {next_speed}x)"
+        )
+        self._speed_btn.setAccessibleName(f"Image effect speed {speed}x")
 
     # ---- team cards ------------------------------------------------------
 

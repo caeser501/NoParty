@@ -907,7 +907,7 @@ def test_fusion_question_header_elides_very_long_category(fusion_env):
     widget.deleteLater()
 
 
-def test_fusion_question_status_reserves_its_line(fusion_env):
+def test_fusion_question_status_floats_inside_card(fusion_env):
     from types import SimpleNamespace
 
     from PyQt6.QtTest import QTest
@@ -926,9 +926,10 @@ def test_fusion_question_status_reserves_its_line(fusion_env):
     assert game.select_clue(q)
     game.confirm_read()
     QTest.qWait(50)
-    before = (widget.card.geometry(), widget.status_label.geometry())
+    card_before = widget.card.geometry()
     assert widget.status_label.text() == ""
     assert widget.status_label.isHidden() is False
+    assert card_before.contains(widget.status_label.geometry())
 
     game.handle_event(
         "buzz",
@@ -946,12 +947,51 @@ def test_fusion_question_status_reserves_its_line(fusion_env):
     game.resolve_answer(False)
     QTest.qWait(50)
     assert widget.status_label.text() == "Wrong"
-    assert (
-        widget.card.geometry(),
-        widget.status_label.geometry(),
-    ) == before
+    assert widget.card.geometry() == card_before
+    assert card_before.contains(widget.status_label.geometry())
     widget.close()
     widget.deleteLater()
+
+
+def test_fusion_question_card_gap_to_scoreboard_not_bigger_than_top_gap(
+    fusion_env,
+):
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtTest import QTest
+
+    from jparty.main_display import DisplayWindow
+
+    game, _controller, session, qapp = fusion_env
+    win = DisplayWindow(game)
+    win.resize(1920, 1080)
+    win.show()
+    qapp.processEvents()
+    assert game.start_game([session.boards[0]])
+    q = next(
+        clue
+        for cat in session.boards[0].categories
+        for clue in cat.questions
+        if clue.type == "image" and not clue.boost
+    )
+    assert game.select_clue(q)
+    qapp.processEvents()
+    QTest.qWait(400)
+    qapp.processEvents()
+    widget = win.question_widget
+    header = widget._header_widget.geometry()
+    card = widget.card.geometry()
+    top_gap = card.top() - (header.top() + header.height())
+    score_card = next(iter(win.scoreboard._cards.values()))
+    score_top = (
+        win.scoreboard.mapTo(win, QPoint(0, 0)).y() + score_card.y()
+    )
+    widget_top = widget.mapTo(win, QPoint(0, 0)).y()
+    bottom_gap = score_top - (widget_top + card.top() + card.height())
+    assert bottom_gap <= top_gap
+    assert bottom_gap >= 0
+    win.close()
+    win.deleteLater()
+    qapp.processEvents()
 
 
 def test_fusion_boost_badge_cancel_keeps_header_pill_stable(fusion_env):
@@ -1046,6 +1086,7 @@ def test_fusion_tile_controls_respect_media_availability(fusion_env):
         _boost_cancelled=False,
         boost_question_revealed=True,
         restart_media=lambda: None,
+        cycle_effect_speed=lambda: None,
         open_spotify=lambda: None,
     )
     controls = ClueTileControls(fake_game)
@@ -1065,6 +1106,25 @@ def test_fusion_tile_controls_respect_media_availability(fusion_env):
     controls.sync()
     assert not controls.pause_btn.isHidden()
     assert not controls.replay_btn.isHidden()
+    assert controls.speed_btn.isHidden()
+    question.type = "pixel_image"
+    controls.resize(100, 80)
+    controls.sync()
+    controls._fit_buttons()
+    visible = (
+        controls.pause_btn,
+        controls.replay_btn,
+        controls.speed_btn,
+    )
+    assert all(not button.isHidden() for button in visible)
+    for button in visible:
+        assert controls.rect().contains(button.geometry())
+    assert (
+        visible[1].geometry().left() - visible[0].geometry().right() > 1
+    )
+    assert (
+        visible[2].geometry().left() - visible[1].geometry().right() > 1
+    )
     controls.deleteLater()
 
 

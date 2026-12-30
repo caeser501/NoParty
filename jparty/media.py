@@ -63,6 +63,7 @@ SPOTIFY_IDENTITY_TIMEOUT_SEC = 0.5
 SPOTIFY_SEEK_TIMEOUT_SEC = 6.0
 
 _EFFECT_TICK_MS = 50  # effect animation granularity
+_EFFECT_SPEEDS = (1, 2, 3)
 _SPOTIFY_KINDS = {
     "track", "album", "playlist", "artist", "episode", "show",
     "audiobook", "user",
@@ -1018,6 +1019,7 @@ class QuestionMediaWidget(QWidget):
         self._effect_elapsed = 0.0  # seconds
         self._effect_duration = 0.0
         self._effect_running = False
+        self._effect_speed = 1
 
         self._paused = False
         self._video_revealed = False
@@ -1067,22 +1069,26 @@ class QuestionMediaWidget(QWidget):
                 self._show_message("Video unavailable")
                 return
             if qtype == "audio_video_reveal":
-                # play the question audio now; the video is revealed on
-                # reveal() (answer resolution). Missing audio is a warning.
-                audio_path = question.media_path(session, "audio")
-                if audio_path is None or not os.path.isfile(str(audio_path)):
+                # Play the chosen video file for its audio track while the
+                # picture stays hidden; reveal() shows and restarts the video.
+                path = question.media_path(session, "video")
+                if path is None or not os.path.isfile(str(path)):
                     logger.warning(
-                        "audio file missing for audio_video_reveal question %s",
+                        "video file missing for audio_video_reveal question %s",
                         question.id,
                     )
-                    self._show_message("Audio unavailable")
+                    self._show_message("Video unavailable")
                 else:
                     self._image_label.clear()
                     self._image_label.hide()
                     self._visualizer.start()
                     self._want_playing = True
                     self._media_available = True
-                    player.setSource(QUrl.fromLocalFile(str(audio_path)))
+                    try:
+                        player.setVideoOutput(None)
+                    except Exception:
+                        pass
+                    player.setSource(QUrl.fromLocalFile(str(path)))
                     player.play()
                 self._video_widget.hide()
             else:
@@ -1138,6 +1144,7 @@ class QuestionMediaWidget(QWidget):
         self._effect_running = False
         self._effect_elapsed = 0.0
         self._effect_duration = 0.0
+        self._effect_speed = 1
         self._full_pixmap = None
         if self._player is not None:
             try:
@@ -1415,7 +1422,11 @@ class QuestionMediaWidget(QWidget):
                 and self._question is not None
                 and self._question.type in ("audio", "audio_video_reveal")
             ):
-                self._show_message("Audio unavailable")
+                self._show_message(
+                    "Video unavailable"
+                    if self._question.type == "audio_video_reveal"
+                    else "Audio unavailable"
+                )
 
     @property
     def has_media(self) -> bool:
@@ -1433,6 +1444,16 @@ class QuestionMediaWidget(QWidget):
             return bool(self._video_revealed and self._media_available)
         return bool(self._media_available)
 
+    @property
+    def effect_speed(self) -> int:
+        return self._effect_speed
+
+    def cycle_effect_speed(self) -> int:
+        """Cycle the image-effect reveal speed through 1x, 2x and 3x."""
+        index = _EFFECT_SPEEDS.index(self._effect_speed)
+        self._effect_speed = _EFFECT_SPEEDS[(index + 1) % len(_EFFECT_SPEEDS)]
+        return self._effect_speed
+
     # ------------------------------------------------------------------
     # effects
     # ------------------------------------------------------------------
@@ -1441,7 +1462,9 @@ class QuestionMediaWidget(QWidget):
         if self._question is None or self._effect_duration <= 0:
             self._timer.stop()
             return
-        self._effect_elapsed += _EFFECT_TICK_MS / 1000.0
+        self._effect_elapsed += (
+            _EFFECT_TICK_MS / 1000.0
+        ) * self._effect_speed
         if self._effect_elapsed >= self._effect_duration:
             self._effect_elapsed = self._effect_duration
             self._timer.stop()

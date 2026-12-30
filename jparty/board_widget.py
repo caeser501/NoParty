@@ -342,10 +342,16 @@ class ClueTileControls(QFrame):
 
         self.pause_btn = make("pause", "Pause", self._toggle_pause)
         self.replay_btn = make("replay", "Replay", game.restart_media)
+        self.speed_btn = make(
+            "speed_1",
+            "Image effect speed 1x (click for 2x)",
+            game.cycle_effect_speed,
+        )
         self.spotify_btn = make("spotify", "Open in Spotify app", game.open_spotify)
         self.row.addStretch(1)
         self.row.addWidget(self.pause_btn)
         self.row.addWidget(self.replay_btn)
+        self.row.addWidget(self.speed_btn)
         self.row.addWidget(self.spotify_btn)
         self.row.addStretch(1)
         self.hide()
@@ -355,6 +361,35 @@ class ClueTileControls(QFrame):
             self.game.resume_media()
         else:
             self.game.pause_media()
+
+    def _fit_buttons(self):
+        """Keep all visible tile buttons inside narrow clue tiles."""
+        buttons = (
+            self.pause_btn,
+            self.replay_btn,
+            self.speed_btn,
+            self.spotify_btn,
+        )
+        visible = [button for button in buttons if not button.isHidden()]
+        if not visible:
+            return
+        width = max(1, self.width())
+        compact = width < 134
+        margin = 2 if compact else 4
+        spacing = 3 if compact else 6
+        self.row.setContentsMargins(margin, margin, margin, margin)
+        self.row.setSpacing(spacing)
+        inner = max(1, width - 2 * margin - spacing * (len(visible) - 1))
+        button_w = max(24, min(38, inner // len(visible)))
+        button_h = 30 if compact else 34
+        for button in buttons:
+            button.setFixedSize(button_w, button_h)
+        icon_size = 20 if button_w >= 36 else 16
+        self.speed_btn.setIconSize(QSize(icon_size, icon_size))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_buttons()
 
     def sync(self):
         g = self.game
@@ -373,17 +408,32 @@ class ClueTileControls(QFrame):
         media_controls = q.type != "text" and not boost_hidden and bool(ready)
         show_pause = media_controls
         show_replay = media_controls and q.type != "spotify"
+        show_speed = show_replay and q.type in ("pixel_image", "zoom_image")
         show_spotify = q.type == "spotify" and not boost_hidden
         self.pause_btn.setVisible(show_pause)
         paused = g.media.paused
         self.pause_btn.setIcon(get_icon("play" if paused else "pause"))
         self.pause_btn.setToolTip("Resume" if paused else "Pause")
         self.replay_btn.setVisible(show_replay)
+        self.speed_btn.setVisible(show_speed)
+        self.speed_btn.setEnabled(show_speed)
+        speed = getattr(g.media, "effect_speed", 1)
+        if speed not in (1, 2, 3):
+            speed = 1
+        next_speed = 1 if speed == 3 else speed + 1
+        self.speed_btn.setIcon(get_icon(f"speed_{speed}"))
+        self.speed_btn.setToolTip(
+            f"Image effect speed {speed}x (click for {next_speed}x)"
+        )
+        self.speed_btn.setAccessibleName(f"Image effect speed {speed}x")
         self.spotify_btn.setVisible(show_spotify)
+        self._fit_buttons()
         # Derive frame visibility from the computed flags: isVisible() is
         # False whenever an ancestor is hidden (e.g. hidden boost), which
         # would prevent the frame from reappearing on an in-place reveal.
-        self.setVisible(show_pause or show_replay or show_spotify)
+        self.setVisible(
+            show_pause or show_replay or show_speed or show_spotify
+        )
 
 
 class _BoardCompleteBanner(QWidget):

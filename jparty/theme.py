@@ -390,12 +390,20 @@ QLabel#mediaMessage {{
 QLabel#statusLabel {{
     font-size: 28px;
     font-weight: 900;
+    background: transparent;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    padding: 3px 14px;
 }}
 QLabel#statusLabel[result="correct"] {{
     color: {_CLASSIC_TOKENS['GOOD']};
+    background: {_CLASSIC_TOKENS['PANEL']};
+    border-color: {_CLASSIC_TOKENS['GOOD']};
 }}
 QLabel#statusLabel[result="wrong"] {{
     color: {_CLASSIC_TOKENS['BAD']};
+    background: {_CLASSIC_TOKENS['PANEL']};
+    border-color: {_CLASSIC_TOKENS['BAD']};
 }}
 QLabel#questionCategory {{
     color: {_CLASSIC_TOKENS['ACCENT']};
@@ -770,12 +778,18 @@ QLabel#statusLabel {{
     font-size: 28px;
     font-weight: 700;
     background: transparent;
+    border: 3px solid transparent;
+    padding: 3px 14px;
 }}
 QLabel#statusLabel[result="correct"] {{
     color: {_FUSION_TOKENS['GOOD']};
+    background: {_FUSION_TOKENS['WHITE']};
+    border-color: {_FUSION_TOKENS['GOOD']};
 }}
 QLabel#statusLabel[result="wrong"] {{
     color: {_FUSION_TOKENS['BAD']};
+    background: {_FUSION_TOKENS['WHITE']};
+    border-color: {_FUSION_TOKENS['BAD']};
 }}
 QLabel#questionCategory, QLabel#questionValue {{
     color: {_FUSION_TOKENS['INK']};

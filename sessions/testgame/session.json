@@ -199,7 +199,6 @@
               "question": "Play the audio only. What is the name of the 'show'? The answer video appears only after judging.",
               "answer": "MYSTERY SHOW",
               "boost": false,
-              "audio": "media/mystery_audio.wav",
               "video": "media/mystery_reveal.mp4"
             },
             {
@@ -208,7 +207,6 @@
               "question": "BOOST audio-video reveal: assign, wager (that team gets the floor), judge. The answer video reveals after judging or Show answer.",
               "answer": "MYSTERY SHOW",
               "boost": true,
-              "audio": "media/mystery_audio.wav",
               "video": "media/mystery_reveal.mp4"
             }
           ]
@@ -404,7 +402,6 @@
               "question": "Guess the show; the answer video reveals after judging.",
               "answer": "MYSTERY SHOW",
               "boost": false,
-              "audio": "media/mystery_audio.wav",
               "video": "media/mystery_reveal.mp4"
             },
             {
@@ -602,7 +599,6 @@
               "question": "BOOST audio→video (x2): the answer video reveals after judging.",
               "answer": "MYSTERY SHOW",
               "boost": true,
-              "audio": "media/mystery_audio.wav",
               "video": "media/mystery_reveal.mp4"
             },
             {
@@ -630,7 +626,6 @@
               "question": "Name the show from the audio; video reveals on judging.",
               "answer": "MYSTERY SHOW",
               "boost": false,
-              "audio": "media/mystery_audio.wav",
               "video": "media/mystery_reveal.mp4"
             },
             {

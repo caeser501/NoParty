@@ -2,7 +2,7 @@ r"""Generate ``sessions/testgame`` - a full demo session covering every feature.
 
 Creates:
   * PNG images drawn with Qt (rainbow, sunset, bullseye, video/reveal cards)
-  * WAV audio generated with the standard library (two beeps, mystery melody)
+  * WAV audio generated with the standard library (two beeps)
   * MP4 videos encoded with ffmpeg (needs ``ffmpeg`` on PATH)
   * ``session.json`` with 3 boards (×1 / ×1.5 / ×2), every question type,
     boost clues (text/image/audio/audio-video-reveal), a deliberately missing
@@ -225,13 +225,6 @@ def make_audio():
         MEDIA_DIR / "beeps.wav",
         [(None, 0.25), (880, 0.35), (None, 0.35), (880, 0.35), (None, 0.25)],
     )
-    _write_wav(
-        MEDIA_DIR / "mystery_audio.wav",
-        [
-            (523.25, 0.45), (659.25, 0.45), (783.99, 0.60), (None, 0.15),
-            (659.25, 0.45), (523.25, 0.55),
-        ],
-    )
 
 
 # ---------------------------------------------------------------- video
@@ -308,7 +301,7 @@ def video(question, answer, boost=False):
 def reveal(question, answer, boost=False):
     return spec(
         "audio_video_reveal", question, answer, boost,
-        audio="media/mystery_audio.wav", video="media/mystery_reveal.mp4",
+        video="media/mystery_reveal.mp4",
     )
 
 

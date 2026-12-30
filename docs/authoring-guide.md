@@ -165,7 +165,7 @@ validator**, so don't add fields a type doesn't use (for example, an
 | `zoom_image`         | `image` (required) and `duration` (default `12`). Either legacy fields `start_zoom` (default `6`), `end_zoom` (default `1`), `focus_x` / `focus_y` (`0`..`1`, default `0.5` = centre) with `1000000 >= start_zoom > end_zoom >= 1`, or `keyframes`: 2 to 128 objects with strictly increasing `percent` (`0`..`100`), `zoom` (`1`..`1000000`), `focus_x` / `focus_y` (`0`..`1`), and optional `easing` (`ease` default, or `linear`). Each keyframe's easing applies to the segment toward the next keyframe; zoom and focus move in straight lines between keyframes. |
 | `video`              | `video` (required): path to the clip shown with the question.                    |
 | `audio`              | `audio` (required in the JSON): path to the clip played with the question. A missing audio file is only a **warning** at load time, not an error (see [Media rules](#5-media-rules)). |
-| `audio_video_reveal` | `audio` + `video` (both required): audio plays during the question, and the video is revealed when the answer resolves. |
+| `audio_video_reveal` | `video` (required): a single video file with an audio track. Its audio plays with the picture hidden during the question; the video is revealed when the answer resolves. |
 | `image_video_reveal` | `image` + `video` (both required): the image is shown during the question, and the video is revealed when the answer resolves. |
 | `spotify`            | `url` (required): must start with `https://open.spotify.com/` or `spotify:`. The host plays it manually on their own device; the app only stores the link. An optional timestamp (`?t=15`, `?t=1m30s`, or `#0:15`) is applied best-effort on Windows by seeking Spotify through Windows media controls once the target track is active; unsupported clients start at 0:00. |
 
@@ -264,8 +264,8 @@ A few examples:
   folder. Absolute paths and paths containing `..` are rejected, so a
   session folder stays self-contained and portable.
 - **Non-audio media must exist** when the session loads. A missing image
-  or video file is an error and the session will not load (including both
-  fields of `audio_video_reveal` and `image_video_reveal`).
+  or video file is an error and the session will not load (including the
+  video of `audio_video_reveal` and both fields of `image_video_reveal`).
 - **Missing audio files are only a warning.** The session still loads and
   the question simply plays without sound, so placeholder or optional audio is
   safe to reference.

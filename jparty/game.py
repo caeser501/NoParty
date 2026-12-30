@@ -1354,6 +1354,20 @@ class Game(QObject):
         self.media.stop()
         self.media_state_changed.emit()
 
+    def cycle_effect_speed(self):
+        """Cycle the current image effect's playback speed (1x, 2x, 3x)."""
+        q = self.current_question
+        if (
+            q is None
+            or q.type not in ("pixel_image", "zoom_image")
+            or self._media_locked_hidden_boost()
+        ):
+            return
+        cycler = getattr(self.media, "cycle_effect_speed", None)
+        if callable(cycler):
+            cycler()
+            self.media_state_changed.emit()
+
     def open_spotify(self):
         """Open the current question's Spotify link (manual playback)."""
         if (

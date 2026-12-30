@@ -556,6 +556,59 @@ class TestMediaAndBoostClicks:
         assert ui.panel._spotify_btn.isHidden()
         assert ui.panel._context_bar.isHidden()
 
+    def test_effect_speed_toggle_by_click(self, ui):
+        _start_game_by_click(ui)
+        q = _first_clue(ui.host, type_="pixel_image")
+        _click(_card_for(ui.host, q), ui.qapp)
+        controls = ui.host.board_widget._controls
+        assert controls.speed_btn.isVisible()
+        assert ui.panel._speed_btn.isVisible()
+        assert ui.panel._speed_btn.isEnabled()
+        assert ui.media.effect_speed == 1
+        assert ui.panel._speed_btn.toolTip() == (
+            "Image effect speed 1x (click for 2x)"
+        )
+        assert controls.speed_btn.toolTip() == (
+            "Image effect speed 1x (click for 2x)"
+        )
+
+        _click(controls.speed_btn, ui.qapp)
+        assert ui.media.effect_speed == 2
+        assert ui.panel._speed_btn.toolTip() == (
+            "Image effect speed 2x (click for 3x)"
+        )
+        assert ui.panel._speed_btn.accessibleName() == "Image effect speed 2x"
+        assert controls.speed_btn.toolTip() == (
+            "Image effect speed 2x (click for 3x)"
+        )
+        _click(ui.panel._speed_btn, ui.qapp)
+        assert ui.media.effect_speed == 3
+        assert ui.panel._speed_btn.toolTip() == (
+            "Image effect speed 3x (click for 1x)"
+        )
+        _click(ui.panel._speed_btn, ui.qapp)
+        assert ui.media.effect_speed == 1
+
+        # Replay keeps the selected speed; the next question resets to 1x.
+        _click(ui.panel._speed_btn, ui.qapp)
+        assert ui.media.effect_speed == 2
+        _click(ui.panel._replay_btn, ui.qapp)
+        assert ui.media.effect_speed == 2
+        _click(ui.panel._close_btn, ui.qapp)
+
+        qz = _first_clue(ui.host, type_="zoom_image")
+        _click(_card_for(ui.host, qz), ui.qapp)
+        assert ui.media.effect_speed == 1
+        assert ui.panel._speed_btn.isVisible()
+        assert ui.host.board_widget._controls.speed_btn.isVisible()
+        _click(ui.panel._close_btn, ui.qapp)
+
+        qv = _first_clue(ui.host, type_="video")
+        _click(_card_for(ui.host, qv), ui.qapp)
+        assert ui.panel._speed_btn.isHidden()
+        assert ui.host.board_widget._controls.speed_btn.isHidden()
+        _click(ui.panel._close_btn, ui.qapp)
+
     def test_boost_assign_wager_floor_and_judge_by_click(self, ui):
         _start_game_by_click(ui)
         q = _first_clue(ui.host, type_="text", boost=True)

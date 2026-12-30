@@ -708,9 +708,9 @@ class QuestionWidget(QWidget):
 
         root = QVBoxLayout(self)
         if theme.is_fusion():
-            root.setContentsMargins(48, 24, 48, 22)
+            root.setContentsMargins(48, 24, 48, 6)
         else:
-            root.setContentsMargins(30, 18, 30, 20)
+            root.setContentsMargins(30, 18, 30, 10)
         root.setSpacing(0)
 
         # ---- category / value / boost header above the line -------------
@@ -811,15 +811,17 @@ class QuestionWidget(QWidget):
             )
             self.media.hide()
 
-        self.status_label = QLabel("")
+        # Correct/Wrong floats over the card's top-right corner so the card
+        # can use the full height between the header and the scoreboard.
+        self.status_label = QLabel("", self)
         self.status_label.setObjectName("statusLabel")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status_label.setWordWrap(True)
-        # Always keep one status line in the layout so showing Correct/Wrong
-        # cannot shrink the card above it.
-        self.status_label.setFixedHeight(self._status_line_height(1.0))
-        root.addSpacing(6)
-        root.addWidget(self.status_label)
+        self.status_label.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.status_label.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        )
 
         # ---- scale-up overlay + fade-in of the real card -----------------
         self.overlay = ScaleOverlay(self)
@@ -856,10 +858,21 @@ class QuestionWidget(QWidget):
     # slots
     # ------------------------------------------------------------------
 
-    def _status_line_height(self, scale: float) -> int:
-        px = max(1, int(round(28 * scale)))
-        metrics = QFontMetrics(theme.display_font(px))
-        return max(1, max(metrics.height(), metrics.lineSpacing()))
+    def _place_status_badge(self):
+        if not hasattr(self, "status_label") or not hasattr(self, "card"):
+            return
+        if self.card.width() <= 10 or self.card.height() <= 10:
+            return
+        self.status_label.adjustSize()
+        card = self.card.geometry()
+        edge = 14 if theme.is_fusion() else 4
+        margin = max(10, int(round(12 * self._scale)))
+        width = self.status_label.width()
+        height = self.status_label.height()
+        x = card.right() - edge - margin - width + 1
+        y = card.top() + edge + margin
+        self.status_label.setGeometry(x, y, width, height)
+        self.status_label.raise_()
 
     def _fusion_boost_badge_style(self, active: bool, scale: float) -> str:
         px = int(round(16 * scale))
@@ -922,7 +935,7 @@ class QuestionWidget(QWidget):
             int(round(30 * scale)),
             int(round(18 * scale)),
             int(round(30 * scale)),
-            int(round(20 * scale)),
+            int(round(10 * scale)),
         )
         self._header_widget.setFixedHeight(int(round(92 * scale)))
         gap = int(round(8 * scale))
@@ -936,7 +949,7 @@ class QuestionWidget(QWidget):
         if theme.is_fusion():
             root.setContentsMargins(
                 int(round(48 * scale)), int(round(24 * scale)),
-                int(round(48 * scale)), int(round(22 * scale)),
+                int(round(48 * scale)), int(round(6 * scale)),
             )
             if self.stage_pill is not None:
                 lay = self.stage_pill.layout()
@@ -975,10 +988,11 @@ class QuestionWidget(QWidget):
             self.status_label.setStyleSheet(
                 f"font-size: {int(round(28 * scale))}px; font-weight: 900;"
             )
-        self.status_label.setFixedHeight(self._status_line_height(scale))
         self._sync_boost_badge(self._boost_active, force=True)
         root.invalidate()
+        self._place_status_badge()
         QTimer.singleShot(0, self._fit_header_category)
+        QTimer.singleShot(0, self._place_status_badge)
 
     def _on_question_selected(self, _question, _board):
         self._last_correct = None
@@ -1022,6 +1036,7 @@ class QuestionWidget(QWidget):
             self._on_scale_finished()
         self._fit_header_category()
         QTimer.singleShot(0, self._sync_media_geometry)
+        QTimer.singleShot(0, self._place_status_badge)
         super().resizeEvent(event)
 
     def _fit_header_category(self) -> None:
@@ -1135,6 +1150,7 @@ class QuestionWidget(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         QTimer.singleShot(0, self._sync_media_geometry)
+        QTimer.singleShot(0, self._place_status_badge)
 
     def _media_caption_available(self) -> bool:
         return self.media is not None and hasattr(
@@ -1196,6 +1212,7 @@ class QuestionWidget(QWidget):
         if rect.width() > 60 and rect.height() > 60:
             self.media.setGeometry(rect)
             self.media.raise_()
+            self._place_status_badge()
 
     def paintEvent(self, event):
         theme.paint_page_background(self)
@@ -1332,6 +1349,7 @@ class QuestionWidget(QWidget):
             result = "wrong"
         self.status_label.setText(status)
         self._set_result_property(result)
+        self._place_status_badge()
         self._sync_sticker()
 
     def _sync_sticker(self):
