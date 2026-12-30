@@ -99,6 +99,7 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 1
 
 MAX_KEYFRAMES = 128
+MAX_JSON_DEPTH = 64
 MAX_PIXEL_SIZE = 1_000_000
 MAX_DURATION = 1_000_000.0
 MAX_ZOOM = 1_000_000.0
@@ -289,8 +290,12 @@ def _text_problem(value) -> str | None:
     """Return why a question/answer text is invalid, or ``None``."""
     if not _is_str(value):
         return "must be a non-empty string"
+    if value.isascii() and value.isprintable():
+        return None
     for char in value:
         code = ord(char)
+        if 0xD800 <= code <= 0xDFFF:
+            return "must not contain invalid Unicode characters"
         if (
             (code < 32 and char not in "\t\n\r")
             or 127 <= code <= 159
@@ -299,6 +304,26 @@ def _text_problem(value) -> str | None:
             or 0x2066 <= code <= 0x2069
         ):
             return "must not contain control or bidirectional override characters"
+    return None
+
+
+def _json_depth_problem(data) -> str | None:
+    """Reject containers nested beyond ``MAX_JSON_DEPTH`` (including cycles)."""
+    stack = [(data, 0)]
+    while stack:
+        value, depth = stack.pop()
+        if not isinstance(value, (dict, list)):
+            continue
+        if depth >= MAX_JSON_DEPTH:
+            return (
+                f"session.json is nested more than {MAX_JSON_DEPTH} "
+                "levels deep"
+            )
+        next_depth = depth + 1
+        if isinstance(value, dict):
+            stack.extend((item, next_depth) for item in value.values())
+        else:
+            stack.extend((item, next_depth) for item in value)
     return None
 
 
@@ -329,6 +354,9 @@ def validate_session(data) -> list[str]:
 
     if not isinstance(data, dict):
         return ["session.json must contain a JSON object"]
+    depth_problem = _json_depth_problem(data)
+    if depth_problem:
+        return [depth_problem]
 
     version = data.get("schema_version")
     if not (isinstance(version, int) and not isinstance(version, bool)
@@ -1024,8 +1052,15 @@ def write_session_json(folder, data: dict) -> Path:
     path = folder / "session.json"
     try:
         text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        text.encode("utf-8")
     except RecursionError:
         raise SessionError("session data is nested too deeply to save")
+    except UnicodeEncodeError:
+        raise SessionError(
+            "session data contains invalid Unicode characters"
+        )
+    except ValueError:
+        raise SessionError("session data cannot be saved as JSON")
     fd, tmp_name = tempfile.mkstemp(
         prefix=".session.", suffix=".tmp", dir=str(folder)
     )

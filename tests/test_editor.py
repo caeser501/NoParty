@@ -449,6 +449,20 @@ class TestQuestionEditor:
         cleared = dlg.collect()
         assert "translations" not in cleared
         assert dlg.validate_collected(cleared) == []
+
+        dlg.question_edit.setPlainText("Bad\u202eEnglish")
+        errs = dlg.validate_collected(dlg.collect())
+        assert any(
+            "control or bidirectional" in err for err in errs
+        ), errs
+        dlg.question_edit.setPlainText("English Q?")
+        dlg.question_edit_de.setPlainText("Deutsche Frage?")
+        dlg.answer_edit_de.setPlainText("Bad\u202eGerman")
+        errs = dlg.validate_collected(dlg.collect())
+        assert any(
+            "German answer" in err and "control or bidirectional" in err
+            for err in errs
+        ), errs
         dlg.deleteLater()
 
         english_only = QuestionEditorDialog(

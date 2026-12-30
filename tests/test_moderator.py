@@ -142,6 +142,46 @@ def test_final_question_box_uses_host_language(env, qapp):
     )
 
 
+def test_classic_moderator_long_clue_reserves_wrapped_height(env, qapp):
+    from PyQt6.QtTest import QTest
+
+    from jparty import theme
+
+    game, controller, media, _existing_panel = env
+    original = theme.current_name()
+    theme.apply_theme(qapp, "classic")
+    panel = ModeratorPanel(game, controller)
+    try:
+        panel.resize(394, 900)
+        panel.show()
+        qapp.processEvents()
+        assert game.start_game(list(game.session.boards))
+        question = non_boost_text_clue(game.session)
+        question.question = (
+            "This is a deliberately long moderator question that must wrap "
+            "onto several lines and remain fully visible in classic. "
+        ) * 3
+        question.answer = (
+            "This is a deliberately long moderator answer that must also "
+            "wrap onto several lines without being clipped in classic. "
+        ) * 3
+        assert game.select_clue(question)
+        panel._refresh()
+        qapp.processEvents()
+        QTest.qWait(80)
+        assert not theme.is_fusion()
+        clue = panel._clue_text
+        answer = panel._answer_label
+        assert clue.height() >= clue.heightForWidth(clue.width()) - 1
+        assert answer.height() >= answer.heightForWidth(answer.width()) - 1
+        assert clue.height() > 40
+        assert answer.height() > 40
+    finally:
+        panel.close()
+        panel.deleteLater()
+        theme.apply_theme(qapp, original)
+
+
 def test_language_selectors_control_host_and_display_text(env, qapp):
     game, controller, media, panel = env
     question = non_boost_text_clue(game.session)

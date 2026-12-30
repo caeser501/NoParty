@@ -34,6 +34,7 @@ from jparty.session import (  # noqa: E402
     session_to_dict,
     validate_session,
     warn_missing_media,
+    write_session_json,
 )
 
 SAMPLE_SESSION = REPO_ROOT / "sessions" / "sample"
@@ -730,6 +731,45 @@ class TestValidationFailures:
         (tmp_path / "session.json").write_text(payload, encoding="utf-8")
         with pytest.raises(SessionError, match="nested too deeply"):
             read_session_data(tmp_path)
+
+    def test_validate_session_rejects_excessive_container_depth(self, tmp_path):
+        data = minimal_session_data()
+        nested = {}
+        current = nested
+        for _ in range(100):
+            current["next"] = {}
+            current = current["next"]
+        data["extra"] = nested
+        assert any(
+            "nested more than" in err for err in validate_session(data)
+        )
+        with pytest.raises(SessionError):
+            write_session_json(tmp_path, data)
+
+    def test_lone_surrogates_rejected_or_saved_as_session_error(
+        self, tmp_path
+    ):
+        data = minimal_session_data()
+        data["boards"][0]["categories"][0]["questions"][0][
+            "question"
+        ] = "bad\ud800text"
+        errors = validate_session(data)
+        assert any("invalid Unicode" in err for err in errors)
+
+        data2 = minimal_session_data()
+        data2["teams"][0]["name"] = "bad\ud800team"
+        with pytest.raises(SessionError, match="Unicode"):
+            write_session_json(tmp_path, data2)
+
+    def test_write_session_json_rejects_circular_data_as_session_error(
+        self, tmp_path
+    ):
+        data = minimal_session_data()
+        circular = {}
+        circular["self"] = circular
+        data["extra"] = circular
+        with pytest.raises(SessionError):
+            write_session_json(tmp_path, data)
 
     def test_pixel_size_below_two(self, tmp_path):
         data = minimal_session_data()

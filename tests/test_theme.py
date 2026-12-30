@@ -37,6 +37,11 @@ def test_theme_styles_focus_and_classic_tabs():
         assert "QTabBar::tab:focus" in qss
     assert "QTabWidget::pane" in classic
     assert "QTabBar::tab:selected" in classic
+    assert (
+        "QTabBar::tab:selected:focus {\n"
+        f"    border: 2px solid {theme._CLASSIC_TOKENS['TEXT']};\n"
+        "}"
+    ) in classic
 
 
 def test_normalize_theme_defaults_to_fusion_and_accepts_classic():

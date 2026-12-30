@@ -89,6 +89,7 @@ from jparty.session import (
     QUESTION_TYPES,
     SCHEMA_VERSION,
     SessionError,
+    _text_problem,
     validate_session,
     write_session_json,
 )
@@ -3355,10 +3356,14 @@ class QuestionEditorDialog(QDialog):
 
     def validate_collected(self, d: dict) -> list[str]:
         errs = []
-        if not d.get("question"):
-            errs.append("Question text is required.")
-        if not d.get("answer"):
-            errs.append("Answer text is required.")
+        for key, label in (("question", "Question"), ("answer", "Answer")):
+            value = d.get(key)
+            if not value:
+                errs.append(f"{label} text is required.")
+            else:
+                problem = _text_problem(value)
+                if problem:
+                    errs.append(f"{label} text {problem}.")
         for key in _REQUIRED_MEDIA.get(d["type"], ()):
             if not d.get(key):
                 errs.append(f"'{key}' is required for type {d['type']!r}.")
@@ -3484,12 +3489,25 @@ class QuestionEditorDialog(QDialog):
                 if not isinstance(block, dict):
                     errs.append(f"Translation {language} must be an object.")
                     continue
-                if not str(block.get("question", "")).strip() or not str(
-                    block.get("answer", "")
-                ).strip():
+                de_question = block.get("question")
+                de_answer = block.get("answer")
+                if (
+                    not isinstance(de_question, str)
+                    or not de_question.strip()
+                    or not isinstance(de_answer, str)
+                    or not de_answer.strip()
+                ):
                     errs.append(
                         "German question and answer must both be filled in."
                     )
+                else:
+                    for key, label in (
+                        ("question", "German question"),
+                        ("answer", "German answer"),
+                    ):
+                        problem = _text_problem(block.get(key))
+                        if problem:
+                            errs.append(f"{label} text {problem}.")
         return errs
 
     def _on_save(self):

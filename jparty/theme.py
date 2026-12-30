@@ -684,7 +684,7 @@ QTabBar::tab:focus {{
     border: 2px solid {_CLASSIC_TOKENS['ACCENT']};
 }}
 QTabBar::tab:selected:focus {{
-    border: 2px solid {_CLASSIC_TOKENS['BG']};
+    border: 2px solid {_CLASSIC_TOKENS['TEXT']};
 }}
 QScrollArea {{
     background: transparent;

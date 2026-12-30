@@ -367,9 +367,7 @@ class ModeratorPanel(QWidget):
         )
         clue_lay.addWidget(self._clue_meta)
 
-        self._clue_text = (
-            _WrappedHeightLabel("") if theme.is_fusion() else QLabel("")
-        )
+        self._clue_text = _WrappedHeightLabel("")
         self._clue_text.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_text.setWordWrap(True)
         self._clue_text.setTextInteractionFlags(
@@ -378,9 +376,7 @@ class ModeratorPanel(QWidget):
         self._clue_text.setStyleSheet("font-size: 15px;")
         clue_lay.addWidget(self._clue_text)
 
-        self._answer_label = (
-            _WrappedHeightLabel("") if theme.is_fusion() else QLabel("")
-        )
+        self._answer_label = _WrappedHeightLabel("")
         self._answer_label.setTextFormat(Qt.TextFormat.PlainText)
         self._answer_label.setWordWrap(True)
         self._answer_label.setTextInteractionFlags(
@@ -395,7 +391,9 @@ class ModeratorPanel(QWidget):
         clue_lay.addWidget(self._answer_label)
 
         self._clue_status = (
-            _WrappedStatusLabel("") if theme.is_fusion() else QLabel("")
+            _WrappedStatusLabel("")
+            if theme.is_fusion()
+            else _WrappedHeightLabel("")
         )
         self._clue_status.setTextFormat(Qt.TextFormat.PlainText)
         self._clue_status.setWordWrap(True)
