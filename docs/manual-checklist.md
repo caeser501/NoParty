@@ -75,6 +75,8 @@ audio_video_reveal, image_video_reveal or spotify).
 
 ## 5. Question types (one question of each, on the player display)
 
+- [ ] Bilingual questions - Expected: each question and answer shows English when the host/display selectors are English; selecting Deutsch shows the German text for questions that have it and falls back to English otherwise. Host and display languages switch independently and live, including after answer reveal, media captions, and Final Question. Selections survive Reset to lobby and new games within the app session, and reset to English on restart.
+- [ ] Edit a bilingual question or Final Question - Expected: question editor has English and Deutsch tabs; saving both languages roundtrips, blank German is omitted, and filling only one German field is rejected.
 - [ ] `text` - Expected: question text shows on the display; answer visible only in the host panel until judged/closed.
 - [ ] `image` - Expected: the picture is shown alongside the question for the whole question; after reveal it stays visible with the answer as a compact caption beneath it.
 - [ ] `image_video_reveal` - Expected: the image is shown during the question; the answer video appears and plays only when the answer resolves (correct or **Show answer**), never on a wrong answer. The answer text stays visible as a compact caption under the video, and Pause/Replay/Stop become available once the video is revealed.

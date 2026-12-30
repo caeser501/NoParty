@@ -28,6 +28,7 @@ from jparty.session import (  # noqa: E402
     SessionError,
     list_sessions,
     load_session,
+    localized_text,
     session_to_dict,
     validate_session,
     warn_missing_media,
@@ -578,6 +579,74 @@ class TestValidationFailures:
         })
         assert any(
             "at most 128" in e for e in validate_session(data)
+        )
+
+    def test_translations_load_roundtrip_and_validate(self, tmp_path):
+        data = minimal_session_data()
+        q = data["boards"][0]["categories"][0]["questions"][0]
+        q["translations"] = {
+            "de": {
+                "question": "Deutsche Frage?",
+                "answer": "Deutsche Antwort.",
+            }
+        }
+        data["final_jeopardy"]["translations"] = {
+            "de": {
+                "question": "Deutsche Finalfrage?",
+                "answer": "Deutsche Finalantwort.",
+            }
+        }
+        assert validate_session(data) == []
+        write_session(tmp_path, data)
+        loaded = load_session(tmp_path)
+        loaded_q = loaded.boards[0].categories[0].questions[0]
+        assert loaded_q.translations == {
+            "de": {
+                "question": "Deutsche Frage?",
+                "answer": "Deutsche Antwort.",
+            }
+        }
+        assert localized_text(loaded_q, "question", "de") == "Deutsche Frage?"
+        assert localized_text(loaded_q, "question", "en") == q["question"]
+        assert (
+            localized_text(loaded.final_jeopardy, "answer", "de")
+            == "Deutsche Finalantwort."
+        )
+        assert (
+            localized_text(loaded.final_jeopardy, "answer", "fr")
+            == loaded.final_jeopardy.answer
+        )
+        out = session_to_dict(loaded)
+        out_q = out["boards"][0]["categories"][0]["questions"][0]
+        assert out_q["translations"] == q["translations"]
+        assert "translations" in out["final_jeopardy"]
+
+        bad_cases = [
+            ("de", {"question": "Nur Frage"}, "answer"),
+            ("de", {"question": "", "answer": "A"}, "question"),
+            ("de", {"question": "Q", "answer": "A", "extra": 1}, "extra"),
+            ("en", {"question": "Q", "answer": "A"}, "unsupported"),
+            ("fr", {"question": "Q", "answer": "A"}, "unsupported"),
+        ]
+        for language, block, needle in bad_cases:
+            bad = minimal_session_data()
+            bad_q = bad["boards"][0]["categories"][0]["questions"][0]
+            bad_q["translations"] = {language: block}
+            errors = validate_session(bad)
+            assert any(needle in err for err in errors), errors
+        not_object = minimal_session_data()
+        not_object["boards"][0]["categories"][0]["questions"][0][
+            "translations"
+        ] = "de"
+        assert any(
+            "translations" in err for err in validate_session(not_object)
+        )
+        bad_final = minimal_session_data()
+        bad_final["final_jeopardy"]["translations"] = {
+            "de": {"question": "Q"}
+        }
+        assert any(
+            "final_jeopardy" in err for err in validate_session(bad_final)
         )
 
     def test_pixel_size_below_two(self, tmp_path):

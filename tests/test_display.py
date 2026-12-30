@@ -287,6 +287,72 @@ class TestQuestionWidget:
         widget.deleteLater()
 
 
+def test_question_stage_language_switch_updates_question_and_answer_live(env):
+    game, _controller, _media = env
+    widget = QuestionWidget(game)
+    do_play(game)
+    q = first_clue(game.session, type_="text")
+    q.translations = {
+        "de": {
+            "question": "Deutsche Frage?",
+            "answer": "Deutsche Antwort.",
+        }
+    }
+    game.select_clue(q)
+    game.confirm_read()
+    assert widget.card._front == q.question
+    game.set_display_language("de")
+    assert widget.card._front == "Deutsche Frage?"
+    assert widget.question_label.text() == "Deutsche Frage?"
+    game.handle_event("buzz", {"device": make_device()})
+    game.resolve_answer(True)
+    assert widget.card._back == "Deutsche Antwort."
+    game.set_display_language("en")
+    assert widget.card._back == q.answer
+    assert widget.card._show_back is True
+    widget.deleteLater()
+
+
+def test_media_answer_caption_follows_display_language(env):
+    game, _controller, media = env
+    widget = QuestionWidget(game)
+    do_play(game)
+    q = first_clue(game.session, type_="image")
+    q.translations = {
+        "de": {
+            "question": "Deutsche Bildfrage?",
+            "answer": "Deutsche Bildantwort.",
+        }
+    }
+    game.select_clue(q)
+    game.set_display_language("de")
+    game.reveal_answer()
+    assert media._answer_caption.text() == "Deutsche Bildantwort."
+    game.set_display_language("en")
+    assert media._answer_caption.text() == q.answer
+    widget.deleteLater()
+
+
+def test_final_display_question_follows_display_language(env):
+    game, _controller, _media = env
+    game.session.final_jeopardy.translations = {
+        "de": {
+            "question": "Deutsche Finalfrage?",
+            "answer": "Deutsche Finalantwort.",
+        }
+    }
+    display = FinalDisplay(game)
+    assert game.start_game([game.session.boards[0]])
+    game.start_final()
+    assert display.submit_card._front == game.session.final_jeopardy.question
+    game.set_display_language("de")
+    assert display.submit_card._front == "Deutsche Finalfrage?"
+    assert display.category_label.text() == (
+        game.session.final_jeopardy.category.upper()
+    )
+    display.deleteLater()
+
+
 # --------------------------------------------------------------------------
 # ScoreBoard
 # --------------------------------------------------------------------------

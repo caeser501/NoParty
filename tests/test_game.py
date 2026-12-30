@@ -86,6 +86,7 @@ class FakeMedia:
         self.paused = False
         self.has_media = False
         self.calls: list[str] = []
+        self.reveal_answer: str | None = None
 
     def load(self, question, session):
         self.loaded.append(question.id)
@@ -115,7 +116,8 @@ class FakeMedia:
         self.paused = False
         self.calls.append("restart")
 
-    def reveal(self):
+    def reveal(self, answer_text=None):
+        self.reveal_answer = answer_text
         self.calls.append("reveal")
 
     def open_spotify(self):
@@ -201,6 +203,49 @@ def test_correct_effect_answer_resumes_from_buzz_without_restart(env):
     game.resolve_answer(True)
     assert "resume" in media.calls
     assert "restart" not in media.calls and "stop" not in media.calls
+
+
+def test_language_state_is_independent_and_survives_reset(env):
+    game, _controller, _media = env
+    host_changes: list[str] = []
+    display_changes: list[str] = []
+    game.host_language_changed.connect(host_changes.append)
+    game.display_language_changed.connect(display_changes.append)
+    assert game.host_language == "en"
+    assert game.display_language == "en"
+    assert game.set_host_language("de") is True
+    assert game.set_host_language("de") is False
+    assert game.set_host_language("fr") is False
+    assert game.display_language == "en"
+    assert game.set_display_language("de") is True
+    assert host_changes == ["de"]
+    assert display_changes == ["de"]
+    start(env)
+    game.reset()
+    assert game.host_language == "de"
+    assert game.display_language == "de"
+
+
+def test_correct_answer_uses_display_language_for_phone_and_caption(env):
+    game, controller, media = env
+    question = first_clue(game)
+    question.translations = {
+        "de": {
+            "question": "Deutsche Frage?",
+            "answer": "Deutsche Antwort.",
+        }
+    }
+    start(env)
+    game.set_host_language("en")
+    game.set_display_language("de")
+    assert game.select_clue(question)
+    game.confirm_read()
+    game.handle_event("buzz", {"device": device()})
+    game.resolve_answer(True)
+    result = controller.calls_of("send_answer_result")[-1]
+    assert result[2] is True
+    assert result[3] == "Deutsche Antwort."
+    assert media.reveal_answer == "Deutsche Antwort."
 
 
 # --------------------------------------------------------------------------

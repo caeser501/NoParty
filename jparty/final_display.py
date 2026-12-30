@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from jparty import theme
 from jparty.game import Phase
 from jparty.question_widget import FlipCard, StagePill
+from jparty.session import localized_text
 from jparty.utils import format_score
 
 
@@ -177,6 +178,8 @@ class FinalDisplay(QWidget):
         game.fj_submissions_changed.connect(lambda *_: self.refresh())
         game.fj_judged.connect(self._on_judged)
         game.game_finished.connect(self._on_game_finished)
+        if hasattr(game, "display_language_changed"):
+            game.display_language_changed.connect(lambda *_: self.refresh())
         self.refresh()
 
     # ------------------------------------------------------------------
@@ -393,7 +396,15 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
     def _render_submit(self):
         fj = getattr(self.game.session, "final_jeopardy", None)
         category = fj.category if fj is not None else ""
-        question = fj.question if fj is not None else ""
+        question = (
+            localized_text(
+                fj,
+                "question",
+                getattr(self.game, "display_language", "en"),
+            )
+            if fj is not None
+            else ""
+        )
         self.category_label.setText(category.upper())
         self.submit_card.reset_front()
         self.submit_card.set_front(question)

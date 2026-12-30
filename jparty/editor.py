@@ -1878,15 +1878,49 @@ class QuestionEditorDialog(QDialog):
         top.addRow("", self.boost_check)
         left.addLayout(top)
 
-        left.addWidget(QLabel("Question"))
-        self.question_edit = QPlainTextEdit(self.data.get("question", ""))
-        self.question_edit.setFixedHeight(90)
-        left.addWidget(self.question_edit)
-
-        left.addWidget(QLabel("Answer"))
-        self.answer_edit = QPlainTextEdit(self.data.get("answer", ""))
-        self.answer_edit.setFixedHeight(64)
-        left.addWidget(self.answer_edit)
+        self.language_tabs = QTabWidget()
+        self.language_tabs.setObjectName("questionLanguageTabs")
+        translations = self.data.get("translations")
+        if not isinstance(translations, dict):
+            translations = {}
+        german = translations.get("de")
+        if not isinstance(german, dict):
+            german = {}
+        english_page = QWidget()
+        english_lay = QVBoxLayout(english_page)
+        english_lay.setContentsMargins(0, 4, 0, 0)
+        english_lay.setSpacing(4)
+        english_lay.addWidget(QLabel("Question"))
+        self.question_edit = QPlainTextEdit(
+            self.data.get("question", "") or ""
+        )
+        self.question_edit.setFixedHeight(76)
+        english_lay.addWidget(self.question_edit)
+        english_lay.addWidget(QLabel("Answer"))
+        self.answer_edit = QPlainTextEdit(
+            self.data.get("answer", "") or ""
+        )
+        self.answer_edit.setFixedHeight(54)
+        english_lay.addWidget(self.answer_edit)
+        self.language_tabs.addTab(english_page, "English")
+        german_page = QWidget()
+        german_lay = QVBoxLayout(german_page)
+        german_lay.setContentsMargins(0, 4, 0, 0)
+        german_lay.setSpacing(4)
+        german_lay.addWidget(QLabel("Question"))
+        self.question_edit_de = QPlainTextEdit(
+            str(german.get("question", "") or "")
+        )
+        self.question_edit_de.setFixedHeight(76)
+        german_lay.addWidget(self.question_edit_de)
+        german_lay.addWidget(QLabel("Answer"))
+        self.answer_edit_de = QPlainTextEdit(
+            str(german.get("answer", "") or "")
+        )
+        self.answer_edit_de.setFixedHeight(54)
+        german_lay.addWidget(self.answer_edit_de)
+        self.language_tabs.addTab(german_page, "Deutsch")
+        left.addWidget(self.language_tabs)
 
         # ---- media rows ---------------------------------------------------
         self.media_group = QGroupBox("Media & options")
@@ -3249,6 +3283,24 @@ class QuestionEditorDialog(QDialog):
         d["question"] = self.question_edit.toPlainText().strip()
         d["answer"] = self.answer_edit.toPlainText().strip()
         d["boost"] = self.boost_check.isChecked()
+        translations = (
+            dict(d.get("translations"))
+            if isinstance(d.get("translations"), dict)
+            else {}
+        )
+        de_question = self.question_edit_de.toPlainText().strip()
+        de_answer = self.answer_edit_de.toPlainText().strip()
+        if de_question or de_answer:
+            translations["de"] = {
+                "question": de_question,
+                "answer": de_answer,
+            }
+        else:
+            translations.pop("de", None)
+        if translations:
+            d["translations"] = translations
+        else:
+            d.pop("translations", None)
         # drop type-specific fields that no longer belong to this type
         for key in (
             "image", "audio", "video", "url",
@@ -3412,6 +3464,21 @@ class QuestionEditorDialog(QDialog):
                 errs.append(
                     f"Reveal duration must be at most {MAX_DURATION:g} seconds."
                 )
+        translations = d.get("translations")
+        if isinstance(translations, dict):
+            for language, block in translations.items():
+                if language == "en" or language not in ("de",):
+                    errs.append(f"Unsupported translation language {language!r}.")
+                    continue
+                if not isinstance(block, dict):
+                    errs.append(f"Translation {language} must be an object.")
+                    continue
+                if not str(block.get("question", "")).strip() or not str(
+                    block.get("answer", "")
+                ).strip():
+                    errs.append(
+                        "German question and answer must both be filled in."
+                    )
         return errs
 
     def _on_save(self):
@@ -3921,22 +3988,55 @@ class SessionEditorDialog(QDialog):
             lambda t: self.data["final_jeopardy"].__setitem__("category", t)
         )
         form.addRow("Category", self.fj_category_edit)
-        self.fj_question_edit = QPlainTextEdit(fj.get("question", ""))
-        self.fj_question_edit.setFixedHeight(110)
+        self.final_language_tabs = QTabWidget()
+        self.final_language_tabs.setObjectName("finalLanguageTabs")
+        fj_translations = fj.get("translations")
+        if not isinstance(fj_translations, dict):
+            fj_translations = {}
+        fj_german = fj_translations.get("de")
+        if not isinstance(fj_german, dict):
+            fj_german = {}
+        fj_english_page = QWidget()
+        fj_english_lay = QVBoxLayout(fj_english_page)
+        fj_english_lay.setContentsMargins(0, 4, 0, 0)
+        fj_english_lay.setSpacing(4)
+        fj_english_lay.addWidget(QLabel("Question"))
+        self.fj_question_edit = QPlainTextEdit(fj.get("question", "") or "")
+        self.fj_question_edit.setFixedHeight(90)
         self.fj_question_edit.textChanged.connect(
             lambda: self.data["final_jeopardy"].__setitem__(
                 "question", self.fj_question_edit.toPlainText()
             )
         )
-        form.addRow("Question", self.fj_question_edit)
-        self.fj_answer_edit = QPlainTextEdit(fj.get("answer", ""))
-        self.fj_answer_edit.setFixedHeight(80)
+        fj_english_lay.addWidget(self.fj_question_edit)
+        fj_english_lay.addWidget(QLabel("Answer"))
+        self.fj_answer_edit = QPlainTextEdit(fj.get("answer", "") or "")
+        self.fj_answer_edit.setFixedHeight(64)
         self.fj_answer_edit.textChanged.connect(
             lambda: self.data["final_jeopardy"].__setitem__(
                 "answer", self.fj_answer_edit.toPlainText()
             )
         )
-        form.addRow("Answer", self.fj_answer_edit)
+        fj_english_lay.addWidget(self.fj_answer_edit)
+        self.final_language_tabs.addTab(fj_english_page, "English")
+        fj_german_page = QWidget()
+        fj_german_lay = QVBoxLayout(fj_german_page)
+        fj_german_lay.setContentsMargins(0, 4, 0, 0)
+        fj_german_lay.setSpacing(4)
+        fj_german_lay.addWidget(QLabel("Question"))
+        self.fj_question_edit_de = QPlainTextEdit(
+            str(fj_german.get("question", "") or "")
+        )
+        self.fj_question_edit_de.setFixedHeight(90)
+        fj_german_lay.addWidget(self.fj_question_edit_de)
+        fj_german_lay.addWidget(QLabel("Answer"))
+        self.fj_answer_edit_de = QPlainTextEdit(
+            str(fj_german.get("answer", "") or "")
+        )
+        self.fj_answer_edit_de.setFixedHeight(64)
+        fj_german_lay.addWidget(self.fj_answer_edit_de)
+        self.final_language_tabs.addTab(fj_german_page, "Deutsch")
+        form.addRow(self.final_language_tabs)
         return page
 
     # ------------------------------------------------------------------
@@ -3951,6 +4051,25 @@ class SessionEditorDialog(QDialog):
             self.fj_question_edit.toPlainText().strip()
         )
         self.data["final_jeopardy"]["answer"] = self.fj_answer_edit.toPlainText().strip()
+        fj = self.data["final_jeopardy"]
+        fj_translations = (
+            dict(fj.get("translations"))
+            if isinstance(fj.get("translations"), dict)
+            else {}
+        )
+        de_question = self.fj_question_edit_de.toPlainText().strip()
+        de_answer = self.fj_answer_edit_de.toPlainText().strip()
+        if de_question or de_answer:
+            fj_translations["de"] = {
+                "question": de_question,
+                "answer": de_answer,
+            }
+        else:
+            fj_translations.pop("de", None)
+        if fj_translations:
+            fj["translations"] = fj_translations
+        else:
+            fj.pop("translations", None)
         return self.data
 
     def _missing_media_errors(self) -> list[str]:

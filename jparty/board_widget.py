@@ -662,9 +662,11 @@ class BoardWidget(QWidget):
             self._overlay_attached = False
 
     def _replay_confirmation_text(self, question) -> str:
+        from jparty.session import localized_text
+
         text = (
             f"Replay this {question.value}-point question?\n\n"
-            f"{question.question}\n\n"
+            f"{localized_text(question, 'question', getattr(self.game, 'host_language', 'en'))}\n\n"
             "It will be shown again with buzzers and scoring active. "
             "Existing scores stay unchanged."
         )

@@ -51,7 +51,7 @@ class FakeMedia:
     def restart(self):
         self.paused = False
 
-    def reveal(self):
+    def reveal(self, answer_text=None):
         pass
 
     def open_spotify(self):
@@ -118,6 +118,78 @@ def play(env):
     assert game.start_game(list(game.session.boards))
     panel._refresh()
     return game, controller, media, panel
+
+
+def test_final_question_box_uses_host_language(env, qapp):
+    game, controller, media, panel = env
+    game.session.final_jeopardy.translations = {
+        "de": {
+            "question": "Deutsche Finalfrage?",
+            "answer": "Deutsche Finalantwort.",
+        }
+    }
+    play(env)
+    game.start_final()
+    assert game.phase is Phase.FINAL
+    game.set_host_language("de")
+    panel._refresh()
+    assert panel._clue_text.text() == "Deutsche Finalfrage?"
+    assert panel._answer_label.text() == "Deutsche Finalantwort."
+    game.set_host_language("en")
+    panel._refresh()
+    assert (
+        panel._clue_text.text() == game.session.final_jeopardy.question
+    )
+
+
+def test_language_selectors_control_host_and_display_text(env, qapp):
+    game, controller, media, panel = env
+    question = non_boost_text_clue(game.session)
+    question.translations = {
+        "de": {
+            "question": "Deutsche Frage?",
+            "answer": "Deutsche Antwort.",
+        }
+    }
+    play(env)
+    assert game.select_clue(question)
+    panel._refresh()
+    qapp.processEvents()
+    assert panel._clue_text.text() == question.question
+    assert panel._answer_label.text() == question.answer
+
+    host_combo = panel._host_language_combo
+    display_combo = panel._display_language_combo
+    host_combo.setCurrentIndex(host_combo.findData("de"))
+    qapp.processEvents()
+    assert game.host_language == "de"
+    assert game.display_language == "en"
+    assert panel._clue_text.text() == "Deutsche Frage?"
+    assert panel._answer_label.text() == "Deutsche Antwort."
+
+    display_combo.setCurrentIndex(display_combo.findData("de"))
+    qapp.processEvents()
+    assert game.display_language == "de"
+    host_combo.setCurrentIndex(host_combo.findData("en"))
+    qapp.processEvents()
+    assert game.host_language == "en"
+    assert game.display_language == "de"
+    assert panel._clue_text.text() == question.question
+    assert panel._answer_label.text() == question.answer
+
+    # A question without German falls back to English for both languages.
+    untranslated = next(
+        q
+        for cat in game.current_board.categories
+        for q in cat.questions
+        if q is not question and q.type == "text" and not q.boost
+    )
+    game.close_question()
+    assert game.select_clue(untranslated)
+    panel._refresh()
+    host_combo.setCurrentIndex(host_combo.findData("de"))
+    qapp.processEvents()
+    assert panel._clue_text.text() == untranslated.question
 
 
 # --------------------------------------------------------------------------

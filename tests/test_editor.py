@@ -395,6 +395,97 @@ class TestQuestionEditor:
         assert sd.data["boards"][0]["multiplier"] == 0.1
         sd.deleteLater()
 
+    def test_question_translation_tabs_edit_collect_and_validate(
+        self, qapp, tmp_path
+    ):
+        dlg = QuestionEditorDialog(
+            {
+                "id": "q-tr",
+                "type": "text",
+                "question": "English Q?",
+                "answer": "English A.",
+                "boost": False,
+                "translations": {
+                    "de": {
+                        "question": "Deutsche Frage?",
+                        "answer": "Deutsche Antwort.",
+                    }
+                },
+            },
+            tmp_path,
+        )
+        assert dlg.language_tabs.count() == 2
+        assert [dlg.language_tabs.tabText(i) for i in range(2)] == [
+            "English",
+            "Deutsch",
+        ]
+        assert dlg.question_edit.toPlainText() == "English Q?"
+        assert dlg.answer_edit.toPlainText() == "English A."
+        assert dlg.question_edit_de.toPlainText() == "Deutsche Frage?"
+        assert dlg.answer_edit_de.toPlainText() == "Deutsche Antwort."
+        dlg.question_edit_de.setPlainText("Neue Frage?")
+        dlg.answer_edit_de.setPlainText("Neue Antwort.")
+        collected = dlg.collect()
+        assert collected["translations"] == {
+            "de": {
+                "question": "Neue Frage?",
+                "answer": "Neue Antwort.",
+            }
+        }
+        assert dlg.validate_collected(collected) == []
+
+        dlg.answer_edit_de.setPlainText("")
+        partial = dlg.collect()
+        errs = dlg.validate_collected(partial)
+        assert any("German question and answer" in err for err in errs)
+        dlg.question_edit_de.setPlainText("")
+        cleared = dlg.collect()
+        assert "translations" not in cleared
+        assert dlg.validate_collected(cleared) == []
+        dlg.deleteLater()
+
+        english_only = QuestionEditorDialog(
+            {"id": "q-en", "type": "text", "question": "Q", "answer": "A"},
+            tmp_path,
+        )
+        assert english_only.question_edit_de.toPlainText() == ""
+        assert "translations" not in english_only.collect()
+        english_only.deleteLater()
+
+    def test_session_editor_final_translation_tabs(self, qapp, tmp_path):
+        data = new_session_data("Translations")
+        data["final_jeopardy"]["translations"] = {
+            "de": {
+                "question": "Deutsche Finalfrage?",
+                "answer": "Deutsche Finalantwort.",
+            }
+        }
+        dlg = SessionEditorDialog(data, tmp_path)
+        assert dlg.final_language_tabs.count() == 2
+        assert [
+            dlg.final_language_tabs.tabText(i) for i in range(2)
+        ] == ["English", "Deutsch"]
+        assert dlg.fj_question_edit_de.toPlainText() == "Deutsche Finalfrage?"
+        assert dlg.fj_answer_edit_de.toPlainText() == "Deutsche Finalantwort."
+        dlg.fj_question_edit_de.setPlainText("Neue Finalfrage?")
+        collected = dlg.collect()
+        assert collected["final_jeopardy"]["translations"] == {
+            "de": {
+                "question": "Neue Finalfrage?",
+                "answer": "Deutsche Finalantwort.",
+            }
+        }
+        dlg.fj_answer_edit_de.setPlainText("")
+        partial = dlg.collect()
+        assert any(
+            "final_jeopardy.translations.de" in err
+            for err in validate_session(partial)
+        )
+        dlg.fj_question_edit_de.setPlainText("")
+        cleared = dlg.collect()
+        assert "translations" not in cleared["final_jeopardy"]
+        dlg.deleteLater()
+
     def test_collect_drops_fields_from_previous_type(self, qapp, tmp_path):
         dlg = QuestionEditorDialog(
             {

@@ -57,7 +57,12 @@ from enum import Enum
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from jparty.audio import play_wave
-from jparty.session import BASE_VALUES
+from jparty.session import (
+    BASE_VALUES,
+    DEFAULT_LANGUAGE,
+    LANGUAGES,
+    localized_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +129,8 @@ class Game(QObject):
     moderator_note = pyqtSignal(str)         # transient status line
     session_changed = pyqtSignal(object)     # Session (loaded in the lobby)
     teams_changed = pyqtSignal()             # roster/name edited by host
+    host_language_changed = pyqtSignal(str)
+    display_language_changed = pyqtSignal(str)
 
     def __init__(self, session, controller, media):
         """``controller`` is a :class:`jparty.controller.BuzzerController`
@@ -132,6 +139,8 @@ class Game(QObject):
         self.session = session
         self.controller = controller
         self.media = media
+        self.host_language = DEFAULT_LANGUAGE
+        self.display_language = DEFAULT_LANGUAGE
         # The lobby web page fetches the team list from the controller, so the
         # initial session's teams must be registered before anyone joins.
         self.controller.set_teams(self.session.teams)
@@ -211,6 +220,30 @@ class Game(QObject):
             if team.id == team_id:
                 return team.name
         return team_id
+
+    def host_text(self, item, field: str) -> str:
+        return localized_text(item, field, self.host_language)
+
+    def display_text(self, item, field: str) -> str:
+        return localized_text(item, field, self.display_language)
+
+    def set_host_language(self, language: str) -> bool:
+        if language not in LANGUAGES:
+            return False
+        if language == self.host_language:
+            return False
+        self.host_language = language
+        self.host_language_changed.emit(language)
+        return True
+
+    def set_display_language(self, language: str) -> bool:
+        if language not in LANGUAGES:
+            return False
+        if language == self.display_language:
+            return False
+        self.display_language = language
+        self.display_language_changed.emit(language)
+        return True
 
     # ------------------------------------------------------------------
     # lifecycle
@@ -817,7 +850,9 @@ class Game(QObject):
         if correct:
             self.answered = True
             self.awaiting_rebuzz = False
-            self.controller.send_answer_result(team_id, True, question.answer)
+            self.controller.send_answer_result(
+                team_id, True, self.display_text(question, "answer")
+            )
             if early_buzz:
                 # Keep the answer hidden: show the question again so the host
                 # can finish reading it, then Show answer reveals the answer.
@@ -826,7 +861,9 @@ class Game(QObject):
             else:
                 self.answer_revealed = True
                 try:
-                    self.media.reveal()  # audio_video_reveal: video appears now
+                    self.media.reveal(
+                        self.display_text(question, "answer")
+                    )  # audio_video_reveal: video appears now
                 except Exception:
                     logger.exception("media reveal failed")
             self._resume_buzz_paused_media()
@@ -906,7 +943,12 @@ class Game(QObject):
         self.controller.close_prompts()
         self._resume_buzz_paused_media()
         try:
-            self.media.reveal()
+            answer_text = (
+                self.display_text(self.current_question, "answer")
+                if self.current_question is not None
+                else None
+            )
+            self.media.reveal(answer_text)
         except Exception:
             logger.exception("media reveal failed")
         self.answer_revealed_changed.emit()

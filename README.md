@@ -155,6 +155,7 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 - **Wrong answers** lock out only the team that answered wrong and reopen buzzers for remaining teams; the answer is not revealed until a correct answer or **Show answer**.
 - Supports **image**, **video**, **audio**, **pixel_image**, **zoom_image**, **audio_video_reveal**, **image_video_reveal** and **Spotify** questions; media fills the question tile, non-text answers stay visible as a compact caption beneath the media, and `audio_video_reveal`/`image_video_reveal` reveal their video only on resolution/show-answer, not on a wrong answer. Effect questions support per-keyframe pixel-size (pixel_image) and zoom/focus (zoom_image) timelines with ease or linear segments.
 - The question header keeps the category on the left and the value pinned to the right edge, so changing category length never moves the score number.
+- Question and answer text (including Final Question) can have optional English and German versions. The moderator panel has independent Host text and Display text language selectors that switch live at any point, with English fallback for missing translations; the editor exposes them as English and Deutsch tabs.
 - **Spotify** questions open the host's desktop Spotify app from a `spotify:` URI; optional `?t=` timestamps are applied best-effort by seeking Spotify through Windows media controls after the track loads. The host gets explicit play/pause controls (not a toggle) and an auto-ranging audio visualizer driven by Windows WASAPI system loopback that adapts to quiet or loud playback.
 - **Final Question** runs manually: captains submit wagers (capped by score, up to 1000 when negative) and answers, then the host starts review and judges teams in ascending score order to reach a winner or tie.
 - Host-driven board advance: after the last question on a board, the host chooses **Next board** or **Start Final Question**; boards can also be skipped/reordered in the lobby.
@@ -173,4 +174,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **404 tests** (verified passing in this checkout).
+Current suite: **414 tests** (verified passing in this checkout).

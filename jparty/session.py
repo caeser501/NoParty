@@ -124,6 +124,32 @@ QUESTION_TYPES = (
     "spotify",
 )
 
+#: Question/answer languages. ``en`` lives in the base question/answer fields.
+LANGUAGES = ("en", "de")
+LANGUAGE_LABELS = {"en": "English", "de": "Deutsch"}
+DEFAULT_LANGUAGE = "en"
+
+
+def localized_text(item, field: str, language: str = "en") -> str:
+    """Return localized question/answer text, falling back to English."""
+    if isinstance(item, dict):
+        base = item.get(field, "")
+        translations = item.get("translations")
+    else:
+        base = getattr(item, field, "")
+        translations = getattr(item, "translations", None)
+    if language not in LANGUAGES or language == "en":
+        return base
+    if not isinstance(translations, dict):
+        return base
+    block = translations.get(language)
+    if not isinstance(block, dict):
+        return base
+    value = block.get(field)
+    if isinstance(value, str) and value.strip():
+        return value
+    return base
+
 #: question fields that hold media paths relative to the session folder
 _MEDIA_FIELDS = ("image", "video", "audio")
 
@@ -173,6 +199,7 @@ class Question:
     focus_x: float = 0.5  # zoom_image legacy: normalized start focus (0..1)
     focus_y: float = 0.5  # zoom_image legacy: normalized start focus (0..1)
     keyframes: list[dict] = field(default_factory=list)  # zoom_image timeline
+    translations: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def media_path(self, session: "Session", which: str) -> Path | None:
         """Absolute path of the ``which`` media file, or None if unset."""
@@ -218,6 +245,7 @@ class FinalJeopardy:
     category: str
     question: str
     answer: str
+    translations: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -381,8 +409,76 @@ def validate_session(data) -> list[str]:
         for key in ("category", "question", "answer"):
             if not _is_str(fj.get(key)):
                 errors.append(f"final_jeopardy: '{key}' must be a non-empty string")
+        errors.extend(_validate_translations(fj, "final_jeopardy"))
 
     return errors
+
+
+def _validate_translations(obj: dict, where: str) -> list[str]:
+    if "translations" not in obj:
+        return []
+    translations = obj.get("translations")
+    if not isinstance(translations, dict):
+        return [f"{where}: 'translations' must be an object"]
+    errors: list[str] = []
+    for language, block in translations.items():
+        if (
+            not isinstance(language, str)
+            or language not in LANGUAGES
+            or language == "en"
+        ):
+            errors.append(
+                f"{where}: unsupported translation language "
+                f"{_safe_repr(language)}"
+            )
+            continue
+        bwhere = f"{where}.translations.{language}"
+        if not isinstance(block, dict):
+            errors.append(f"{bwhere}: must be an object")
+            continue
+        for key in block:
+            if key not in ("question", "answer"):
+                errors.append(
+                    f"{bwhere}: unknown field {_safe_repr(key)}"
+                )
+        for key in ("question", "answer"):
+            if not _is_str(block.get(key)):
+                errors.append(
+                    f"{bwhere}: '{key}' must be a non-empty string"
+                )
+    return errors
+
+
+def _parse_translations(raw) -> dict[str, dict[str, str]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for language in LANGUAGES:
+        if language == "en":
+            continue
+        block = raw.get(language)
+        if isinstance(block, dict):
+            out[language] = {
+                "question": block["question"],
+                "answer": block["answer"],
+            }
+    return out
+
+
+def _translations_to_dict(translations) -> dict:
+    if not isinstance(translations, dict):
+        return {}
+    out = {}
+    for language in LANGUAGES:
+        if language == "en":
+            continue
+        block = translations.get(language)
+        if isinstance(block, dict):
+            out[language] = {
+                "question": block.get("question", ""),
+                "answer": block.get("answer", ""),
+            }
+    return out
 
 
 def _validate_pixel_keyframes(keyframes, where: str) -> list[str]:
@@ -548,12 +644,13 @@ def _validate_question(q, where: str, question_ids: set) -> list[str]:
             "start_zoom", "end_zoom", "focus_x", "focus_y"
         }
     for key in q:
-        if key in ("id", "type", "question", "answer", "boost"):
+        if key in ("id", "type", "question", "answer", "boost", "translations"):
             continue
         if key not in allowed:
             errors.append(
                 f"{where}: unknown field {_safe_repr(key)} for type {qtype!r}"
             )
+    errors.extend(_validate_translations(q, where))
 
     # effect configuration ranges
     if "pixel_size" in q:
@@ -752,6 +849,9 @@ def build_session(folder: Path, data: dict) -> Session:
                         focus_x=float(q.get("focus_x", 0.5)),
                         focus_y=float(q.get("focus_y", 0.5)),
                         keyframes=keyframes,
+                        translations=_parse_translations(
+                            q.get("translations")
+                        ),
                     )
                 )
             categories.append(Category(name=category_data["name"], questions=questions))
@@ -775,6 +875,9 @@ def build_session(folder: Path, data: dict) -> Session:
             category=fj_data["category"],
             question=fj_data["question"],
             answer=fj_data["answer"],
+            translations=_parse_translations(
+                fj_data.get("translations")
+            ),
         ),
     )
     for warning in warn_missing_media(session):
@@ -841,6 +944,9 @@ def session_to_dict(session: Session) -> dict:
                         qd["audio"] = q.audio
                 if q.type == "spotify" and q.url:
                     qd["url"] = q.url
+                translations = _translations_to_dict(q.translations)
+                if translations:
+                    qd["translations"] = translations
                 questions_data.append(qd)
             categories_data.append(
                 {"name": category.name, "questions": questions_data}
@@ -862,6 +968,17 @@ def session_to_dict(session: Session) -> dict:
             "category": session.final_jeopardy.category,
             "question": session.final_jeopardy.question,
             "answer": session.final_jeopardy.answer,
+            **(
+                {
+                    "translations": _translations_to_dict(
+                        session.final_jeopardy.translations
+                    )
+                }
+                if _translations_to_dict(
+                    session.final_jeopardy.translations
+                )
+                else {}
+            ),
         },
     }
 

@@ -49,7 +49,7 @@ from jparty import theme
 from jparty.game import Phase
 from jparty.icons import get_icon
 from jparty.scoreboard import _FusionHostTeamCard
-from jparty.session import Team
+from jparty.session import LANGUAGE_LABELS, LANGUAGES, Team, localized_text
 from jparty.tunnel import PangolinTunnel
 from jparty.utils import ElidedLabel, add_balanced_button_row, format_score
 
@@ -250,6 +250,46 @@ class ModeratorPanel(QWidget):
         header.addSpacing(8)
         header.addWidget(self._room_label)
         root.addLayout(header)
+        language_row = QHBoxLayout()
+        language_row.setContentsMargins(0, 0, 0, 0)
+        language_row.setSpacing(6)
+        language_row.addStretch(1)
+        host_lang_label = QLabel("Host text")
+        host_lang_label.setStyleSheet("font-size: 12px; font-weight: 700;")
+        language_row.addWidget(host_lang_label)
+        self._host_language_combo = QComboBox()
+        self._host_language_combo.setToolTip(
+            "Language for question and answer text shown to the host"
+        )
+        self._host_language_combo.setAccessibleName("Host question language")
+        for language in LANGUAGES:
+            self._host_language_combo.addItem(
+                LANGUAGE_LABELS.get(language, language), language
+            )
+        self._host_language_combo.currentIndexChanged.connect(
+            self._on_host_language_combo
+        )
+        language_row.addWidget(self._host_language_combo)
+        display_lang_label = QLabel("Display text")
+        display_lang_label.setStyleSheet("font-size: 12px; font-weight: 700;")
+        language_row.addWidget(display_lang_label)
+        self._display_language_combo = QComboBox()
+        self._display_language_combo.setToolTip(
+            "Language for question and answer text shown on the player display"
+        )
+        self._display_language_combo.setAccessibleName(
+            "Display question language"
+        )
+        for language in LANGUAGES:
+            self._display_language_combo.addItem(
+                LANGUAGE_LABELS.get(language, language), language
+            )
+        self._display_language_combo.currentIndexChanged.connect(
+            self._on_display_language_combo
+        )
+        language_row.addWidget(self._display_language_combo)
+        root.addLayout(language_row)
+        self._sync_language_selectors()
         self._board_label = QLabel()
         self._board_label.setTextFormat(Qt.TextFormat.PlainText)
         self._board_label.setWordWrap(True)
@@ -626,7 +666,35 @@ class ModeratorPanel(QWidget):
         g.buzzer_test_counts_changed.connect(self._on_buzzer_test_counts_changed)
         g.game_finished.connect(self._on_game_finished)
         g.moderator_note.connect(self._on_note)
+        g.host_language_changed.connect(self._on_language_changed)
+        g.display_language_changed.connect(self._on_language_changed)
         self.controller.event.connect(self._on_controller_event)
+
+    def _sync_language_selectors(self):
+        for combo, attribute in (
+            (self._host_language_combo, "host_language"),
+            (self._display_language_combo, "display_language"),
+        ):
+            language = getattr(self.game, attribute, "en")
+            index = combo.findData(language)
+            if index >= 0 and combo.currentIndex() != index:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(index)
+                combo.blockSignals(False)
+
+    def _on_host_language_combo(self, index: int):
+        language = self._host_language_combo.itemData(index)
+        if language:
+            self.game.set_host_language(language)
+
+    def _on_display_language_combo(self, index: int):
+        language = self._display_language_combo.itemData(index)
+        if language:
+            self.game.set_display_language(language)
+
+    def _on_language_changed(self, _language: str):
+        self._sync_language_selectors()
+        self._refresh()
 
     # ------------------------------------------------------------------
     # slot helpers
@@ -1106,8 +1174,13 @@ class ModeratorPanel(QWidget):
             if q.boost:
                 meta.append("Boost")
             self._clue_meta.setText(" · ".join(meta))
-            self._clue_text.setText(q.question)
-            self._answer_label.setText(q.answer)
+            language = getattr(g, "host_language", "en")
+            self._clue_text.setText(
+                localized_text(q, "question", language)
+            )
+            self._answer_label.setText(
+                localized_text(q, "answer", language)
+            )
             self._clue_status.setText(self._clue_status_text(g, q))
         self._style_clue_status()
 
@@ -1189,8 +1262,13 @@ class ModeratorPanel(QWidget):
         else:
             self._clue_meta.setText("Final Question")
         if phase is Phase.FINAL and fj is not None:
-            self._clue_text.setText(fj.question)
-            self._answer_label.setText(fj.answer)
+            language = getattr(g, "host_language", "en")
+            self._clue_text.setText(
+                localized_text(fj, "question", language)
+            )
+            self._answer_label.setText(
+                localized_text(fj, "answer", language)
+            )
             self._clue_text.show()
             self._answer_label.show()
         else:

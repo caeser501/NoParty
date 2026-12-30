@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 )
 
 from jparty import theme
+from jparty.session import localized_text
 
 
 def _wrap_text(text: str, metrics: QFontMetrics, max_width: int) -> list[str]:
@@ -844,6 +845,10 @@ class QuestionWidget(QWidget):
         game.teams_changed.connect(lambda *_: self.refresh())
         game.phase_changed.connect(lambda *_: self.refresh())
         game.session_changed.connect(lambda *_: self.refresh())
+        if hasattr(game, "display_language_changed"):
+            game.display_language_changed.connect(
+                lambda *_: self.refresh()
+            )
 
         self.refresh()
 
@@ -1156,7 +1161,11 @@ class QuestionWidget(QWidget):
             # it, so the answer text and the visual media are shown together.
             show = visible
             if visible and g.answer_revealed:
-                answer_caption = q.answer
+                answer_caption = localized_text(
+                    q,
+                    "answer",
+                    getattr(g, "display_language", "en"),
+                )
         else:
             # Fallback for lightweight media doubles: the card flips to text.
             show = visible and (
@@ -1246,9 +1255,12 @@ class QuestionWidget(QWidget):
             and getattr(g, "pending_buzz", None) is not None
         )
         visible = visible and not pending_text_hidden
+        language = getattr(g, "display_language", "en")
+        question_text = localized_text(q, "question", language)
+        answer_text = localized_text(q, "answer", language)
         self._sync_media_visibility()
-        self.question_label.setText(q.question if visible else "")
-        self.answer_label.setText(q.answer if g.answer_revealed else "")
+        self.question_label.setText(question_text if visible else "")
+        self.answer_label.setText(answer_text if g.answer_revealed else "")
         boost_hidden = bool(
             q.boost and not g._boost_cancelled and not g.boost_question_revealed
         )
@@ -1259,7 +1271,7 @@ class QuestionWidget(QWidget):
         elif q.type != "text":
             front_text = ""
         else:
-            front_text = q.question if visible else ""
+            front_text = question_text if visible else ""
 
         # Card faces + answer flip. Text questions flip to the answer face;
         # media questions keep media visible with a caption and tint the
@@ -1272,10 +1284,8 @@ class QuestionWidget(QWidget):
                 self.card.reset_front()
                 self.overlay.hide()
                 self._card_opacity.setOpacity(1.0)
-                self.card.set_front(front_text)
-                self.card.set_back(q.answer)
-            elif not self._answer_shown:
-                self.card.set_front(front_text)
+            self.card.set_front(front_text)
+            self.card.set_back(answer_text)
             self.card.set_front_color(
                 theme.MINT if g.answer_revealed else None
             )
@@ -1293,15 +1303,20 @@ class QuestionWidget(QWidget):
                 self.overlay.hide()
                 self._card_opacity.setOpacity(1.0)
                 self.card.set_front(front_text)
-                self.card.set_back(q.answer)
+                self.card.set_back(answer_text)
             elif not self._answer_shown:
                 self.card.set_front(front_text)
+                self.card.set_back(answer_text)
 
             if g.answer_revealed and not self._answer_shown:
                 self._answer_shown = True
                 self._on_scale_finished()
-                self.card.set_back(q.answer)
-                self.card.show_back(q.answer, animate=True)
+                self.card.set_back(answer_text)
+                self.card.show_back(answer_text, animate=True)
+            elif g.answer_revealed:
+                if self.card._back != answer_text:
+                    self.card.set_back(answer_text)
+                    self.card.show_back(answer_text, animate=False)
             elif not g.answer_revealed:
                 self._answer_shown = False
 

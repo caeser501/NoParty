@@ -377,7 +377,7 @@ def night(qapp, monkeypatch):
         reveal_calls: list[str] = []
         real_reveal = media.reveal
 
-        def tracked_reveal():
+        def tracked_reveal(answer_text=None):
             reveal_calls.append(
                 game.current_question.id if game.current_question else None
             )

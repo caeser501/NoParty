@@ -1281,13 +1281,15 @@ class QuestionMediaWidget(QWidget):
             except Exception:
                 logger.warning("error restarting media", exc_info=True)
 
-    def reveal(self) -> None:
+    def reveal(self, answer_text: str | None = None) -> None:
         """Show the answer caption and reveal the hidden video of a reveal
         question when the answer resolves."""
         q = self._question
         if q is None or q.type == "text":
             return
-        self.set_answer_caption(q.answer)
+        self.set_answer_caption(
+            q.answer if answer_text is None else answer_text
+        )
         if q.type not in ("audio_video_reveal", "image_video_reveal"):
             return
         if self._video_revealed:
