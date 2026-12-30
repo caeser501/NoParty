@@ -678,6 +678,13 @@ class TestFinalPrompts:
                     "type": "prompt_fj",
                     "max_wager": 500,
                 }
+                await a.write_message(
+                    json.dumps({"type": "fj_wager", "wager": 300})
+                )
+                assert await recv(a) == {
+                    "type": "fj_wager_accepted",
+                    "wager": 300,
+                }
 
                 a2 = await connect(harness)
                 joined2 = await join(
@@ -687,9 +694,12 @@ class TestFinalPrompts:
                 assert await recv(a2) == {
                     "type": "prompt_fj",
                     "max_wager": 500,
+                    "wager": 300,
                 }
 
-                harness.controller.prompt_fj_answer({"quokkas": 300})
+                assert harness.controller.prompt_fj_answer(
+                    {"quokkas": 300}
+                ) is True
                 assert await recv(a2) == {
                     "type": "prompt_fj_answer",
                     "wager": 300,

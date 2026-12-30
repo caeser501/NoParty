@@ -843,6 +843,7 @@
     // -------------------------------------------------- Final Jeopardy forms
     function openFJWagerPrompt(msg) {
         var maxWager = typeof msg.max_wager === "number" ? msg.max_wager : 1000;
+        if (typeof msg.wager === "number") state.fjWager = msg.wager;
         state.fjMaxWager = maxWager;
         state.fjAnswerPrompt = null;
         els.fjMaxLabel.textContent = maxWager;

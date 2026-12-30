@@ -1011,6 +1011,11 @@ class ModeratorPanel(QWidget):
         team = self.session.teams_by_id().get(team_id)
         if team is None:
             return
+        if len(self.session.teams) <= 1:
+            QMessageBox.information(
+                self, "Cannot remove", "A session needs at least one team."
+            )
+            return
         if (
             QMessageBox.question(
                 self,

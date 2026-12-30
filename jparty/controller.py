@@ -393,10 +393,13 @@ class BuzzerController(QObject):
                         "question": self._wager_label,
                     })
                 elif self._fj_stage == "wager":
-                    self._send(device, {
+                    payload = {
                         "type": "prompt_fj",
                         "max_wager": self._fj_cap_for(device),
-                    })
+                    }
+                    if device.team_id in self._fj_wagers:
+                        payload["wager"] = self._fj_wagers[device.team_id]
+                    self._send(device, payload)
                 elif (
                     self._fj_stage == "answer"
                     and device.team_id not in self._fj_submitted
@@ -745,10 +748,13 @@ class BuzzerController(QObject):
                 "question": self._wager_label,
             })
         elif prompt == "fj":
-            self._send(ws, {
+            payload = {
                 "type": "prompt_fj",
                 "max_wager": self._fj_cap_for(device),
-            })
+            }
+            if device.team_id in self._fj_wagers:
+                payload["wager"] = self._fj_wagers[device.team_id]
+            self._send(ws, payload)
         elif prompt == "fj_answer":
             self._send(ws, {
                 "type": "prompt_fj_answer",
@@ -837,6 +843,7 @@ class BuzzerController(QObject):
             self._send(ws, {"type": "error", "code": "bad_wager",
                             "message": f"Wager must be between 0 and {cap}."})
             return
+        self._fj_wagers[device.team_id] = wager
         self._send(ws, {"type": "fj_wager_accepted", "wager": wager})
         self._events.put(("fj_wager", {
             "device": self._snapshot(device), "wager": wager,
@@ -1053,6 +1060,14 @@ class BuzzerController(QObject):
                                 "max": hi,
                                 "question": self._wager_label,
                             })
+            elif kind == "fj_wager":
+                if (
+                    payload.get("round") is not None
+                    and payload.get("round") != self.fj_round
+                ):
+                    return
+                if team_id is not None and self._fj_stage == "wager":
+                    self._fj_wagers.pop(team_id, None)
             elif kind == "fj_answer":
                 # Free the submission slot only for the current FJ answer
                 # stage; a stale dropped answer from an older round is ignored.

@@ -72,6 +72,8 @@ panel.
   sent to the **captain** of the boost team; opens the wager form.
 - `{"type": "prompt_fj", "max_wager": 750}` - sent to **all captains**; opens
   the Final Question wager form. The question is still hidden at this point.
+  A replayed prompt after reload/reconnect may also include `"wager": 500` when
+  that team already saved a wager, so the phone returns to its saved state.
 - `{"type": "fj_wager_accepted", "wager": 500}` - echo to the captain; the
   phone shows the saved wager on a waiting screen with a Change wager option.
   Wagers can be updated until the question is revealed.

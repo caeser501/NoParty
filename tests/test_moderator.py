@@ -628,6 +628,25 @@ class TestTeamManagement:
         assert team.id not in controller.teams
         assert dev.kicked is True
 
+    def test_cannot_remove_last_team(self, env, monkeypatch):
+        game, controller, media, panel = env
+        confirm_yes(monkeypatch)
+        infos = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *args, **kwargs: infos.append(args),
+        )
+        ids = [team.id for team in game.session.teams]
+        panel._on_remove_team(ids[0])
+        panel._on_remove_team(ids[1])
+        remaining = game.session.teams[0]
+        panel._on_remove_team(remaining.id)
+        assert len(game.session.teams) == 1
+        assert remaining.id in game.session.teams_by_id()
+        assert infos
+        assert "at least one team" in str(infos[-1])
+
     def test_score_adjust_buttons(self, env):
         game, controller, media, panel = play(env)
         team_id = game.session.teams[0].id
