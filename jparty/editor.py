@@ -1540,7 +1540,13 @@ class _FullscreenPreviewDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("In-game preview")
-        self.setWindowFlag(Qt.WindowType.Window, True)
+        # Borderless topmost fullscreen covers the Windows taskbar; a plain
+        # parented QDialog keeps dialog/non-client flags and can sit under it.
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
         self.mode = mode
         self.qtype = qtype
         self.duration = max(0.01, float(duration)) if mode != "video" else 0.01

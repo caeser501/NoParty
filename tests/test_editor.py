@@ -1616,6 +1616,11 @@ class TestQuestionEditor:
         assert isinstance(dialog, _FullscreenPreviewDialog)
         assert dialog.mode == "image"
         assert dialog.isVisible()
+        assert dialog.windowFlags() & Qt.WindowType.FramelessWindowHint
+        assert dialog.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+        assert (
+            dialog.windowFlags() & Qt.WindowType.WindowType_Mask
+        ) == Qt.WindowType.Window
         assert dialog.controls.isVisible()
         assert dialog.play_btn.toolTip() == "Play preview"
         assert dialog.play_btn.accessibleName() == "Play preview"
