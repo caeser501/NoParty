@@ -11,7 +11,7 @@ from __future__ import annotations
 import html
 
 from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -71,6 +71,8 @@ class FinalDisplay(QWidget):
         self._scale = 1.0
         self._stage_pills: list[StagePill] = []
         self._submit_pill: _FusionSubmittedPill | None = None
+        self._submit_category_text = ""
+        self._review_category_text = ""
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -264,6 +266,102 @@ class FinalDisplay(QWidget):
     def paintEvent(self, event):
         theme.paint_page_background(self)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit_header_categories()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_header_categories()
+
+    def _fit_header_categories(self) -> None:
+        for page, label, tag, dot, text in (
+            (
+                self.page_submit,
+                self.category_label,
+                self.tag_label,
+                self._submit_dot,
+                self._submit_category_text,
+            ),
+            (
+                self.page_review,
+                self.review_category_label,
+                self.review_tag_label,
+                self._review_dot,
+                self._review_category_text,
+            ),
+        ):
+            if not text:
+                label.setText("")
+                label.setToolTip("")
+                continue
+            layout = page.layout()
+            if (
+                layout is None
+                or not page.isVisible()
+                or page.width() <= 1
+            ):
+                label.setText(text)
+                label.setToolTip("")
+                continue
+            margins = layout.contentsMargins()
+            available = (
+                page.width() - margins.left() - margins.right()
+            )
+            tag.ensurePolished()
+            label.ensurePolished()
+            if theme.is_fusion():
+                pill = tag.parentWidget()
+                pill_lay = pill.layout() if pill is not None else None
+                if pill_lay is not None:
+                    pill_margins = pill_lay.contentsMargins()
+                    spacing = max(0, pill_lay.spacing())
+                    dot_width = (
+                        max(0, dot.sizeHint().width())
+                        if dot is not None and not dot.isHidden()
+                        else 0
+                    )
+                    available -= (
+                        pill_margins.left()
+                        + pill_margins.right()
+                        + tag.sizeHint().width()
+                        + dot_width
+                        + spacing * 2
+                    )
+            else:
+                available -= tag.sizeHint().width() + 14
+            available = max(0, available)
+            metrics = QFontMetrics(label.font())
+            letter_spacing = 2 if theme.is_fusion() else 0
+
+            def text_width(value: str) -> int:
+                return metrics.horizontalAdvance(value) + letter_spacing * max(
+                    0, len(value) - 1
+                )
+
+            if text_width(text) <= available:
+                shown = text
+            else:
+                lo, hi = 0, len(text)
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    trial = text[:mid].rstrip() + "..."
+                    if text_width(trial) <= available:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                shown = (text[:lo].rstrip() + "...") if lo else "..."
+            label.setText(shown)
+            if shown != text:
+                tooltip = (
+                    text if len(text) <= 512 else text[:509] + "..."
+                )
+                if "<" in tooltip or "&" in tooltip:
+                    tooltip = f"<span>{html.escape(tooltip)}</span>"
+                label.setToolTip(tooltip)
+            else:
+                label.setToolTip("")
+
     def set_scale(self, scale: float):
         self._scale = scale
         for page in (self.page_submit, self.page_review):
@@ -353,6 +451,7 @@ QLabel#finalWinners {{ font-size: {int(round(60 * scale))}px; }}
 QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
 """
         )
+        self._fit_header_categories()
 
     # ------------------------------------------------------------------
     # slots
@@ -390,11 +489,13 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         ):
             self._render_review()
             self.stack.setCurrentWidget(self.page_review)
+            self._fit_header_categories()
             return
 
         if phase is Phase.FINAL:
             self._render_submit()
             self.stack.setCurrentWidget(self.page_submit)
+            self._fit_header_categories()
             return
 
         self.stack.setCurrentWidget(self.page_idle)
@@ -413,10 +514,13 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
             else ""
         )
         revealed = bool(getattr(g, "final_question_revealed", False))
-        self.category_label.setText(category.upper() if revealed else "")
-        self.category_label.setVisible(bool(category) if revealed else False)
+        self._submit_category_text = (
+            category.upper() if revealed and category else ""
+        )
+        self.category_label.setVisible(bool(self._submit_category_text))
         if self._submit_dot is not None:
-            self._submit_dot.setVisible(bool(category) if revealed else False)
+            self._submit_dot.setVisible(bool(self._submit_category_text))
+        self._fit_header_categories()
         self.submit_card.reset_front()
         self.submit_card.set_front(
             question if revealed else category.upper()
@@ -442,7 +546,11 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
                 info = {
                     "team_id": team_id,
                     "team_name": g.team_name(team_id),
-                    "wager": sub["wager"] if sub else 0,
+                    "wager": (
+                        sub["wager"]
+                        if sub
+                        else g.fj_wagers.get(team_id, 0)
+                    ),
                     "answer": sub["answer"] if sub else "(no response submitted)",
                     "score": g.scores.get(team_id, 0),
                     "index": g.fj_review_index,
@@ -454,7 +562,8 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
             return
         fj = getattr(g.session, "final_jeopardy", None)
         category = fj.category if fj is not None else ""
-        self.review_category_label.setText(category.upper())
+        self._review_category_text = category.upper()
+        self._fit_header_categories()
         progress_text = f"Team {info['index'] + 1} of {info['total']}"
         self.review_progress.setText(progress_text)
         self.review_team_label.setText(info["team_name"])

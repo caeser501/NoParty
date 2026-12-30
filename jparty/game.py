@@ -1547,6 +1547,11 @@ class Game(QObject):
             f"{self.active_wager} - they have the floor."
         )
 
+    def _drain_controller_events(self) -> None:
+        poll = getattr(self.controller, "poll_events", None)
+        if callable(poll):
+            poll()
+
     def _on_fj_wager(self, device, wager: int):
         if getattr(device, "kicked", False):
             return
@@ -1569,8 +1574,11 @@ class Game(QObject):
         ):
             logger.warning("out-of-range FJ wager %r ignored", wager)
             return
+        new_wager = int(wager)
+        if self.fj_wagers.get(team_id) == new_wager:
+            return
         was_complete = self.all_final_wagers_in()
-        self.fj_wagers[team_id] = int(wager)
+        self.fj_wagers[team_id] = new_wager
         got = len(self.fj_wagers)
         total = len(self.session.teams)
         self.moderator_note.emit(
@@ -1591,10 +1599,14 @@ class Game(QObject):
         """Reveal the Final Question once every team has wagered."""
         if self.phase is not Phase.FINAL or self._review_started:
             return False
+        self._drain_controller_events()
+        if self.phase is not Phase.FINAL or self._review_started:
+            return False
         if self.final_question_revealed or not self.all_final_wagers_in():
             return False
+        if not self.controller.prompt_fj_answer(self.fj_wagers):
+            return False
         self.final_question_revealed = True
-        self.controller.prompt_fj_answer(self.fj_wagers)
         self.fj_submissions_changed.emit()
         self.moderator_note.emit(
             "Final Question revealed - captains can submit their answers."
@@ -1719,6 +1731,13 @@ class Game(QObject):
 
     def start_final_review(self):
         """Close submissions and begin the ascending-order review."""
+        if (
+            self.phase is not Phase.FINAL
+            or self._review_started
+            or not self.final_question_revealed
+        ):
+            return
+        self._drain_controller_events()
         if (
             self.phase is not Phase.FINAL
             or self._review_started

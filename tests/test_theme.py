@@ -35,6 +35,7 @@ def test_theme_styles_focus_and_classic_tabs():
     for qss in (fusion, classic):
         assert "QComboBox:focus" in qss
         assert "QTabBar::tab:focus" in qss
+        assert "QPushButton:focus" in qss
     assert "QTabWidget::pane" in classic
     assert "QTabBar::tab:selected" in classic
     assert (

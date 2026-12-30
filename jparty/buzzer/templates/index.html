@@ -2,7 +2,7 @@
 <html lang="en" data-theme="{{ theme }}">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="{{ '#FFF4D6' if theme == 'fusion' else '#0f1115' }}">
     <title>NoParty! Buzzer</title>
     <link rel="icon" type="image/x-icon" href="{{ static_url("favicon.ico") }}">
@@ -81,10 +81,10 @@
                 <input id="wager-input" class="text-input wager-input" type="text"
                        inputmode="numeric" pattern="[0-9]*" placeholder="Wager" required>
                 <div class="chip-row" id="wager-chips">
-                    <button class="chip" type="button" data-pick="0">0</button>
-                    <button class="chip" type="button" data-pick="25">25%</button>
-                    <button class="chip" type="button" data-pick="50">50%</button>
-                    <button class="chip" type="button" data-pick="max">Max</button>
+                    <button class="chip" type="button" data-pick="0" aria-label="Wager 0">0</button>
+                    <button class="chip" type="button" data-pick="25" aria-label="Wager 25% of maximum">25%</button>
+                    <button class="chip" type="button" data-pick="50" aria-label="Wager 50% of maximum">50%</button>
+                    <button class="chip" type="button" data-pick="max" aria-label="Wager maximum">Max</button>
                 </div>
                 <div id="wager-error" class="inline-error hidden" role="alert"></div>
                 <button class="btn btn-primary btn-block" type="submit">Submit wager</button>
@@ -102,10 +102,10 @@
                 <input id="fj-wager-input" class="text-input wager-input" type="text"
                        inputmode="numeric" pattern="[0-9]*" placeholder="Wager" required>
                 <div class="chip-row" id="fj-wager-chips">
-                    <button class="chip" type="button" data-pick="0">0</button>
-                    <button class="chip" type="button" data-pick="25">25%</button>
-                    <button class="chip" type="button" data-pick="50">50%</button>
-                    <button class="chip" type="button" data-pick="max">Max</button>
+                    <button class="chip" type="button" data-pick="0" aria-label="Final wager 0">0</button>
+                    <button class="chip" type="button" data-pick="25" aria-label="Final wager 25% of maximum">25%</button>
+                    <button class="chip" type="button" data-pick="50" aria-label="Final wager 50% of maximum">50%</button>
+                    <button class="chip" type="button" data-pick="max" aria-label="Final wager maximum">Max</button>
                 </div>
                 <div id="fj-wager-error" class="inline-error hidden" role="alert"></div>
                 <button class="btn btn-primary btn-block" type="submit">Save wager</button>

@@ -1135,6 +1135,11 @@ def test_buzzer_final_question_assets_use_two_stage_flow():
     assert "Change wager" in html
     assert 'type: "fj_wager"' in js
     assert 'type: "fj_answer", answer: answer' in js
+    assert "user-scalable=no" not in html
+    assert "maximum-scale" not in html
+    assert 'aria-label="Final wager 25% of maximum"' in html
+    classic_css = (root / "static" / "style.css").read_text(encoding="utf-8")
+    assert "--primary: #2a63d6;" in classic_css
 
 
 def test_buzzer_cue_starts_immediately_and_phone_header_has_no_dash():

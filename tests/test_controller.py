@@ -711,6 +711,35 @@ class TestFinalPrompts:
 
         run(scenario())
 
+    def test_fj_answer_requires_wager_entry_and_single_reveal_switch(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            ws = await connect(harness)
+            try:
+                info = await join(ws, room, "quokkas", "Alice")
+                dev = harness.controller.devices[info["token"]]
+                harness.controller.set_captain(dev, True)
+                await recv(ws)  # captain_changed
+                harness.controller.prompt_fj({"quokkas": 500})
+                assert await recv(ws) == {
+                    "type": "prompt_fj",
+                    "max_wager": 500,
+                }
+                assert harness.controller.prompt_fj_answer(
+                    {"snackpack": 0}
+                ) is True
+                assert harness.controller.prompt_fj_answer(
+                    {"quokkas": 0}
+                ) is False
+                await ws.write_message(
+                    json.dumps({"type": "fj_answer", "answer": "Quokka"})
+                )
+                assert (await recv(ws))["code"] == "no_prompt"
+            finally:
+                ws.close()
+
+        run(scenario())
+
     def test_scalar_fj_cap_applies_to_everyone(self, harness):
         async def scenario():
             room = harness.controller.room_code

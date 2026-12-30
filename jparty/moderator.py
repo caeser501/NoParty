@@ -199,6 +199,8 @@ class ModeratorPanel(QWidget):
         self._fj_last_judged: tuple[bool, str] | None = None
         self._finished_payload: dict | None = None
         self._team_sig = None
+        self._flow_combo_sig = None
+        self._clue_status_style: str | None = None
         self._team_score_labels: dict[str, QLabel] = {}
         self._delta_buttons: list[tuple[QPushButton, int]] = []
         self._last_note = ""
@@ -362,6 +364,7 @@ class ModeratorPanel(QWidget):
 
         self._clue_meta = QLabel("No question open.")
         self._clue_meta.setTextFormat(Qt.TextFormat.PlainText)
+        self._clue_meta.setWordWrap(True)
         self._clue_meta.setStyleSheet(
             f"color: {theme.MUTED};" if theme.is_fusion() else "color: #8f86b8;"
         )
@@ -466,9 +469,6 @@ class ModeratorPanel(QWidget):
         # normal questions; there is no separate Final Question panel.
         self._show_final_question_btn = _icon(
             QPushButton("Show question"), "eye"
-        )
-        self._show_final_question_btn.setToolTip(
-            "Reveal the Final Question after every team captain has wagered"
         )
         self._show_final_question_btn.clicked.connect(
             self._on_show_final_question
@@ -1064,39 +1064,50 @@ class ModeratorPanel(QWidget):
         g = self.game
         stages = g.flow_stages()
         current = g.current_stage_id()
-        self._stage_combo.blockSignals(True)
-        self._stage_combo.clear()
-        for number, (stage_id, label) in enumerate(stages, start=1):
-            label_text = f"{number}. {label}"
-            if theme.is_fusion():
-                if stage_id.startswith("board:"):
-                    board_id = stage_id.split(":", 1)[1]
-                    boards = list(g.board_order)
-                    try:
-                        board_idx = next(
-                            i for i, b in enumerate(boards) if b.id == board_id
+        combo_sig = (
+            tuple((sid, label) for sid, label in stages),
+            current,
+            tuple(board.name for board in g.board_order),
+        )
+        if combo_sig != self._flow_combo_sig:
+            self._flow_combo_sig = combo_sig
+            self._stage_combo.blockSignals(True)
+            self._stage_combo.clear()
+            for number, (stage_id, label) in enumerate(stages, start=1):
+                label_text = f"{number}. {label}"
+                if theme.is_fusion():
+                    if stage_id.startswith("board:"):
+                        board_id = stage_id.split(":", 1)[1]
+                        boards = list(g.board_order)
+                        try:
+                            board_idx = next(
+                                i
+                                for i, b in enumerate(boards)
+                                if b.id == board_id
+                            )
+                        except StopIteration:
+                            board_idx = 0
+                        board = boards[board_idx] if boards else None
+                        name = board.name if board is not None else ""
+                        label_text = (
+                            f"Board {board_idx + 1} of {len(boards)} - {name}"
+                            if name
+                            else f"Board {board_idx + 1} of {len(boards)}"
                         )
-                    except StopIteration:
-                        board_idx = 0
-                    board = boards[board_idx] if boards else None
-                    name = board.name if board is not None else ""
-                    label_text = (
-                        f"Board {board_idx + 1} of {len(boards)} - {name}"
-                        if name
-                        else f"Board {board_idx + 1} of {len(boards)}"
-                    )
-                elif stage_id.startswith("onboarding:"):
-                    label_text = f"Intro - {label}"
-                elif stage_id == "final":
-                    label_text = "Final Question"
-                else:
-                    label_text = label
-            self._stage_combo.addItem(label_text, stage_id)
+                    elif stage_id.startswith("onboarding:"):
+                        label_text = f"Intro - {label}"
+                    elif stage_id == "final":
+                        label_text = "Final Question"
+                    else:
+                        label_text = label
+                self._stage_combo.addItem(label_text, stage_id)
+            self._stage_combo.setCurrentIndex(
+                self._stage_combo.findData(current)
+            )
+            self._stage_combo.blockSignals(False)
         index = self._stage_combo.findData(current)
         if index < 0 and stages:
             index = 0
-        self._stage_combo.setCurrentIndex(index)
-        self._stage_combo.blockSignals(False)
         usable = (
             bool(stages)
             and g.phase is not Phase.FINISHED
@@ -1328,8 +1339,9 @@ class ModeratorPanel(QWidget):
         self._reveal_btn.setEnabled(False)
         self._close_btn.setVisible(False)
         self._reveal_btn.setVisible(False)
-        self._correct_btn.setVisible(reviewing)
-        self._wrong_btn.setVisible(reviewing)
+        judge_buttons_visible = reviewing and not self._fj_pending_judged
+        self._correct_btn.setVisible(judge_buttons_visible)
+        self._wrong_btn.setVisible(judge_buttons_visible)
         self._read_btn.hide()
         self._read_btn.setEnabled(False)
         self._reset_buzz_btn.hide()
@@ -1401,13 +1413,16 @@ class ModeratorPanel(QWidget):
             bg = theme.YELLOW
         else:
             bg = theme.PAPER
-        self._clue_status.setStyleSheet(
+        style = (
             f"background: {bg}; color: {theme.INK}; border: 3px solid {theme.INK};"
             f" padding: 4px 10px; font-weight: 700;"
         )
-        sync = getattr(self._clue_status, "_sync_height", None)
-        if callable(sync):
-            sync()
+        if style != self._clue_status_style:
+            self._clue_status_style = style
+            self._clue_status.setStyleSheet(style)
+            sync = getattr(self._clue_status, "_sync_height", None)
+            if callable(sync):
+                sync()
 
     def _clue_status_text(self, g, q) -> str:
         if g.last_judgment is True:
@@ -1549,6 +1564,9 @@ class ModeratorPanel(QWidget):
             "Open buzzers"
             if testing or not self.controller.buzz_open
             else "Close buzzers"
+        )
+        self._buzzer_btn.setVisible(
+            g.phase not in (Phase.FINAL, Phase.FINISHED)
         )
         self._settings_btn.setEnabled(
             g.phase is Phase.PLAYING and q is None and not testing

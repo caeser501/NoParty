@@ -133,8 +133,10 @@ def test_final_question_box_uses_host_language(env, qapp):
     assert game.phase is Phase.FINAL
     panel._refresh()
     fj = game.session.final_jeopardy
+    assert panel._clue_meta.wordWrap() is True
     assert panel._clue_meta.text().startswith("Final Question")
     assert fj.category in panel._clue_meta.text()
+    assert panel._buzzer_btn.isHidden() is True
     assert panel._clue_text.text() == ""
     assert panel._answer_label.text() == ""
     assert panel._clue_text.isHidden()
@@ -783,6 +785,8 @@ class TestFinalJeopardyControls:
             panel._judge_fj(True)
             assert panel._fj_pending_judged is True
             assert not panel._fj_correct_btn.isEnabled()
+            assert panel._fj_correct_btn.isHidden()
+            assert panel._fj_wrong_btn.isHidden()
             assert panel._fj_next_btn.isEnabled()
             panel._on_fj_next()
 
@@ -814,6 +818,8 @@ def test_final_review_auto_judges_missing_answer_and_enables_next(env):
     assert panel._fj_next_btn.isEnabled() is True
     assert panel._fj_correct_btn.isEnabled() is False
     assert panel._fj_wrong_btn.isEnabled() is False
+    assert panel._fj_correct_btn.isHidden() is True
+    assert panel._fj_wrong_btn.isHidden() is True
     assert "Wrong" in panel._fj_info.text()
     panel._on_fj_next()
     assert game.fj_review_index == 1

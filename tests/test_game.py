@@ -65,6 +65,7 @@ class FakeController:
 
     def prompt_fj_answer(self, wagers=None):
         self.calls.append(("prompt_fj_answer", dict(wagers or {})))
+        return True
 
     def send_answer_result(self, team_id, correct, answer):
         self.calls.append(("send_answer_result", team_id, correct, answer))
@@ -1361,6 +1362,72 @@ class TestFinalJeopardy:
         assert game.reveal_final_question() is False
         game.handle_event("fj_wager", {"device": alice, "wager": 400})
         assert game.fj_wagers[TEAM_A] == 300
+
+    def test_unchanged_fj_wager_does_not_reemit_signals(self, env):
+        game, controller, media = self._start_final(env)
+        events = []
+        notes = []
+        game.fj_submissions_changed.connect(lambda: events.append(True))
+        game.moderator_note.connect(notes.append)
+        alice = device("Alice", TEAM_A, captain=True)
+        game.handle_event("fj_wager", {"device": alice, "wager": 100})
+        assert len(events) == 1
+        events.clear()
+        notes.clear()
+        game.handle_event("fj_wager", {"device": alice, "wager": 100})
+        assert events == []
+        assert notes == []
+        game.handle_event("fj_wager", {"device": alice, "wager": 200})
+        assert len(events) == 1
+        assert notes
+
+    def test_reveal_and_review_drain_queued_controller_events(self, env):
+        game, controller, media = self._start_final(env)
+        pending = []
+
+        def poll():
+            while pending:
+                kind, payload = pending.pop(0)
+                game.handle_event(kind, payload)
+
+        controller.poll_events = poll
+        game.handle_event(
+            "fj_wager",
+            {"device": device("Alice", TEAM_A, True), "wager": 500},
+        )
+        game.handle_event(
+            "fj_wager",
+            {"device": device("Bob", TEAM_B, True), "wager": 1000},
+        )
+        # The third wager is accepted by the controller but still queued.
+        pending.append((
+            "fj_wager",
+            {"device": device("Cara", TEAM_C, True), "wager": 0},
+        ))
+        assert game.reveal_final_question() is True
+        assert game.fj_wagers == {TEAM_A: 500, TEAM_B: 1000, TEAM_C: 0}
+
+        # An accepted answer is still queued when the host starts review.
+        pending.append((
+            "fj_answer",
+            {"device": device("Alice", TEAM_A, True), "answer": "A ans"},
+        ))
+        reviews = []
+        game.fj_review_team.connect(reviews.append)
+        game.start_final_review()
+        assert game.fj_submissions == {
+            TEAM_A: {"wager": 500, "answer": "A ans"}
+        }
+        assert reviews[0]["team_id"] == TEAM_B
+        assert TEAM_B in game._fj_judged
+        game.fj_advance()
+        assert reviews[-1]["team_id"] == TEAM_C
+        assert TEAM_C in game._fj_judged
+        game.fj_advance()
+        assert reviews[-1]["team_id"] == TEAM_A
+        assert TEAM_A not in game._fj_judged
+        game.fj_judge(True)
+        assert game.scores[TEAM_A] == 1000
 
     def test_fj_submissions_and_duplicate_ignored(self, env):
         game, controller, media = self._start_final(env)

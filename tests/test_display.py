@@ -515,6 +515,44 @@ class TestFinalDisplay:
         assert "1." in display.finish_standings.text()
         display.deleteLater()
 
+    def test_long_category_elides_in_final_headers(self, env, qapp):
+        game, controller, media = env
+        long_category = (
+            "A very long Final Question category that should not clip "
+            "at the edges of the header pill or review header "
+        )
+        game.session.final_jeopardy.category = long_category
+        display = FinalDisplay(game)
+        display.resize(1280, 720)
+        display.show()
+        do_play(game)
+        game.start_final()
+        for team in game.session.teams:
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": make_device(team.id, team.id, captain=True),
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
+        qapp.processEvents()
+        shown = display.category_label.text()
+        assert shown.endswith("...")
+        assert len(shown) < len(long_category.upper())
+        assert long_category.upper() in display.category_label.toolTip()
+        game.start_final_review()
+        qapp.processEvents()
+        review_shown = display.review_category_label.text()
+        assert review_shown.endswith("...")
+        assert len(review_shown) < len(long_category.upper())
+        assert (
+            long_category.upper()
+            in display.review_category_label.toolTip()
+        )
+        display.close()
+        display.deleteLater()
+
     def test_tie_finished_screen(self, env):
         game, controller, media = env
         display = FinalDisplay(game)

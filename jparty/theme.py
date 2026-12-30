@@ -557,6 +557,9 @@ QPushButton:pressed {{
     background: {_CLASSIC_TOKENS['ACCENT']};
     color: #1a1427;
 }}
+QPushButton:focus {{
+    border: 2px solid {_CLASSIC_TOKENS['ACCENT']};
+}}
 QPushButton:disabled {{
     background: {_CLASSIC_TOKENS['PANEL']};
     color: #a99bd4;

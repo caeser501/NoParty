@@ -400,10 +400,11 @@ class BuzzerController(QObject):
                 elif (
                     self._fj_stage == "answer"
                     and device.team_id not in self._fj_submitted
+                    and device.team_id in self._fj_wagers
                 ):
                     self._send(device, {
                         "type": "prompt_fj_answer",
-                        "wager": self._fj_wagers.get(device.team_id, 0),
+                        "wager": self._fj_wagers[device.team_id],
                     })
 
     def move_device(self, device: Device, team_id: str):
@@ -535,11 +536,11 @@ class BuzzerController(QObject):
                     cap = self._fj_cap_for(dev)
                     self._send(dev, {"type": "prompt_fj", "max_wager": cap})
 
-    def prompt_fj_answer(self, wagers=None):
+    def prompt_fj_answer(self, wagers=None) -> bool:
         """Switch captains to the Final Question answer form after reveal."""
         with self._lock:
             if self._fj_stage != "wager":
-                return
+                return False
             self._fj_stage = "answer"
             self._fj_wagers = {
                 str(team_id): int(value)
@@ -547,11 +548,16 @@ class BuzzerController(QObject):
             }
             self._fj_submitted = set()
             for dev in list(self.devices.values()):
-                if dev.captain and not dev.kicked:
+                if (
+                    dev.captain
+                    and not dev.kicked
+                    and dev.team_id in self._fj_wagers
+                ):
                     self._send(dev, {
                         "type": "prompt_fj_answer",
-                        "wager": self._fj_wagers.get(dev.team_id, 0),
+                        "wager": self._fj_wagers[dev.team_id],
                     })
+            return True
 
     def _fj_cap_for(self, dev) -> int:
         if isinstance(self._fj_max_wager, dict):
@@ -716,6 +722,7 @@ class BuzzerController(QObject):
             elif (
                 self._fj_stage == "answer"
                 and team_id not in self._fj_submitted
+                and team_id in self._fj_wagers
             ):
                 prompt = "fj_answer"
         self._send(ws, {
@@ -745,7 +752,7 @@ class BuzzerController(QObject):
         elif prompt == "fj_answer":
             self._send(ws, {
                 "type": "prompt_fj_answer",
-                "wager": self._fj_wagers.get(device.team_id, 0),
+                "wager": self._fj_wagers[device.team_id],
             })
         self._events.put(("join", {"device": self._snapshot(device), "rebound": rebound}))
         logger.info("device joined: %s (%s) team=%s", name, device.id[:8], team_id)
@@ -846,6 +853,10 @@ class BuzzerController(QObject):
                             "message": "Only the team captain can submit the Final Question."})
             return
         if self._fj_stage != "answer":
+            self._send(ws, {"type": "error", "code": "no_prompt",
+                            "message": "Final Question submission is closed."})
+            return
+        if device.team_id not in self._fj_wagers:
             self._send(ws, {"type": "error", "code": "no_prompt",
                             "message": "Final Question submission is closed."})
             return
@@ -1057,10 +1068,11 @@ class BuzzerController(QObject):
                             dev.team_id == team_id
                             and dev.captain
                             and not dev.kicked
+                            and team_id in self._fj_wagers
                         ):
                             self._send(dev, {
                                 "type": "prompt_fj_answer",
-                                "wager": self._fj_wagers.get(team_id, 0),
+                                "wager": self._fj_wagers[team_id],
                             })
 
     def make_poll_timer(self):

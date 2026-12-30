@@ -364,7 +364,7 @@ class HostWindow(QMainWindow):
         # ---- right: always-visible stage navigator + scrollable panel -----
         self.moderator = ModeratorPanel(game, self.controller)
         right_panel = QWidget(self.splitter)
-        right_panel.setMinimumWidth(430)
+        right_panel.setMinimumWidth(460)
         right_lay = QVBoxLayout(right_panel)
         right_lay.setContentsMargins(0, 0, 0, 0)
         right_lay.setSpacing(0)
