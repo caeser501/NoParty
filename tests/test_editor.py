@@ -1894,6 +1894,45 @@ class TestSessionEditor:
         assert infos
         dlg.deleteLater()
 
+    def test_media_question_cells_show_answer_instead_of_question(
+        self, qapp, tmp_path
+    ):
+        data = new_session_data("Media Snippets")
+        board = data["boards"][0]
+        spotify = board["categories"][0]["questions"][0]
+        spotify.update(
+            {
+                "type": "spotify",
+                "question": "New question",
+                "answer": "Listen to this track",
+                "url": "https://open.spotify.com/track/abc",
+            }
+        )
+        image = board["categories"][1]["questions"][1]
+        image.update(
+            {
+                "type": "image",
+                "question": "",
+                "answer": "Name this landmark",
+                "image": "media/pic.png",
+            }
+        )
+        text_q = board["categories"][2]["questions"][2]
+        text_q["question"] = "Text question snippet"
+        text_q["answer"] = "Text answer hidden"
+        dlg = SessionEditorDialog(data, tmp_path)
+        spotify_cell = dlg.cell_buttons[(0, 0)].text()
+        assert "Listen to this track" in spotify_cell
+        assert "New question" not in spotify_cell
+        assert "[spotify]" in spotify_cell
+        image_cell = dlg.cell_buttons[(1, 1)].text()
+        assert "Name this landmark" in image_cell
+        assert "[image]" in image_cell
+        text_cell = dlg.cell_buttons[(2, 2)].text()
+        assert "Text question snippet" in text_cell
+        assert "Text answer hidden" not in text_cell
+        dlg.deleteLater()
+
     def test_edit_question_updates_board_cell(self, qapp, tmp_path, monkeypatch):
         dlg = SessionEditorDialog(new_session_data("S"), tmp_path)
         edited = {

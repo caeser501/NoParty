@@ -3917,14 +3917,19 @@ class SessionEditorDialog(QDialog):
                     BASE_VALUES[qi]
                     * _clamped_multiplier(board.get("multiplier"))
                 )
-                snippet = (q.get("question") or "").strip().replace("\n", " ")
+                qtype = q.get("type", "text")
+                if qtype == "text":
+                    snippet_source = q.get("question")
+                else:
+                    snippet_source = q.get("answer") or q.get("question")
+                snippet = str(snippet_source or "").strip().replace("\n", " ")
                 if len(snippet) > 22:
                     snippet = snippet[:21] + "…"
                 boost = bool(q.get("boost"))
                 tag = ""
                 if boost and not theme.is_fusion():
                     tag = "★ "
-                type_tag = "" if q.get("type", "text") == "text" else f"\n[{q.get('type')}]"
+                type_tag = "" if qtype == "text" else f"\n[{qtype}]"
                 cell_text = f"{tag}{value}\n{snippet}{type_tag}"
                 if theme.is_fusion():
                     btn = _FusionEditCell(cell_text, boost)
