@@ -739,10 +739,20 @@ class TestMediaAndBoostClicks:
         assert ui.game.phase is Phase.FINAL
         for team in ui.game.session.teams:
             ui.game.handle_event(
-                "fj_answer",
+                "fj_wager",
                 {
                     "device": _device(team.id, f"Cap-{team.id}", captain=True),
                     "wager": 0,
+                },
+            )
+        ui.qapp.processEvents()
+        _click(ui.panel._show_final_question_btn, ui.qapp)
+        assert ui.game.final_question_revealed is True
+        for team in ui.game.session.teams:
+            ui.game.handle_event(
+                "fj_answer",
+                {
+                    "device": _device(team.id, f"Cap-{team.id}", captain=True),
                     "answer": "Final answer",
                 },
             )

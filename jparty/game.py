@@ -122,7 +122,7 @@ class Game(QObject):
     boost_cancelled = pyqtSignal()
     fj_review_team = pyqtSignal(object)      # dict(team_id, team_name, wager,
                                              #      answer, index, total)
-    fj_submissions_changed = pyqtSignal()    # a captain submitted / team removed
+    fj_submissions_changed = pyqtSignal()    # Final Question progress changed
     fj_judged = pyqtSignal(bool, str)        # (correct, team_id)
     buzz_released = pyqtSignal()             # floor freed (kicked/removed buzzer)
     game_finished = pyqtSignal(object)       # dict(winners, tie, standings)
@@ -181,6 +181,8 @@ class Game(QObject):
         self._boost_cancelled = False
 
         # final jeopardy state
+        self.fj_wagers: dict[str, int] = {}
+        self.final_question_revealed = False
         self.fj_submissions: dict[str, dict] = {}  # team_id -> {wager, answer}
         self.fj_order: list[str] = []
         self.fj_review_index = -1
@@ -265,6 +267,8 @@ class Game(QObject):
         self.board_order = []
         self.board_index = 0
         self.board_pending_advance = False
+        self.fj_wagers = {}
+        self.final_question_revealed = False
         self.fj_submissions = {}
         self.fj_order = []
         self.fj_review_index = -1
@@ -306,6 +310,8 @@ class Game(QObject):
         self.buzzer_test_counts = {}
         self._question_opened = False
         self.onboarding_index = 0
+        self.fj_wagers = {}
+        self.final_question_revealed = False
         self.fj_submissions = {}
         self.fj_order = []
         self.fj_review_index = -1
@@ -364,6 +370,8 @@ class Game(QObject):
         self.nav_direction = -1
         self.boost_team_id = None
         self.active_wager = None
+        self.fj_wagers = {}
+        self.final_question_revealed = False
         self.fj_submissions = {}
         self.fj_order = []
         self.fj_review_index = -1
@@ -632,6 +640,8 @@ class Game(QObject):
                     return False
                 self.controller.close_prompts()
                 self.controller.close_buzzers()
+                self.fj_wagers = {}
+                self.final_question_revealed = False
                 self.fj_submissions = {}
                 self.fj_order = []
                 self.fj_review_index = -1
@@ -1136,6 +1146,7 @@ class Game(QObject):
     def forget_team(self, team_id: str):
         """Drop all in-game references to a team the moderator removed."""
         self.scores.pop(team_id, None)
+        self.fj_wagers.pop(team_id, None)
         self.fj_submissions.pop(team_id, None)
         self.buzzer_test_counts.pop(team_id, None)
         if team_id in self.fj_order:
@@ -1402,7 +1413,7 @@ class Game(QObject):
                     )
                     return
                 self._on_wager(payload["device"], payload["amount"])
-            elif kind == "fj_answer":
+            elif kind in ("fj_wager", "fj_answer"):
                 ev_round = payload.get("round")
                 current = getattr(self.controller, "fj_round", None)
                 if (
@@ -1411,13 +1422,18 @@ class Game(QObject):
                     and ev_round != current
                 ):
                     logger.debug(
-                        "ignoring stale fj_answer from round %s (current %s)",
+                        "ignoring stale %s from round %s (current %s)",
+                        kind,
                         ev_round,
                         current,
                     )
                     return
-                self._on_fj_answer(payload["device"], payload["wager"],
-                                   payload["answer"])
+                if kind == "fj_wager":
+                    self._on_fj_wager(payload["device"], payload["wager"])
+                else:
+                    self._on_fj_answer(
+                        payload["device"], payload.get("answer", "")
+                    )
             # "join"/"leave" only concern the moderator panel's device list.
         except Exception:
             logger.exception("error handling buzzer event %r", kind)
@@ -1531,21 +1547,20 @@ class Game(QObject):
             f"{self.active_wager} - they have the floor."
         )
 
-    def _on_fj_answer(self, device, wager: int, answer: str):
+    def _on_fj_wager(self, device, wager: int):
         if getattr(device, "kicked", False):
             return
-        if self.phase is not Phase.FINAL or self._review_started:
-            return  # submissions closed / review already started
+        if (
+            self.phase is not Phase.FINAL
+            or self._review_started
+            or self.final_question_revealed
+        ):
+            return
         if not getattr(device, "captain", False):
-            logger.warning("non-captain FJ answer from %s ignored", device.name)
+            logger.warning("non-captain FJ wager from %s ignored", device.name)
             return
         team_id = device.team_id
         if team_id not in self.session.teams_by_id():
-            return
-        if team_id in self.fj_submissions:
-            self.moderator_note.emit(
-                f"{self.team_name(team_id)} already submitted - duplicate ignored."
-            )
             return
         if (
             not isinstance(wager, int)
@@ -1554,13 +1569,72 @@ class Game(QObject):
         ):
             logger.warning("out-of-range FJ wager %r ignored", wager)
             return
+        was_complete = self.all_final_wagers_in()
+        self.fj_wagers[team_id] = int(wager)
+        got = len(self.fj_wagers)
+        total = len(self.session.teams)
+        self.moderator_note.emit(
+            f"Final Question: {got}/{total} teams wagered."
+        )
+        self.fj_submissions_changed.emit()
+        if not was_complete and self.all_final_wagers_in():
+            self.moderator_note.emit(
+                "All wagers are in - show the Final Question when ready."
+            )
+
+    def all_final_wagers_in(self) -> bool:
+        return all(
+            team.id in self.fj_wagers for team in self.session.teams
+        )
+
+    def reveal_final_question(self) -> bool:
+        """Reveal the Final Question once every team has wagered."""
+        if self.phase is not Phase.FINAL or self._review_started:
+            return False
+        if self.final_question_revealed or not self.all_final_wagers_in():
+            return False
+        self.final_question_revealed = True
+        self.controller.prompt_fj_answer(self.fj_wagers)
+        self.fj_submissions_changed.emit()
+        self.moderator_note.emit(
+            "Final Question revealed - captains can submit their answers."
+        )
+        return True
+
+    def _on_fj_answer(self, device, answer: str):
+        if getattr(device, "kicked", False):
+            return
+        if (
+            self.phase is not Phase.FINAL
+            or self._review_started
+            or not self.final_question_revealed
+        ):
+            return  # submissions closed / review already started
+        if not getattr(device, "captain", False):
+            logger.warning("non-captain FJ answer from %s ignored", device.name)
+            return
+        team_id = device.team_id
+        if team_id not in self.session.teams_by_id():
+            return
+        if team_id not in self.fj_wagers:
+            return
+        if team_id in self.fj_submissions:
+            self.moderator_note.emit(
+                f"{self.team_name(team_id)} already submitted - duplicate ignored."
+            )
+            return
         answer = str(answer or "").strip()
         if not answer:
             return
-        self.fj_submissions[team_id] = {"wager": int(wager), "answer": answer}
+        self.fj_submissions[team_id] = {
+            "wager": int(self.fj_wagers[team_id]),
+            "answer": answer,
+        }
         got = len(self.fj_submissions)
         total = len(self.session.teams)
-        self.moderator_note.emit(f"Final Question: {got}/{total} teams submitted.")
+        self.moderator_note.emit(
+            f"Final Question: {got}/{total} teams answered."
+        )
         self.fj_submissions_changed.emit()
 
     # ------------------------------------------------------------------
@@ -1629,18 +1703,27 @@ class Game(QObject):
         caps = {team.id: self.fj_cap_for(team.id) for team in self.session.teams}
         self._review_started = False
         self.fj_review_index = -1
+        self.fj_wagers = {}
+        self.final_question_revealed = False
+        self.fj_submissions = {}
+        self.fj_order = []
+        self._fj_judged = set()
         self.controller.prompt_fj(caps)
         self._set_phase(Phase.FINAL)
         self.stage_changed.emit()
         if had_question:
             self.question_closed.emit()
         self.moderator_note.emit(
-            "Final Question - captains submit their wagers and answers."
+            "Final Question category shown - waiting for all team wagers."
         )
 
     def start_final_review(self):
         """Close submissions and begin the ascending-order review."""
-        if self.phase is not Phase.FINAL or self._review_started:
+        if (
+            self.phase is not Phase.FINAL
+            or self._review_started
+            or not self.final_question_revealed
+        ):
             return
         self._review_started = True
         self.controller.close_prompts()
@@ -1672,12 +1755,32 @@ class Game(QObject):
         self.fj_review_team.emit({
             "team_id": team_id,
             "team_name": self.team_name(team_id),
-            "wager": sub["wager"] if sub else 0,
+            "wager": sub["wager"] if sub else self.fj_wagers.get(team_id, 0),
             "answer": sub["answer"] if sub else "(no response submitted)",
             "score": self.scores.get(team_id, 0),
             "index": self.fj_review_index,
             "total": len(self.fj_order),
         })
+        if sub is None:
+            self._apply_fj_judgment(team_id, False)
+
+    def _apply_fj_judgment(self, team_id: str, correct: bool):
+        if team_id in self._fj_judged:
+            return False  # already judged - never apply a wager twice
+        self._fj_judged.add(team_id)
+        sub = self.fj_submissions.get(team_id)
+        wager = (
+            sub["wager"]
+            if sub is not None
+            else self.fj_wagers.get(team_id, 0)
+        )
+        self.scores[team_id] = self.scores.get(team_id, 0) + (
+            wager if correct else -wager
+        )
+        play_wave("right.wav" if correct else "wrong.wav")
+        self.fj_judged.emit(correct, team_id)
+        self.scores_changed.emit()
+        return True
 
     def fj_judge(self, correct: bool):
         """Judge the team currently under review (wrong = -wager)."""
@@ -1687,14 +1790,8 @@ class Game(QObject):
             return
         team_id = self.fj_order[self.fj_review_index]
         if team_id in self._fj_judged:
-            return  # already judged - never apply a wager twice
-        self._fj_judged.add(team_id)
-        sub = self.fj_submissions.get(team_id)
-        wager = sub["wager"] if sub else 0
-        self.scores[team_id] = self.scores.get(team_id, 0) + (wager if correct else -wager)
-        play_wave("right.wav" if correct else "wrong.wav")
-        self.fj_judged.emit(correct, team_id)
-        self.scores_changed.emit()
+            return
+        self._apply_fj_judgment(team_id, correct)
 
     def _finish_game(self):
         self._clear_join_screen()

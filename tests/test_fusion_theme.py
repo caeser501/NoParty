@@ -94,15 +94,21 @@ def test_host_final_progress_tracks_submissions_signals(fusion_env):
 
     game, controller, session, _qapp = fusion_env
     game.phase = Phase.FINAL
+    game.final_question_revealed = False
+    game.fj_wagers.clear()
     game.fj_submissions.clear()
     panel = ModeratorPanel(game, controller)
     team_a, team_b = session.teams[0], session.teams[1]
+    game.fj_wagers[team_a.id] = 100
+    game.fj_submissions_changed.emit()
+    assert panel._clue_status.text() == f"1 / {len(session.teams)} wagered"
+    game.fj_wagers[team_b.id] = 200
+    game.fj_submissions_changed.emit()
+    assert panel._clue_status.text() == f"2 / {len(session.teams)} wagered"
+    game.final_question_revealed = True
     game.fj_submissions[team_a.id] = {"answer": "A", "wager": 100}
     game.fj_submissions_changed.emit()
-    assert panel._clue_status.text() == f"1 / {len(session.teams)} submitted"
-    game.fj_submissions[team_b.id] = {"answer": "B", "wager": 200}
-    game.fj_submissions_changed.emit()
-    assert panel._clue_status.text() == f"2 / {len(session.teams)} submitted"
+    assert panel._clue_status.text() == f"1 / {len(session.teams)} answered"
     panel.deleteLater()
 
 
@@ -1106,6 +1112,29 @@ def test_fusion_flow_nav_icon_colors_match_button_text(fusion_env):
     assert not panel._next_btn.isEnabled()
     assert dominant_opaque_color(panel._next_btn) == disabled
     panel.deleteLater()
+
+
+def test_buzzer_final_question_assets_use_two_stage_flow():
+    root = Path(__file__).resolve().parents[1] / "jparty" / "buzzer"
+    html = (root / "templates" / "index.html").read_text(encoding="utf-8")
+    js = (root / "static" / "buzzer.js").read_text(encoding="utf-8")
+    for element_id in (
+        "page-fj-wait",
+        "page-fj-answer",
+        "fj-wager-form",
+        "fj-change-wager-button",
+        "fj-answer-form",
+    ):
+        assert f'id="{element_id}"' in html
+    for token in (
+        "prompt_fj_answer",
+        "fj_wager_accepted",
+        "handleFJChangeWager",
+    ):
+        assert token in js
+    assert "Change wager" in html
+    assert 'type: "fj_wager"' in js
+    assert 'type: "fj_answer", answer: answer' in js
 
 
 def test_buzzer_cue_starts_immediately_and_phone_header_has_no_dash():

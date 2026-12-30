@@ -307,11 +307,34 @@ class TestStageFlow:
         panel._on_stage_combo(panel._stage_combo.findData("final"))
         assert game.phase is Phase.FINAL
         panel._refresh()
-        # Final Question controls live in the Current question box.
-        assert panel._start_review_btn.parent() is not None
-        assert not panel._start_review_btn.isHidden()
+        # Final Question controls live in the Current question box; the
+        # category is shown first and the question stays hidden until wagers
+        # are in and the host reveals it.
+        assert panel._show_final_question_btn.parent() is not None
+        assert not panel._show_final_question_btn.isHidden()
+        assert not panel._show_final_question_btn.isEnabled()
+        assert panel._start_review_btn.isHidden()
         assert panel._clue_meta.text().startswith("Final Question")
+        assert panel._clue_text.text() == ""
+        assert panel._clue_text.isHidden()
+        assert panel._answer_label.isHidden()
+        for i, team in enumerate(session.teams):
+            cap = _device(team.id, f"Cap{i}")
+            cap.captain = True
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": cap,
+                    "wager": 0,
+                },
+            )
+        panel._refresh()
+        assert panel._show_final_question_btn.isEnabled()
+        panel._on_show_final_question()
         assert session.final_jeopardy.question in panel._clue_text.text()
+        assert panel._show_final_question_btn.isHidden()
+        assert not panel._start_review_btn.isHidden()
+        assert panel._start_review_btn.isEnabled()
         panel._on_stage_combo(panel._stage_combo.findData("final"))
         assert panel._start_review_btn.isEnabled()
         panel._on_start_review()
@@ -621,8 +644,22 @@ class TestLobbyAndTransitions:
         assert isinstance(display.review_card, FlipCard)
         game.start_game([session.boards[0]])
         game.start_final()
-        assert display.category_label.text() == session.final_jeopardy.category.upper()
+        cat = session.final_jeopardy.category
+        assert display.category_label.text() == ""
         assert display.tag_label.text() == "FINAL QUESTION"
+        assert display.submit_card._front == cat.upper()
+        for i, team in enumerate(session.teams):
+            cap = _device(team.id, f"Cap{i}")
+            cap.captain = True
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": cap,
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
+        assert display.category_label.text() == cat.upper()
         assert display.submit_card._front == session.final_jeopardy.question
         display.deleteLater()
 

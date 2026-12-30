@@ -383,7 +383,24 @@ def test_final_display_question_follows_display_language(env):
     display = FinalDisplay(game)
     assert game.start_game([game.session.boards[0]])
     game.start_final()
+    assert (
+        display.submit_card._front
+        == game.session.final_jeopardy.category.upper()
+    )
+    assert display.category_label.text() == ""
+    for team in game.session.teams:
+        game.handle_event(
+            "fj_wager",
+            {
+                "device": make_device(team.id, team.id, captain=True),
+                "wager": 0,
+            },
+        )
+    assert game.reveal_final_question() is True
     assert display.submit_card._front == game.session.final_jeopardy.question
+    assert display.category_label.text() == (
+        game.session.final_jeopardy.category.upper()
+    )
     game.set_display_language("de")
     assert display.submit_card._front == "Deutsche Finalfrage?"
     assert display.category_label.text() == (
@@ -438,20 +455,35 @@ class TestFinalDisplay:
         do_play(game)
         game.scores[TEAM_A] = 500
         game.scores[TEAM_B] = -300
-        game.scores[TEAM_C] = 0
+        game.scores[TEAM_C] = 100
         game.start_final()
         assert display.stack.currentWidget() is display.page_submit
         cat = game.session.final_jeopardy.category
-        assert display.category_label.text() == cat.upper()
+        assert display.category_label.text() == ""
+        assert display.category_label.isVisibleTo(display) is False
         assert display.tag_label.text() == "FINAL QUESTION"
-        assert display.submit_card._front == game.session.final_jeopardy.question
-        assert "0 / 3" in display.submissions_label.text()
+        assert display.submit_card._front == cat.upper()
+        assert display.submissions_label.text() == "0 / 3 wagered"
 
         cap_a = make_device("CapA", TEAM_A, captain=True)
+        cap_b = make_device("CapB", TEAM_B, captain=True)
+        cap_c = make_device("CapC", TEAM_C, captain=True)
         game.handle_event(
-            "fj_answer", {"device": cap_a, "wager": 200, "answer": "Blue whale"}
+            "fj_wager", {"device": cap_a, "wager": 200}
         )
-        assert "1 / 3" in display.submissions_label.text()
+        assert display.submissions_label.text() == "1 / 3 wagered"
+        game.handle_event("fj_wager", {"device": cap_b, "wager": 500})
+        game.handle_event("fj_wager", {"device": cap_c, "wager": 100})
+        assert display.submissions_label.text() == "3 / 3 wagered"
+        assert game.reveal_final_question() is True
+        assert display.submit_card._front == game.session.final_jeopardy.question
+        assert display.category_label.text() == cat.upper()
+        assert display.submissions_label.text() == "0 / 3 answered"
+
+        game.handle_event("fj_answer", {"device": cap_a, "answer": "Blue whale"})
+        assert display.submissions_label.text() == "1 / 3 answered"
+        game.handle_event("fj_answer", {"device": cap_b, "answer": "B answer"})
+        game.handle_event("fj_answer", {"device": cap_c, "answer": "C answer"})
 
         game.start_final_review()
         # ascending score order: B (-300), C (0), A (500)
@@ -460,17 +492,20 @@ class TestFinalDisplay:
         assert "1 of 3" in display.review_progress.text()
         assert "Waiting" in display.verdict_label.text()
 
-        game.fj_judge(False)  # no submission -> wager 0
+        game.fj_judge(False)
+        assert game.scores[TEAM_B] == -800
         assert "Wrong" in display.verdict_label.text()
         assert display.verdict_label.property("result") == "wrong"
         game.fj_advance()
         assert display.review_team_label.text() == game.team_name(TEAM_C)
         game.fj_judge(True)
+        assert game.scores[TEAM_C] == 200
         assert display.verdict_label.property("result") == "correct"
         game.fj_advance()
         assert display.review_team_label.text() == game.team_name(TEAM_A)
         assert "Blue whale" in display.review_card._front
         game.fj_judge(True)
+        assert game.scores[TEAM_A] == 700
         game.fj_advance()
 
         assert game.phase is Phase.FINISHED
@@ -485,9 +520,20 @@ class TestFinalDisplay:
         display = FinalDisplay(game)
         do_play(game)
         game.start_final()
+        for team in game.session.teams:
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": make_device(team.id, team.id, captain=True),
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
         game.start_final_review()
+        first = game.fj_order[0]
+        assert first in game._fj_judged
+        assert display.verdict_label.property("result") == "wrong"
         for _ in range(3):
-            game.fj_judge(False)
             game.fj_advance()
         assert display.finish_title.text() == "IT'S A TIE!"
         names = display.finish_winners.text()
@@ -609,13 +655,18 @@ class TestWindows:
 
         game.start_final()
         assert win.current_page == "final"
+        for team in game.session.teams:
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": make_device(team.id, team.id, captain=True),
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
         game.start_final_review()
-        game.fj_judge(False)
-        game.fj_advance()
-        game.fj_judge(False)
-        game.fj_advance()
-        game.fj_judge(False)
-        game.fj_advance()
+        for _ in range(3):
+            game.fj_advance()
         assert game.phase is Phase.FINISHED
         assert win.current_page == "final"
         assert win.final_display.stack.currentWidget() is win.final_display.page_finished

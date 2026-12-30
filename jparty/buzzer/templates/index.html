@@ -92,19 +92,47 @@
         </div>
     </main>
 
-    <!-- FINAL QUESTION page (captain only) -->
+    <!-- FINAL QUESTION wager page (captain only) -->
     <main id="page-fj" class="page hidden">
         <div class="card">
             <h2 class="prompt-title">Final Question</h2>
-            <p class="hint">Enter your wager and answer (wager 0 &ndash; <span id="fj-max-label">750</span>)</p>
-            <form id="fj-form" class="form-stack" autocomplete="off">
+            <p class="hint">Choose your wager (0 &ndash; <span id="fj-max-label">750</span>)</p>
+            <form id="fj-wager-form" class="form-stack" autocomplete="off">
                 <label class="field-label" for="fj-wager-input">Wager</label>
                 <input id="fj-wager-input" class="text-input wager-input" type="text"
                        inputmode="numeric" pattern="[0-9]*" placeholder="Wager" required>
+                <div class="chip-row" id="fj-wager-chips">
+                    <button class="chip" type="button" data-pick="0">0</button>
+                    <button class="chip" type="button" data-pick="25">25%</button>
+                    <button class="chip" type="button" data-pick="50">50%</button>
+                    <button class="chip" type="button" data-pick="max">Max</button>
+                </div>
+                <div id="fj-wager-error" class="inline-error hidden" role="alert"></div>
+                <button class="btn btn-primary btn-block" type="submit">Save wager</button>
+            </form>
+        </div>
+    </main>
+
+    <!-- FINAL QUESTION wager-saved waiting page (captain only) -->
+    <main id="page-fj-wait" class="page hidden">
+        <div class="card waiting-card">
+            <h2 class="prompt-title">Final Question</h2>
+            <p class="hint">Wager saved: <strong id="fj-wait-wager">0</strong></p>
+            <p class="hint">Waiting for the host to show the question&hellip;</p>
+            <button id="fj-change-wager-button" class="btn btn-block" type="button">Change wager</button>
+        </div>
+    </main>
+
+    <!-- FINAL QUESTION answer page (captain only, shown after reveal) -->
+    <main id="page-fj-answer" class="page hidden">
+        <div class="card">
+            <h2 class="prompt-title">Final Question</h2>
+            <p class="hint">Wager locked: <strong id="fj-answer-wager">0</strong></p>
+            <form id="fj-answer-form" class="form-stack" autocomplete="off">
                 <label class="field-label" for="fj-answer-input">Answer</label>
                 <input id="fj-answer-input" class="text-input" type="text"
                        autocapitalize="sentences" maxlength="200" placeholder="Your answer" required>
-                <div id="fj-error" class="inline-error hidden" role="alert"></div>
+                <div id="fj-answer-error" class="inline-error hidden" role="alert"></div>
                 <button class="btn btn-primary btn-block" type="submit">Submit answer</button>
             </form>
         </div>

@@ -63,6 +63,9 @@ class FakeController:
         self.fj_round += 1
         self.calls.append(("prompt_fj", max_wager))
 
+    def prompt_fj_answer(self, wagers=None):
+        self.calls.append(("prompt_fj_answer", dict(wagers or {})))
+
     def send_answer_result(self, team_id, correct, answer):
         self.calls.append(("send_answer_result", team_id, correct, answer))
 
@@ -1305,11 +1308,25 @@ class TestFinalJeopardy:
         game.start_final()
         return game, controller, media
 
+    def _wager_all(self, game, wagers=None):
+        wagers = wagers or {TEAM_A: 500, TEAM_B: 1000, TEAM_C: 0}
+        for team_id, amount in wagers.items():
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": device(team_id, team_id, captain=True),
+                    "wager": amount,
+                },
+            )
+
     def test_start_final_caps_per_team(self, env):
         game, controller, media = self._start_final(env)
         assert game.phase is Phase.FINAL
         caps = controller.calls_of("prompt_fj")[-1][1]
         assert caps == {TEAM_A: 500, TEAM_B: FJ_NEGATIVE_SCORE_CAP, TEAM_C: 0}
+        assert game.final_question_revealed is False
+        assert game.fj_wagers == {}
+        assert game.fj_submissions == {}
 
     def test_fj_cap_helper(self, env):
         game, controller, media = start(env)
@@ -1324,11 +1341,36 @@ class TestFinalJeopardy:
         game.start_final()
         assert game.phase is Phase.LOBBY
 
+    def test_fj_wagers_can_be_edited_until_all_in_and_reveal(self, env):
+        game, controller, media = self._start_final(env)
+        alice = device("Alice", TEAM_A, captain=True)
+        game.handle_event("fj_wager", {"device": alice, "wager": 200})
+        game.handle_event("fj_wager", {"device": alice, "wager": 300})
+        assert game.fj_wagers == {TEAM_A: 300}
+        assert game.all_final_wagers_in() is False
+        assert game.reveal_final_question() is False
+        self._wager_all(game, {TEAM_B: 1000, TEAM_C: 0})
+        assert game.all_final_wagers_in() is True
+        assert game.reveal_final_question() is True
+        assert game.final_question_revealed is True
+        assert controller.calls_of("prompt_fj_answer")[-1][1] == {
+            TEAM_A: 300,
+            TEAM_B: 1000,
+            TEAM_C: 0,
+        }
+        assert game.reveal_final_question() is False
+        game.handle_event("fj_wager", {"device": alice, "wager": 400})
+        assert game.fj_wagers[TEAM_A] == 300
+
     def test_fj_submissions_and_duplicate_ignored(self, env):
         game, controller, media = self._start_final(env)
         dev = device("Alice", TEAM_A, captain=True)
-        game.handle_event("fj_answer", {"device": dev, "wager": 400, "answer": "Quokka"})
-        game.handle_event("fj_answer", {"device": dev, "wager": 100, "answer": "Other"})
+        self._wager_all(game, {TEAM_A: 400, TEAM_B: 1000, TEAM_C: 0})
+        game.handle_event("fj_answer", {"device": dev, "answer": "Too early"})
+        assert game.fj_submissions == {}
+        assert game.reveal_final_question() is True
+        game.handle_event("fj_answer", {"device": dev, "answer": "Quokka"})
+        game.handle_event("fj_answer", {"device": dev, "answer": "Other"})
         assert game.fj_submissions == {TEAM_A: {"wager": 400, "answer": "Quokka"}}
 
     def test_fj_submission_ignored_outside_final(self, env):
@@ -1336,24 +1378,26 @@ class TestFinalJeopardy:
         start(env)
         game.handle_event(
             "fj_answer",
-            {"device": device("Alice", TEAM_A, True), "wager": 100, "answer": "x"},
+            {"device": device("Alice", TEAM_A, True), "answer": "x"},
         )
         assert game.fj_submissions == {}
 
     def test_review_in_ascending_score_order_and_judging(self, env):
         game, controller, media = self._start_final(env)
+        self._wager_all(game, {TEAM_A: 500, TEAM_B: 1000, TEAM_C: 0})
+        assert game.reveal_final_question() is True
         # A=500, B=-300, C=0  -> ascending: B, C, A
         game.handle_event(
             "fj_answer",
-            {"device": device("Bob", TEAM_B, True), "wager": 1000, "answer": "B ans"},
+            {"device": device("Bob", TEAM_B, True), "answer": "B ans"},
         )
         game.handle_event(
             "fj_answer",
-            {"device": device("Cara", TEAM_C, True), "wager": 0, "answer": "C ans"},
+            {"device": device("Cara", TEAM_C, True), "answer": "C ans"},
         )
         game.handle_event(
             "fj_answer",
-            {"device": device("Alice", TEAM_A, True), "wager": 500, "answer": "A ans"},
+            {"device": device("Alice", TEAM_A, True), "answer": "A ans"},
         )
         reviews = []
         game.fj_review_team.connect(reviews.append)
@@ -1396,28 +1440,36 @@ class TestFinalJeopardy:
     def test_tie_when_scores_equal(self, env):
         game, controller, media = start(env)
         game.start_final()
+        self._wager_all(game, {TEAM_A: 0, TEAM_B: 0, TEAM_C: 0})
+        assert game.reveal_final_question() is True
         game.start_final_review()
         finished = []
         game.game_finished.connect(finished.append)
         for _ in range(3):
-            game.fj_judge(False)
             game.fj_advance()
         assert finished[0]["tie"] is True
         assert set(finished[0]["winners"]) == {TEAM_A, TEAM_B, TEAM_C}
 
-    def test_missing_submission_reviewed_with_zero_wager(self, env):
+    def test_missing_answer_loses_locked_wager(self, env):
         game, controller, media = self._start_final(env)
+        self._wager_all(game)
+        assert game.reveal_final_question() is True
         reviews = []
         game.fj_review_team.connect(reviews.append)
         game.start_final_review()
-        assert reviews[0]["wager"] == 0
+        assert reviews[0]["team_id"] == TEAM_B
+        assert reviews[0]["wager"] == 1000
         assert "no response" in reviews[0]["answer"].lower()
-        game.fj_judge(True)
+        assert game.scores[TEAM_B] == -1300
+        assert TEAM_B in game._fj_judged
+        game.fj_judge(True)  # already auto-judged wrong
+        assert game.scores[TEAM_B] == -1300
         game.fj_advance()
-        game.fj_judge(False)
+        assert reviews[-1]["team_id"] == TEAM_C
+        assert game.scores[TEAM_C] == 0
         game.fj_advance()
-        game.fj_judge(False)
-        # advance finishes game
+        assert reviews[-1]["team_id"] == TEAM_A
+        assert game.scores[TEAM_A] == 0
         finished = []
         game.game_finished.connect(finished.append)
         game.fj_advance()
@@ -1530,6 +1582,17 @@ class TestAuditRegressions:
     def test_start_final_review_not_reentrant(self, env):
         game, controller, media = start(env)
         game.start_final()
+        game.start_final_review()  # hidden question blocks review
+        assert game._review_started is False
+        for team in game.session.teams:
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": device(team.id, team.id, captain=True),
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
         game.start_final_review()
         first_idx = game.fj_review_index
         game.fj_judge(False)
@@ -1550,10 +1613,29 @@ class TestAuditRegressions:
         events = []
         game.fj_submissions_changed.connect(lambda: events.append(True))
         game.handle_event(
-            "fj_answer",
+            "fj_wager",
             {
                 "device": device("Alice", TEAM_A, True),
                 "wager": 100,
+            },
+        )
+        assert len(events) == 1
+        for team_id in (TEAM_B, TEAM_C):
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": device(team_id, team_id, True),
+                    "wager": 0,
+                },
+            )
+        events.clear()
+        assert game.reveal_final_question() is True
+        assert len(events) == 1
+        events.clear()
+        game.handle_event(
+            "fj_answer",
+            {
+                "device": device("Alice", TEAM_A, True),
                 "answer": "x",
             },
         )
@@ -1603,6 +1685,15 @@ class TestAuditRegressions:
     def test_review_started_guard_survives_team_removal(self, env):
         game, controller, media = start(env)
         game.start_final()
+        for team in game.session.teams:
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": device(team.id, team.id, captain=True),
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
         game.start_final_review()
         first = game.fj_order[game.fj_review_index]
         game.fj_judge(False)
@@ -1633,15 +1724,14 @@ class TestAuditRegressions:
         assert controller.fj_round == 1
         controller.fj_round = 2  # newer FJ prompt exists
         game.handle_event(
-            "fj_answer",
+            "fj_wager",
             {
                 "device": device("Alice", TEAM_A, True),
                 "wager": 100,
-                "answer": "x",
                 "round": 1,
             },
         )
-        assert game.fj_submissions == {}
+        assert game.fj_wagers == {}
 
     def test_resolve_resumes_buzz_paused_media(self, env):
         game, controller, media = start(env)
@@ -1674,6 +1764,15 @@ class TestAuditRegressions:
     def test_removing_all_teams_in_review_finishes_game(self, env):
         game, controller, media = start(env)
         game.start_final()
+        for team in game.session.teams:
+            game.handle_event(
+                "fj_wager",
+                {
+                    "device": device(team.id, team.id, captain=True),
+                    "wager": 0,
+                },
+            )
+        assert game.reveal_final_question() is True
         game.start_final_review()
         for team_id in list(game.scores):
             game.forget_team(team_id)

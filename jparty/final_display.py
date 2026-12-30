@@ -82,9 +82,13 @@ class FinalDisplay(QWidget):
 
         # ---- submission: same header/divider/card layout as QuestionWidget --
         self.page_submit = QWidget()
-        self.category_label, self.tag_label, self.submit_card, submit_footer = (
-            self._build_card_stage(self.page_submit)
-        )
+        (
+            self.category_label,
+            self.tag_label,
+            self.submit_card,
+            submit_footer,
+            self._submit_dot,
+        ) = self._build_card_stage(self.page_submit)
         self.submissions_label = QLabel("")
         self.submissions_label.setObjectName("finalProgress")
         self.submissions_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -109,6 +113,7 @@ class FinalDisplay(QWidget):
             self.review_tag_label,
             self.review_card,
             review_footer,
+            self._review_dot,
         ) = self._build_card_stage(self.page_review)
         self.review_team_label = QLabel("")
         self.review_team_label.setObjectName("finalCategory")
@@ -210,6 +215,7 @@ class FinalDisplay(QWidget):
         tag.setFont(theme.display_font(24))
         tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tag.setTextFormat(Qt.TextFormat.PlainText)
+        dot = None
         if theme.is_fusion():
             pill = StagePill(theme.BLUE)
             self._stage_pills.append(pill)
@@ -251,7 +257,7 @@ class FinalDisplay(QWidget):
         footer.setContentsMargins(0, 8, 0, 0)
         footer.setSpacing(4)
         layout.addLayout(footer)
-        return category, tag, card, footer
+        return category, tag, card, footer, dot
 
     # ------------------------------------------------------------------
 
@@ -394,23 +400,35 @@ QLabel#finalStandings {{ font-size: {int(round(28 * scale))}px; }}
         self.stack.setCurrentWidget(self.page_idle)
 
     def _render_submit(self):
-        fj = getattr(self.game.session, "final_jeopardy", None)
+        g = self.game
+        fj = getattr(g.session, "final_jeopardy", None)
         category = fj.category if fj is not None else ""
         question = (
             localized_text(
                 fj,
                 "question",
-                getattr(self.game, "display_language", "en"),
+                getattr(g, "display_language", "en"),
             )
             if fj is not None
             else ""
         )
-        self.category_label.setText(category.upper())
+        revealed = bool(getattr(g, "final_question_revealed", False))
+        self.category_label.setText(category.upper() if revealed else "")
+        self.category_label.setVisible(bool(category) if revealed else False)
+        if self._submit_dot is not None:
+            self._submit_dot.setVisible(bool(category) if revealed else False)
         self.submit_card.reset_front()
-        self.submit_card.set_front(question)
-        total = len(getattr(self.game.session, "teams", []))
-        got = len(self.game.fj_submissions)
-        self.submissions_label.setText(f"{got} / {total} submitted")
+        self.submit_card.set_front(
+            question if revealed else category.upper()
+        )
+        total = len(getattr(g.session, "teams", []))
+        if revealed:
+            got = len(g.fj_submissions)
+            verb = "answered"
+        else:
+            got = len(getattr(g, "fj_wagers", {}))
+            verb = "wagered"
+        self.submissions_label.setText(f"{got} / {total} {verb}")
         if self._submit_pill is not None:
             self._submit_pill.set_progress(got, total)
 

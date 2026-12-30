@@ -14,7 +14,9 @@
         errorBanner: $("error-banner"),
         pages: {
             join: $("page-join"), waiting: $("page-waiting"), buzz: $("page-buzz"),
-            wager: $("page-wager"), fj: $("page-fj"), kicked: $("page-kicked")
+            wager: $("page-wager"), fj: $("page-fj"),
+            fj_wait: $("page-fj-wait"), fj_answer: $("page-fj-answer"),
+            kicked: $("page-kicked")
         },
         joinForm: $("join-form"), roomCode: $("room-code"), playerName: $("player-name"),
         teamSelect: $("team-select"), joinError: $("join-error"), joinButton: $("join-button"),
@@ -24,8 +26,13 @@
         wagerQuestion: $("wager-question"), wagerInput: $("wager-input"),
         wagerMaxLabel: $("wager-max-label"), wagerError: $("wager-error"),
         wagerChips: $("wager-chips"), wagerForm: $("wager-form"),
-        fjForm: $("fj-form"), fjWagerInput: $("fj-wager-input"), fjAnswerInput: $("fj-answer-input"),
-        fjMaxLabel: $("fj-max-label"), fjError: $("fj-error"),
+        fjWagerForm: $("fj-wager-form"), fjWagerInput: $("fj-wager-input"),
+        fjWagerChips: $("fj-wager-chips"), fjWagerError: $("fj-wager-error"),
+        fjMaxLabel: $("fj-max-label"),
+        fjWaitWager: $("fj-wait-wager"),
+        fjChangeWagerButton: $("fj-change-wager-button"),
+        fjAnswerForm: $("fj-answer-form"), fjAnswerInput: $("fj-answer-input"),
+        fjAnswerWager: $("fj-answer-wager"), fjAnswerError: $("fj-answer-error"),
         kickedReason: $("kicked-reason"), rejoinButton: $("rejoin-button"),
         toast: $("toast")
     };
@@ -45,8 +52,11 @@
         pendingRoom: null,      // room code awaiting a get_teams response
         joining: false,         // a join request is in flight
         lastPongAt: 0,          // timestamp of last server pong
-        wagerPrompt: null,      // {min, max} while a wager prompt is open
-        fjPrompt: null,         // {max_wager} while FJ submission is open
+        wagerPrompt: null,      // {min, max} while a boost wager prompt is open
+        fjPrompt: null,         // {max_wager} while FJ wager form is open
+        fjMaxWager: null,       // FJ wager cap for this round
+        fjWager: null,          // last FJ wager saved on the server
+        fjAnswerPrompt: null,   // {wager} while FJ answer form is open
         lastJoin: null          // last join message, for re-binding on reconnect
     };
 
@@ -360,6 +370,11 @@
                 var prompt = msg.prompt || null;
                 if (prompt !== "wager") state.wagerPrompt = null;
                 if (prompt !== "fj") state.fjPrompt = null;
+                if (prompt !== "fj_answer") state.fjAnswerPrompt = null;
+                if (prompt !== "fj" && prompt !== "fj_answer") {
+                    state.fjMaxWager = null;
+                    state.fjWager = null;
+                }
                 if (msg.token) {
                     setDeviceToken(msg.token);
                 }
@@ -393,6 +408,9 @@
                 if (state.joined) {
                     state.wagerPrompt = null;
                     state.fjPrompt = null;
+                    state.fjMaxWager = null;
+                    state.fjWager = null;
+                    state.fjAnswerPrompt = null;
                     showPage("waiting");
                 }
                 break;
@@ -411,7 +429,11 @@
                 break;
 
             case "prompt_fj":
-                if (state.captain) openFJPrompt(msg);
+                if (state.captain) openFJWagerPrompt(msg);
+                break;
+
+            case "prompt_fj_answer":
+                if (state.captain) openFJAnswerPrompt(msg);
                 break;
 
             case "prompt_closed":
@@ -424,9 +446,24 @@
                 showPage("buzz");
                 break;
 
+            case "fj_wager_accepted":
+                state.fjWager = msg.wager;
+                state.fjPrompt = null;
+                els.fjWaitWager.textContent = String(msg.wager);
+                showToast("Wager saved: " + msg.wager, "success");
+                if (state.fjAnswerPrompt === null) {
+                    showPage("fj_wait");
+                } else {
+                    els.fjAnswerWager.textContent = String(msg.wager);
+                }
+                break;
+
             case "fj_accepted":
                 showToast("Final Question answer submitted.", "success");
                 state.fjPrompt = null;
+                state.fjMaxWager = null;
+                state.fjWager = null;
+                state.fjAnswerPrompt = null;
                 showPage("buzz");
                 break;
 
@@ -472,6 +509,9 @@
                 state.buzzOpen = false;
                 state.wagerPrompt = null;
                 state.fjPrompt = null;
+                state.fjMaxWager = null;
+                state.fjWager = null;
+                state.fjAnswerPrompt = null;
                 state.pendingRoom = null;
                 els.sessionLabel.textContent = "";
                 sleepGuardClearToken();
@@ -493,8 +533,16 @@
     function leavePromptPage() {
         state.wagerPrompt = null;
         state.fjPrompt = null;
+        state.fjMaxWager = null;
+        state.fjWager = null;
+        state.fjAnswerPrompt = null;
         var page = document.body.dataset.page;
-        if (page === "wager" || page === "fj") showPage("buzz");
+        if (
+            page === "wager" || page === "fj" ||
+            page === "fj_wait" || page === "fj_answer"
+        ) {
+            showPage("buzz");
+        }
     }
 
     function resetTeamSelect() {
@@ -524,6 +572,9 @@
                     state.buzzOpen = false;
                     state.wagerPrompt = null;
                     state.fjPrompt = null;
+                    state.fjMaxWager = null;
+                    state.fjWager = null;
+                    state.fjAnswerPrompt = null;
                     els.sessionLabel.textContent = "";
                     showPage("join");
                 }
@@ -536,7 +587,18 @@
             }
         } else {
             showErrorBanner(message);
-            if (code === "no_prompt" || code === "not_captain" || code === "duplicate") {
+            if (code === "wagers_closed") {
+                var page = document.body.dataset.page;
+                if (page === "fj" || page === "fj_wait") {
+                    state.fjPrompt = null;
+                    state.fjMaxWager = null;
+                    state.fjWager = null;
+                    showPage("buzz");
+                }
+            } else if (
+                code === "no_prompt" || code === "not_captain" ||
+                code === "duplicate"
+            ) {
                 leavePromptPage();
             }
         }
@@ -778,39 +840,101 @@
         hideInlineError(els.wagerError);
     }
 
-    // -------------------------------------------------- Final Jeopardy form
-    function openFJPrompt(msg) {
+    // -------------------------------------------------- Final Jeopardy forms
+    function openFJWagerPrompt(msg) {
         var maxWager = typeof msg.max_wager === "number" ? msg.max_wager : 1000;
+        state.fjMaxWager = maxWager;
+        state.fjAnswerPrompt = null;
+        els.fjMaxLabel.textContent = maxWager;
+        if (state.fjWager !== null) {
+            state.fjPrompt = null;
+            els.fjWaitWager.textContent = String(state.fjWager);
+            showPage("fj_wait");
+            return;
+        }
         var keepDraft = state.fjPrompt !== null;
         state.fjPrompt = { max_wager: maxWager };
-        els.fjMaxLabel.textContent = maxWager;
         if (!keepDraft) {
             els.fjWagerInput.value = "";
-            els.fjAnswerInput.value = "";
-            hideInlineError(els.fjError);
+            hideInlineError(els.fjWagerError);
         }
-        els.fjWagerInput.setAttribute("min", 0);
+        els.fjWagerInput.setAttribute("min", "0");
         els.fjWagerInput.setAttribute("max", maxWager);
         showPage("fj");
     }
 
-    function handleFJSubmit(event) {
+    function handleFJWagerChip(event) {
+        var btn = event.target.closest ? event.target.closest(".chip") : null;
+        if (!btn || !state.fjPrompt) return;
+        var pick = btn.getAttribute("data-pick");
+        var max = state.fjPrompt.max_wager;
+        var value;
+        if (pick === "max") {
+            value = max;
+        } else if (pick === "25") {
+            value = Math.round(max * 0.25);
+        } else if (pick === "50") {
+            value = Math.round(max * 0.5);
+        } else {
+            value = 0;
+        }
+        els.fjWagerInput.value = value;
+        hideInlineError(els.fjWagerError);
+    }
+
+    function handleFJWagerSubmit(event) {
         event.preventDefault();
         if (!state.fjPrompt) return;
-        var value = validateWagerInput(els.fjWagerInput.value, 0, state.fjPrompt.max_wager);
+        var value = validateWagerInput(
+            els.fjWagerInput.value, 0, state.fjPrompt.max_wager);
         if (value === null) {
-            showInlineError(els.fjError,
+            showInlineError(els.fjWagerError,
                 "Enter a whole number between 0 and " + state.fjPrompt.max_wager + ".");
             return;
         }
-        var answer = (els.fjAnswerInput.value || "").trim();
-        if (!answer) {
-            showInlineError(els.fjError, "Please enter your answer.");
+        hideInlineError(els.fjWagerError);
+        if (!send({ type: "fj_wager", wager: value })) {
+            showInlineError(els.fjWagerError, "Not connected - try again.");
             return;
         }
-        hideInlineError(els.fjError);
-        if (!send({ type: "fj_answer", wager: value, answer: answer })) {
-            showInlineError(els.fjError, "Not connected - try again.");
+        // Stay on the form until the server replies fj_wager_accepted.
+    }
+
+    function handleFJChangeWager() {
+        if (state.fjMaxWager === null || state.fjWager === null) return;
+        state.fjPrompt = { max_wager: state.fjMaxWager };
+        els.fjWagerInput.setAttribute("min", "0");
+        els.fjWagerInput.setAttribute("max", state.fjMaxWager);
+        els.fjWagerInput.value = state.fjWager;
+        hideInlineError(els.fjWagerError);
+        showPage("fj");
+    }
+
+    function openFJAnswerPrompt(msg) {
+        var keepDraft = state.fjAnswerPrompt !== null;
+        if (typeof msg.wager === "number") state.fjWager = msg.wager;
+        state.fjPrompt = null;
+        state.fjAnswerPrompt = { wager: state.fjWager };
+        els.fjAnswerWager.textContent = state.fjWager === null
+            ? "Saved" : String(state.fjWager);
+        if (!keepDraft) {
+            els.fjAnswerInput.value = "";
+            hideInlineError(els.fjAnswerError);
+        }
+        showPage("fj_answer");
+    }
+
+    function handleFJAnswerSubmit(event) {
+        event.preventDefault();
+        if (!state.fjAnswerPrompt) return;
+        var answer = (els.fjAnswerInput.value || "").trim();
+        if (!answer) {
+            showInlineError(els.fjAnswerError, "Please enter your answer.");
+            return;
+        }
+        hideInlineError(els.fjAnswerError);
+        if (!send({ type: "fj_answer", answer: answer })) {
+            showInlineError(els.fjAnswerError, "Not connected - try again.");
             return;
         }
         // Stay on the form until the server replies fj_accepted.
@@ -835,6 +959,9 @@
         state.buzzOpen = false;
         state.wagerPrompt = null;
         state.fjPrompt = null;
+        state.fjMaxWager = null;
+        state.fjWager = null;
+        state.fjAnswerPrompt = null;
         els.sessionLabel.textContent = "";
         sleepGuardClearToken();
         if (reconnectTimer !== null) {
@@ -874,7 +1001,10 @@
         els.buzzButton.addEventListener("click", doBuzz);
         els.wagerForm.addEventListener("submit", handleWagerSubmit);
         els.wagerChips.addEventListener("click", handleWagerChip);
-        els.fjForm.addEventListener("submit", handleFJSubmit);
+        els.fjWagerForm.addEventListener("submit", handleFJWagerSubmit);
+        els.fjWagerChips.addEventListener("click", handleFJWagerChip);
+        els.fjChangeWagerButton.addEventListener("click", handleFJChangeWager);
+        els.fjAnswerForm.addEventListener("submit", handleFJAnswerSubmit);
         document.addEventListener("keydown", handleBuzzKeydown);
         document.addEventListener("pointerdown", requestWakeLock);
         document.addEventListener("visibilitychange", function () {

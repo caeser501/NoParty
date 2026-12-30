@@ -131,15 +131,42 @@ def test_final_question_box_uses_host_language(env, qapp):
     play(env)
     game.start_final()
     assert game.phase is Phase.FINAL
+    panel._refresh()
+    fj = game.session.final_jeopardy
+    assert panel._clue_meta.text().startswith("Final Question")
+    assert fj.category in panel._clue_meta.text()
+    assert panel._clue_text.text() == ""
+    assert panel._answer_label.text() == ""
+    assert panel._clue_text.isHidden()
+    assert panel._answer_label.isHidden()
+    assert not panel._show_final_question_btn.isHidden()
+    assert not panel._show_final_question_btn.isEnabled()
+    assert panel._start_review_btn.isHidden()
+    for i, team in enumerate(game.session.teams):
+        game.handle_event(
+            "fj_wager",
+            {
+                "device": make_device(team.id, f"Cap{i}", captain=True),
+                "wager": 0,
+            },
+        )
+    panel._refresh()
+    assert panel._show_final_question_btn.isEnabled()
     game.set_host_language("de")
     panel._refresh()
+    assert panel._clue_text.text() == ""
+    panel._on_show_final_question()
+    qapp.processEvents()
     assert panel._clue_text.text() == "Deutsche Finalfrage?"
     assert panel._answer_label.text() == "Deutsche Finalantwort."
+    assert not panel._clue_text.isHidden()
+    assert panel._show_final_question_btn.isHidden()
+    assert not panel._start_review_btn.isHidden()
+    assert panel._start_review_btn.isEnabled()
     game.set_host_language("en")
     panel._refresh()
-    assert (
-        panel._clue_text.text() == game.session.final_jeopardy.question
-    )
+    assert panel._clue_text.text() == fj.question
+    assert panel._answer_label.text() == fj.answer
 
 
 def test_classic_moderator_long_clue_reserves_wrapped_height(env, qapp):
@@ -701,23 +728,46 @@ class TestFinalJeopardyControls:
 
         panel._on_stage_combo(final_index)
         assert game.phase is Phase.FINAL
-        assert panel._start_review_btn.isEnabled()
-        assert "0/" in panel._fj_info.text()
+        assert not panel._show_final_question_btn.isHidden()
+        assert not panel._show_final_question_btn.isEnabled()
+        assert panel._start_review_btn.isHidden()
+        assert "0" in panel._fj_info.text()
+        assert "wagered" in panel._fj_info.text()
+        assert panel._clue_text.isHidden()
+        assert panel._answer_label.isHidden()
 
-        # submit answers from all three captains
+        # submit wagers from all three captains
         for i, team in enumerate(teams):
-            cap = make_device(team.id, f"Cap{i}", True)
-            cap.captain = True
+            cap = make_device(team.id, f"Cap{i}", captain=True)
+            game.handle_event(
+                "fj_wager",
+                {"device": cap, "wager": 0},
+            )
+        panel._refresh()
+        assert "3" in panel._fj_info.text()
+        assert "wagered" in panel._fj_info.text()
+        assert panel._show_final_question_btn.isEnabled()
+        assert panel._clue_text.isHidden()
+
+        # reveal the question, then submit answers from all three captains
+        panel._on_show_final_question()
+        assert game.final_question_revealed is True
+        assert panel._show_final_question_btn.isHidden()
+        assert not panel._start_review_btn.isHidden()
+        assert panel._start_review_btn.isEnabled()
+        assert not panel._clue_text.isHidden()
+        for i, team in enumerate(teams):
+            cap = make_device(team.id, f"Cap{i}", captain=True)
             game.handle_event(
                 "fj_answer",
                 {
                     "device": cap,
-                    "wager": 0,
                     "answer": f"Answer {i}",
                 },
             )
         panel._refresh()
-        assert "3/3" in panel._fj_info.text()
+        assert "3" in panel._fj_info.text()
+        assert "answered" in panel._fj_info.text()
 
         panel._on_start_review()
         assert game.fj_review_index == 0
@@ -741,6 +791,34 @@ class TestFinalJeopardyControls:
         assert panel._finished_payload["winners"] == [teams[0].id]
         assert teams[0].name in panel._fj_info.text()
         assert not panel._start_review_btn.isEnabled()
+
+
+def test_final_review_auto_judges_missing_answer_and_enables_next(env):
+    game, controller, media, panel = play(env)
+    teams = game.session.teams
+    final_index = panel._stage_combo.findData("final")
+    panel._on_stage_combo(final_index)
+    for i, team in enumerate(teams):
+        game.handle_event(
+            "fj_wager",
+            {
+                "device": make_device(team.id, f"Cap{i}", captain=True),
+                "wager": 0,
+            },
+        )
+    panel._refresh()
+    panel._on_show_final_question()
+    panel._on_start_review()
+    assert game.fj_review_index == 0
+    assert panel._fj_pending_judged is True
+    assert panel._fj_next_btn.isEnabled() is True
+    assert panel._fj_correct_btn.isEnabled() is False
+    assert panel._fj_wrong_btn.isEnabled() is False
+    assert "Wrong" in panel._fj_info.text()
+    panel._on_fj_next()
+    assert game.fj_review_index == 1
+    assert panel._fj_pending_judged is True
+    assert panel._fj_next_btn.isEnabled() is True
 
 
 def test_transport_buttons_respect_controls_available(env):

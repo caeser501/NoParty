@@ -1373,26 +1373,77 @@ def test_full_game_night_end_to_end(night, monkeypatch):
     _goto_final(night)
     assert game.phase is Phase.FINAL
     assert game._review_started is False
+    assert game.final_question_revealed is False
     assert display.current_page == "final"
     fd = display.final_display
     assert fd.stack.currentWidget() is fd.page_submit
-    assert fd.category_label.text() == game.session.final_jeopardy.category.upper()
-    assert fd.submit_card._front == game.session.final_jeopardy.question
-    assert "0 / 3" in fd.submissions_label.text()
+    assert fd.category_label.text() == ""
+    assert fd.submit_card._front == game.session.final_jeopardy.category.upper()
+    assert fd.submissions_label.text() == "0 / 3 wagered"
     assert panel._next_btn.isEnabled() is False
-    assert panel._start_review_btn.isEnabled() is True
-    assert panel._start_review_btn.isVisible() is True
+    assert panel._start_review_btn.isVisible() is False
+    assert panel._show_final_question_btn.isVisible() is True
+    assert panel._show_final_question_btn.isEnabled() is False
+    assert panel._clue_text.isHidden()
+    assert panel._answer_label.isHidden()
 
     # Per-team caps: negative team up to 1000, others up to their score.
     assert alice.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 1000}
     assert bob.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 200}
     assert cara2.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 400}
 
-    alice.send({"type": "fj_answer", "wager": 1000, "answer": "Final Jeopardy"})
+    # Wagers are editable until the host reveals the question.
+    alice.send({"type": "fj_wager", "wager": 900})
+    assert alice.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 900,
+    }
+    alice.send({"type": "fj_wager", "wager": 1000})
+    assert alice.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 1000,
+    }
+    bob.send({"type": "fj_wager", "wager": 200})
+    assert bob.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 200,
+    }
+    cara2.send({"type": "fj_wager", "wager": 400})
+    assert cara2.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 400,
+    }
+    night.wait_for(
+        lambda: len(game.fj_wagers) == 3, message="FJ wagers processed"
+    )
+    assert game.fj_wagers == {"alpha": 1000, "beta": 200, "gamma": 400}
+    assert "3 / 3" in fd.submissions_label.text()
+    assert panel._show_final_question_btn.isEnabled() is True
+
+    _click(panel._show_final_question_btn, qapp, visible=True)
+    assert game.final_question_revealed is True
+    assert fd.submit_card._front == game.session.final_jeopardy.question
+    assert fd.category_label.text() == game.session.final_jeopardy.category.upper()
+    assert fd.submissions_label.text() == "0 / 3 answered"
+    assert panel._clue_text.text() == game.session.final_jeopardy.question
+    assert alice.expect("prompt_fj_answer") == {
+        "type": "prompt_fj_answer",
+        "wager": 1000,
+    }
+    assert bob.expect("prompt_fj_answer") == {
+        "type": "prompt_fj_answer",
+        "wager": 200,
+    }
+    assert cara2.expect("prompt_fj_answer") == {
+        "type": "prompt_fj_answer",
+        "wager": 400,
+    }
+
+    alice.send({"type": "fj_answer", "answer": "Final Jeopardy"})
     assert alice.expect("fj_accepted") == {"type": "fj_accepted"}
-    bob.send({"type": "fj_answer", "wager": 200, "answer": "Final Jeopardy"})
+    bob.send({"type": "fj_answer", "answer": "Final Jeopardy"})
     assert bob.expect("fj_accepted") == {"type": "fj_accepted"}
-    cara2.send({"type": "fj_answer", "wager": 400, "answer": "Wrong guess"})
+    cara2.send({"type": "fj_answer", "answer": "Wrong guess"})
     assert cara2.expect("fj_accepted") == {"type": "fj_accepted"}
     night.wait_for(
         lambda: len(game.fj_submissions) == 3, message="FJ submissions processed"
@@ -1839,43 +1890,100 @@ def test_invalid_wager_and_fj_prompt_errors(night):
     ), "non-captain must not get a prompt_fj"
 
     def assert_fj_unchanged(expected=None):
-        assert game.fj_submissions == (expected or {})
+        assert game.fj_wagers == (expected or {})
+        assert game.fj_submissions == {}
         assert game.phase is Phase.FINAL
         assert game._review_started is False
+        assert game.final_question_revealed is False
         assert game.scores == {"alpha": 0, "beta": 0, "gamma": 0}
-        assert c._fj_submitted == set((expected or {}).keys())
+        assert c._fj_stage == "wager"
         assert c._fj_open is True
 
     assert_fj_unchanged()
 
-    # Non-captain FJ submission.
-    alice.send({"type": "fj_answer", "wager": 0, "answer": "Alice"})
+    # Non-captain FJ wager.
+    alice.send({"type": "fj_wager", "wager": 0})
     _expect_error(alice, "not_captain")
     night.pump(0.03)
     assert_fj_unchanged()
 
     # Over-cap FJ wager (Beta's cap is 0).
-    bob.send({"type": "fj_answer", "wager": 1, "answer": "Too much"})
+    bob.send({"type": "fj_wager", "wager": 1})
     _expect_error(bob, "bad_wager")
     night.pump(0.03)
     assert_fj_unchanged()
 
-    # First valid submission is accepted...
-    bob.send({"type": "fj_answer", "wager": 0, "answer": "Right"})
+    # Answers are rejected before the question is revealed.
+    bob.send({"type": "fj_answer", "answer": "Too early"})
+    _expect_error(bob, "no_prompt")
+    night.pump(0.03)
+    assert_fj_unchanged()
+
+    # First valid wager is accepted and can still be changed.
+    bob.send({"type": "fj_wager", "wager": 0})
+    assert bob.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 0,
+    }
+    night.wait_for(
+        lambda: "beta" in game.fj_wagers,
+        message="valid FJ wager processed",
+    )
+    assert_fj_unchanged({"beta": 0})
+    assert "1 / 3" in display.final_display.submissions_label.text()
+    bob.send({"type": "fj_wager", "wager": 0})
+    assert bob.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 0,
+    }
+
+    # Promote Alice too so every team can complete wagering, then reveal.
+    _make_captain(night, alice, joined_a["token"], "Alice")
+    assert alice.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
+    alice.send({"type": "fj_wager", "wager": 0})
+    assert alice.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 0,
+    }
+    cara.send({"type": "fj_wager", "wager": 0})
+    assert cara.expect("fj_wager_accepted") == {
+        "type": "fj_wager_accepted",
+        "wager": 0,
+    }
+    night.wait_for(
+        lambda: len(game.fj_wagers) == 3, message="all FJ wagers processed"
+    )
+    assert game.fj_wagers == {"alpha": 0, "beta": 0, "gamma": 0}
+    assert panel._show_final_question_btn.isEnabled() is True
+
+    _click(panel._show_final_question_btn, qapp, visible=True)
+    assert game.final_question_revealed is True
+    for phone in (alice, bob, cara):
+        assert phone.expect("prompt_fj_answer") == {
+            "type": "prompt_fj_answer",
+            "wager": 0,
+        }
+    assert "0 / 3" in display.final_display.submissions_label.text()
+
+    # Invalid answer length/blank rejected, valid answer accepted once.
+    bob.send({"type": "fj_answer", "answer": " "})
+    _expect_error(bob, "bad_answer")
+    night.pump(0.03)
+    assert game.fj_submissions == {}
+    bob.send({"type": "fj_answer", "answer": "Right"})
     assert bob.expect("fj_accepted") == {"type": "fj_accepted"}
     night.wait_for(
         lambda: "beta" in game.fj_submissions,
-        message="valid FJ submission processed",
+        message="valid FJ answer processed",
     )
-    submitted = {"beta": {"wager": 0, "answer": "Right"}}
-    assert_fj_unchanged(submitted)
+    assert game.fj_submissions == {"beta": {"wager": 0, "answer": "Right"}}
     assert "1 / 3" in display.final_display.submissions_label.text()
 
-    # ...and a duplicate submission is rejected without overwriting it.
-    bob.send({"type": "fj_answer", "wager": 0, "answer": "Duplicate"})
+    # Duplicate answer is rejected without overwriting it.
+    bob.send({"type": "fj_answer", "answer": "Duplicate"})
     _expect_error(bob, "duplicate")
     night.pump(0.05)
-    assert_fj_unchanged(submitted)
+    assert game.fj_submissions == {"beta": {"wager": 0, "answer": "Right"}}
     assert game.fj_submissions["beta"]["answer"] == "Right"
     assert "1 / 3" in display.final_display.submissions_label.text()
 
@@ -1920,12 +2028,28 @@ def test_final_jeopardy_tie_page(night):
     assert bob.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
     assert cara.expect("prompt_fj") == {"type": "prompt_fj", "max_wager": 0}
 
+    for phone in (alice, bob, cara):
+        phone.send({"type": "fj_wager", "wager": 0})
+        assert phone.expect("fj_wager_accepted") == {
+            "type": "fj_wager_accepted",
+            "wager": 0,
+        }
+    night.wait_for(
+        lambda: len(game.fj_wagers) == 3, message="FJ wagers processed"
+    )
+    _click(panel._show_final_question_btn, qapp, visible=True)
+    for phone in (alice, bob, cara):
+        assert phone.expect("prompt_fj_answer") == {
+            "type": "prompt_fj_answer",
+            "wager": 0,
+        }
+
     for phone, answer in (
         (alice, "yes"),
         (bob, "no"),
         (cara, "yes"),
     ):
-        phone.send({"type": "fj_answer", "wager": 0, "answer": answer})
+        phone.send({"type": "fj_answer", "answer": answer})
         assert phone.expect("fj_accepted") == {"type": "fj_accepted"}
     night.wait_for(
         lambda: len(game.fj_submissions) == 3, message="FJ submissions processed"

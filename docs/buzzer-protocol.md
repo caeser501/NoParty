@@ -44,9 +44,13 @@ panel.
 - `{"type": "buzz"}` - attempt to buzz for the device's team.
 - `{"type": "wager", "amount": 250}` - boost wager; **captain devices only**,
   only while the server has an open wager prompt. 0..1000 inclusive.
-- `{"type": "fj_answer", "wager": 500, "answer": "what is ...?"}` - Final
-  Jeopardy; **captain devices only**, only while FJ submission is open.
-  `0 <= wager <= max_wager` announced in the prompt.
+- `{"type": "fj_wager", "wager": 500}` - Final Question wager; **captain
+  devices only**, only while the category/wager stage is open. `0 <= wager <=
+  max_wager` announced in the prompt. A captain can update their wager until
+  the host reveals the question.
+- `{"type": "fj_answer", "answer": "what is ...?"}` - Final Question answer;
+  **captain devices only**, only after the host reveals the question and while
+  answer submissions are open. One answer per team.
 - `{"type": "detach"}` - polite disconnect (device removal).
 - `{"type": "ping"}` - keepalive heartbeats from the browser; server replies
   `{"type": "pong"}`.
@@ -67,11 +71,17 @@ panel.
 - `{"type": "prompt_wager", "min": 0, "max": 1000, "question": "BOOST!"}` -
   sent to the **captain** of the boost team; opens the wager form.
 - `{"type": "prompt_fj", "max_wager": 750}` - sent to **all captains**; opens
-  the Final Question form (wager + answer text).
+  the Final Question wager form. The question is still hidden at this point.
+- `{"type": "fj_wager_accepted", "wager": 500}` - echo to the captain; the
+  phone shows the saved wager on a waiting screen with a Change wager option.
+  Wagers can be updated until the question is revealed.
+- `{"type": "prompt_fj_answer", "wager": 500}` - sent to **all captains** when
+  the host reveals the question; opens the answer form with the locked wager.
 - `{"type": "prompt_closed"}` - an open prompt (wager/FJ) was closed by the
   host without an answer; forms go back to waiting.
 - `{"type": "wager_accepted", "amount": 250}` - echo to the captain.
-- `{"type": "fj_accepted"}` - echo to the submitting captain.
+- `{"type": "fj_accepted"}` - echo to the submitting captain after their Final
+  Question answer is accepted.
 - `{"type": "answer_result", "correct": true, "answer": "the right answer"}` -
   sent to the devices of the team that just answered (feedback only; the real
   reveal is on the main display).
@@ -100,9 +110,11 @@ panel.
 ## Captaincy
 
 Exactly one device per team is the captain (host-designated from the moderator
-panel). Captains receive `prompt_wager` / `prompt_fj` and are the only devices
-whose `wager` / `fj_answer` messages are processed. If a captain's device
-detaches or is kicked, captaincy does **not** transfer automatically - the
-host must appoint a new captain from the host panel. Prompts sent to a
-team with no captain are simply not delivered (the host sees this and can
-re-appoint).
+panel). Captains receive `prompt_wager`, `prompt_fj`, and `prompt_fj_answer`
+and are the only devices whose `wager`, `fj_wager`, and `fj_answer` messages
+are processed. If a captain's device detaches or is kicked, captaincy does
+**not** transfer automatically - the host must appoint a new captain from the
+host panel. Prompts sent to a team with no captain are simply not delivered
+(the host sees this and can re-appoint). Reconnecting captains receive the
+current open prompt again (`joined.prompt` is `"wager"`, `"fj"`, or
+`"fj_answer"`).

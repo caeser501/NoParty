@@ -157,7 +157,7 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 - The question header keeps the category on the left and the value pinned to the right edge, so changing category length never moves the score number.
 - Question and answer text (including Final Question) can have optional English and German versions. The moderator panel has independent Host text and Display text language selectors that switch live at any point, with English fallback for missing translations; the editor exposes them as English and Deutsch tabs.
 - **Spotify** questions open the host's desktop Spotify app from a `spotify:` URI; optional `?t=` timestamps are applied best-effort by seeking Spotify through Windows media controls after the track loads. The host gets explicit play/pause controls (not a toggle) and an auto-ranging audio visualizer driven by Windows WASAPI system loopback that adapts to quiet or loud playback.
-- **Final Question** runs manually: captains submit wagers (capped by score, up to 1000 when negative) and answers, then the host starts review and judges teams in ascending score order to reach a winner or tie.
+- **Final Question** runs in stages: the category is shown first while captains wager (editable until reveal, capped by score and up to 1000 when negative), then the host reveals the question once every team has wagered and captains answer. The host starts review and judges teams in ascending score order to reach a winner or tie; a locked wager with no answer loses the wager.
 - Host-driven board advance: after the last question on a board, the host chooses **Next board** or **Start Final Question**; boards can also be skipped/reordered in the lobby.
 - **Settings…** dialog during play updates upcoming/current board multipliers dynamically and can skip future boards.
 - Lobby session picker, host panel score adjustments, and the built-in session editor (with a resizable preview sidebar, live effect previews, timeline scrubbing, pixel and zoom keyframe timelines/inspectors with ease or linear segments, a focus-path map, video scrubbing, and a fullscreen in-game media preview at final player-display size) are included; for the detailed host checklist see [`docs/manual-checklist.md`](docs/manual-checklist.md) and the wire format in [`docs/buzzer-protocol.md`](docs/buzzer-protocol.md).
@@ -174,4 +174,4 @@ If LAN phones cannot reach the QR link, check that they are on the same Wi-Fi ne
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-Current suite: **426 tests** (verified passing in this checkout).
+Current suite: **430 tests** (verified passing in this checkout).

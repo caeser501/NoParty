@@ -307,9 +307,19 @@ class TestJoin:
                 prompt = await recv(ws)
                 assert prompt["type"] == "prompt_fj"
                 await ws.write_message(
-                    json.dumps(
-                        {"type": "fj_answer", "wager": 0, "answer": "x" * 501}
-                    )
+                    json.dumps({"type": "fj_wager", "wager": 0})
+                )
+                assert await recv(ws) == {
+                    "type": "fj_wager_accepted",
+                    "wager": 0,
+                }
+                harness.controller.prompt_fj_answer({"quokkas": 0})
+                assert await recv(ws) == {
+                    "type": "prompt_fj_answer",
+                    "wager": 0,
+                }
+                await ws.write_message(
+                    json.dumps({"type": "fj_answer", "answer": "x" * 501})
                 )
                 assert (await recv(ws))["code"] == "bad_answer"
             finally:
@@ -554,42 +564,150 @@ class TestFinalPrompts:
                 assert prompt_a == {"type": "prompt_fj", "max_wager": 500}
                 assert prompt_b == {"type": "prompt_fj", "max_wager": 1000}
 
+                # answers are rejected while only the wager stage is open
+                await a.write_message(
+                    json.dumps({"type": "fj_answer", "answer": "Too early"})
+                )
+                resp = await recv(a)
+                assert resp["code"] == "no_prompt"
+
                 # over the per-team cap
                 await a.write_message(
-                    json.dumps({"type": "fj_answer", "wager": 501, "answer": "x"})
+                    json.dumps({"type": "fj_wager", "wager": 501})
                 )
                 resp = await recv(a)
                 assert resp["code"] == "bad_wager"
 
+                # wagers can be edited until the question is revealed
                 await a.write_message(
-                    json.dumps({"type": "fj_answer", "wager": 500, "answer": " "})
+                    json.dumps({"type": "fj_wager", "wager": 400})
+                )
+                assert await recv(a) == {
+                    "type": "fj_wager_accepted",
+                    "wager": 400,
+                }
+                await a.write_message(
+                    json.dumps({"type": "fj_wager", "wager": 450})
+                )
+                assert await recv(a) == {
+                    "type": "fj_wager_accepted",
+                    "wager": 450,
+                }
+                wagers = harness.events_of("fj_wager")
+                assert [w["wager"] for w in wagers] == [400, 450]
+                assert all(w["device"].id == dev_a.id for w in wagers)
+
+                await b.write_message(
+                    json.dumps({"type": "fj_wager", "wager": 1000})
+                )
+                assert await recv(b) == {
+                    "type": "fj_wager_accepted",
+                    "wager": 1000,
+                }
+
+                harness.controller.prompt_fj_answer(
+                    {"quokkas": 450, "snackpack": 1000}
+                )
+                assert await recv(a) == {
+                    "type": "prompt_fj_answer",
+                    "wager": 450,
+                }
+                assert await recv(b) == {
+                    "type": "prompt_fj_answer",
+                    "wager": 1000,
+                }
+
+                # wagers are closed once the question is revealed
+                await a.write_message(
+                    json.dumps({"type": "fj_wager", "wager": 500})
+                )
+                resp = await recv(a)
+                assert resp["code"] == "wagers_closed"
+
+                await a.write_message(
+                    json.dumps({"type": "fj_answer", "answer": " "})
                 )
                 resp = await recv(a)
                 assert resp["code"] == "bad_answer"
 
                 await a.write_message(
-                    json.dumps({"type": "fj_answer", "wager": 500, "answer": "Quokka"})
+                    json.dumps({"type": "fj_answer", "answer": "Quokka"})
                 )
                 resp = await recv(a)
                 assert resp == {"type": "fj_accepted"}
                 answers = harness.events_of("fj_answer")
                 assert len(answers) == 1
                 assert answers[0]["device"].id == dev_a.id
-                assert answers[0]["wager"] == 500
                 assert answers[0]["answer"] == "Quokka"
+
+                # duplicate answer after reveal is rejected
+                await a.write_message(
+                    json.dumps({"type": "fj_answer", "answer": "Again"})
+                )
+                resp = await recv(a)
+                assert resp["code"] == "duplicate"
 
                 # closed submissions
                 harness.controller.close_prompts()
                 await recv(a)  # prompt_closed
                 await recv(b)
                 await b.write_message(
-                    json.dumps({"type": "fj_answer", "wager": 100, "answer": "y"})
+                    json.dumps({"type": "fj_answer", "answer": "y"})
                 )
                 resp = await recv(b)
                 assert resp["code"] == "no_prompt"
             finally:
                 a.close()
                 b.close()
+
+        run(scenario())
+
+    def test_fj_prompt_replay_on_rejoin(self, harness):
+        async def scenario():
+            room = harness.controller.room_code
+            a = await connect(harness)
+            a2 = None
+            a3 = None
+            try:
+                info = await join(a, room, "quokkas", "Alice")
+                dev = harness.controller.devices[info["token"]]
+                harness.controller.set_captain(dev, True)
+                await recv(a)  # captain_changed
+                harness.controller.prompt_fj({"quokkas": 500})
+                assert await recv(a) == {
+                    "type": "prompt_fj",
+                    "max_wager": 500,
+                }
+
+                a2 = await connect(harness)
+                joined2 = await join(
+                    a2, room, "quokkas", "Alice", token=info["token"]
+                )
+                assert joined2["prompt"] == "fj"
+                assert await recv(a2) == {
+                    "type": "prompt_fj",
+                    "max_wager": 500,
+                }
+
+                harness.controller.prompt_fj_answer({"quokkas": 300})
+                assert await recv(a2) == {
+                    "type": "prompt_fj_answer",
+                    "wager": 300,
+                }
+                await a2.write_message(
+                    json.dumps({"type": "fj_answer", "answer": "Quokka"})
+                )
+                assert await recv(a2) == {"type": "fj_accepted"}
+
+                a3 = await connect(harness)
+                joined3 = await join(
+                    a3, room, "quokkas", "Alice", token=info["token"]
+                )
+                assert joined3["prompt"] is None
+            finally:
+                for ws in (a, a2, a3):
+                    if ws is not None:
+                        ws.close()
 
         run(scenario())
 

@@ -462,14 +462,26 @@ class ModeratorPanel(QWidget):
             self._boost_cancel_btn,
         )
 
-        # Final Question review lives in the same Current question card box
-        # as normal questions; there is no separate Final Question panel.
+        # Final Question lives in the same Current question card box as
+        # normal questions; there is no separate Final Question panel.
+        self._show_final_question_btn = _icon(
+            QPushButton("Show question"), "eye"
+        )
+        self._show_final_question_btn.setToolTip(
+            "Reveal the Final Question after every team captain has wagered"
+        )
+        self._show_final_question_btn.clicked.connect(
+            self._on_show_final_question
+        )
         self._start_review_btn = _icon(QPushButton("Start review"), "next")
         self._start_review_btn.clicked.connect(self._on_start_review)
         self._fj_next_btn = _icon(QPushButton("Next team"), "next")
         self._fj_next_btn.clicked.connect(self._on_fj_next)
         add_balanced_button_row(
-            clue_lay, self._start_review_btn, self._fj_next_btn
+            clue_lay,
+            self._show_final_question_btn,
+            self._start_review_btn,
+            self._fj_next_btn,
         )
         self._fj_correct_btn = self._correct_btn
         self._fj_wrong_btn = self._wrong_btn
@@ -739,6 +751,11 @@ class ModeratorPanel(QWidget):
         self._refresh()
 
     def _on_fj_judged(self, correct: bool, team_id: str):
+        if (
+            self._fj_current is not None
+            and self._fj_current.get("team_id") == team_id
+        ):
+            self._fj_pending_judged = True
         self._fj_last_judged = (correct, team_id)
         self._refresh()
 
@@ -855,6 +872,10 @@ class ModeratorPanel(QWidget):
         ):
             return
         self.game.reset()
+        self._refresh()
+
+    def _on_show_final_question(self):
+        self.game.reveal_final_question()
         self._refresh()
 
     def _on_start_review(self):
@@ -1162,6 +1183,7 @@ class ModeratorPanel(QWidget):
         if g.phase in (Phase.FINAL, Phase.FINISHED):
             self._refresh_final_question_box(g)
             return
+        self._show_final_question_btn.hide()
         self._start_review_btn.hide()
         self._fj_next_btn.hide()
         self._close_btn.setVisible(True)
@@ -1275,7 +1297,8 @@ class ModeratorPanel(QWidget):
             self._clue_meta.setText(f"Final Question · {fj.category}")
         else:
             self._clue_meta.setText("Final Question")
-        if phase is Phase.FINAL and fj is not None:
+        revealed = bool(getattr(g, "final_question_revealed", False))
+        if phase is Phase.FINAL and revealed and fj is not None:
             language = getattr(g, "host_language", "en")
             self._clue_text.setText(
                 localized_text(fj, "question", language)
@@ -1311,9 +1334,22 @@ class ModeratorPanel(QWidget):
         self._read_btn.setEnabled(False)
         self._reset_buzz_btn.hide()
         self._reset_buzz_btn.setEnabled(False)
-        not_started = phase is Phase.FINAL and not getattr(g, "_review_started", False)
-        self._start_review_btn.setVisible(not_started)
-        self._start_review_btn.setEnabled(not_started)
+        wager_stage = (
+            phase is Phase.FINAL
+            and not getattr(g, "_review_started", False)
+            and not revealed
+        )
+        answer_stage = (
+            phase is Phase.FINAL
+            and not getattr(g, "_review_started", False)
+            and revealed
+        )
+        self._show_final_question_btn.setVisible(wager_stage)
+        self._show_final_question_btn.setEnabled(
+            wager_stage and g.all_final_wagers_in()
+        )
+        self._start_review_btn.setVisible(answer_stage)
+        self._start_review_btn.setEnabled(answer_stage)
         self._fj_next_btn.setVisible(reviewing)
         self._fj_next_btn.setEnabled(reviewing and self._fj_pending_judged)
         self._hide_boost_controls()
@@ -1321,10 +1357,17 @@ class ModeratorPanel(QWidget):
     def _final_status_text(self, g):
         if g.phase is Phase.FINAL:
             if not getattr(g, "_review_started", False):
-                got = len(g.fj_submissions)
+                if getattr(g, "final_question_revealed", False):
+                    got = len(g.fj_submissions)
+                    verb = "answered"
+                else:
+                    got = len(g.fj_wagers)
+                    verb = "wagered"
                 if theme.is_fusion():
-                    return f"{got} / {len(self.session.teams)} submitted"
-                return f"{got}/{len(self.session.teams)} submitted"
+                    return (
+                        f"{got} / {len(self.session.teams)} {verb}"
+                    )
+                return f"{got}/{len(self.session.teams)} {verb}"
             if self._fj_current is not None:
                 cur = self._fj_current
                 text = (
