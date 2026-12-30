@@ -1976,8 +1976,11 @@ class QuestionEditorDialog(QDialog):
                 ),
             )
         )
+        self.pixel_size_spin.setToolTip(
+            "Pixel block size in source-image pixels"
+        )
         self.pixel_size_row = self._form_row(
-            effect_form, "Start pixel size (px)", self.pixel_size_spin
+            effect_form, "Start pixel size (source px)", self.pixel_size_spin
         )
 
         self.duration_spin = QDoubleSpinBox()
@@ -2591,7 +2594,8 @@ class QuestionEditorDialog(QDialog):
                 self.keyframe_zoom_spin.setDecimals(0)
                 self.keyframe_zoom_spin.setSingleStep(1.0)
                 self.keyframe_zoom_spin.setToolTip(
-                    "Selected keyframe pixel block size (1 = clear)"
+                    "Selected keyframe pixel block size in source-image "
+                    "pixels (1 = clear)"
                 )
                 self.keyframe_zoom_spin.setAccessibleName(
                     "Keyframe pixel size"

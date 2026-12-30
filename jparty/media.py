@@ -222,8 +222,11 @@ def render_effect_frame(
                 Qt.AspectRatioMode.IgnoreAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
-        w = max(1, int(round(target.width() / block)))
-        h = max(1, int(round(target.height() / block)))
+        # Pixel block size is defined in source-image pixels so the preview,
+        # fullscreen preview, and player display all show the same mosaic
+        # regardless of their rendered size.
+        w = max(1, int(round(full.width() / block)))
+        h = max(1, int(round(full.height() / block)))
         small = full.scaled(
             w, h,
             Qt.AspectRatioMode.IgnoreAspectRatio,

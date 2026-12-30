@@ -1483,6 +1483,45 @@ def test_sample_pixel_keyframes_easing_and_render(qapp):
     assert QColor(clear.toImage().pixel(30, 20)) == QColor("#224466")
 
 
+def test_pixel_effect_blocks_use_source_image_resolution(qapp):
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QColor, QPainter, QPixmap
+
+    from jparty.media import render_effect_frame
+
+    source = QPixmap(120, 60)
+    painter = QPainter(source)
+    colors = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff"]
+    for index, color in enumerate(colors):
+        col = index % 3
+        row = index // 3
+        painter.fillRect(col * 40, row * 30, 40, 30, QColor(color))
+    painter.end()
+
+    block = 40
+    small = source.scaled(
+        int(round(120 / block)), int(round(60 / block)),
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.FastTransformation,
+    )
+    for width, height in ((300, 150), (600, 300), (900, 450)):
+        target = QSize(width, height)
+        expected = small.scaled(
+            target,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.FastTransformation,
+        )
+        frame = render_effect_frame(
+            source,
+            target,
+            "pixel_image",
+            0.0,
+            pixel_size=block,
+        )
+        assert frame.size() == target
+        assert frame.toImage() == expected.toImage()
+
+
 def test_render_effect_frame_uses_keyframes_over_legacy_focus(qapp):
     from PyQt6.QtCore import QSize
     from PyQt6.QtGui import QColor, QPainter, QPixmap
