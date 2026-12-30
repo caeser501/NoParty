@@ -846,6 +846,63 @@ def test_final_review_auto_judges_missing_answer_and_enables_next(env):
     assert panel._fj_next_btn.isEnabled() is True
 
 
+def test_rejected_stage_combo_jump_snaps_back(env):
+    game, controller, media, panel = play(env)
+    teams = game.session.teams
+    panel._on_stage_combo(panel._stage_combo.findData("final"))
+    for i, team in enumerate(teams):
+        game.handle_event(
+            "fj_wager",
+            {
+                "device": make_device(team.id, f"Cap{i}", captain=True),
+                "wager": 0,
+            },
+        )
+    panel._refresh()
+    panel._on_show_final_question()
+    panel._on_start_review()
+    board_index = panel._stage_combo.findData(
+        f"board:{game.session.boards[0].id}"
+    )
+    assert board_index >= 0
+    panel._stage_combo.blockSignals(True)
+    panel._stage_combo.setCurrentIndex(board_index)
+    panel._stage_combo.blockSignals(False)
+    panel._on_stage_combo(board_index)
+    assert game.current_stage_id() == "final"
+    assert panel._stage_combo.currentData() == "final"
+
+
+def test_final_review_long_spaceless_answer_wraps_without_stretching(env):
+    game, controller, media, panel = play(env)
+    teams = game.session.teams
+    panel._on_stage_combo(panel._stage_combo.findData("final"))
+    for i, team in enumerate(teams):
+        game.handle_event(
+            "fj_wager",
+            {
+                "device": make_device(team.id, f"Cap{i}", captain=True),
+                "wager": 0,
+            },
+        )
+    panel._refresh()
+    panel._on_show_final_question()
+    long_answer = "A" * 450
+    game.handle_event(
+        "fj_answer",
+        {
+            "device": make_device(teams[0].id, "Cap0", captain=True),
+            "answer": long_answer,
+        },
+    )
+    panel._on_start_review()
+    text = panel._fj_info.text()
+    assert long_answer in text.replace("\u200b", "")
+    assert "\u200b" in text
+    assert panel._clue_status.minimumSizeHint().width() < 500
+    assert panel.minimumSizeHint().width() < 1200
+
+
 def test_transport_buttons_respect_controls_available(env):
     game, _controller, media, panel = play(env)
     game.select_clue(non_boost_text_clue(game.session))

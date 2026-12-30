@@ -117,6 +117,25 @@ class _WrappedStatusLabel(_WrappedHeightLabel):
         return hint
 
 
+def _soft_wrap_text(text: str, max_token: int = 24) -> str:
+    """Add invisible break opportunities inside very long unbroken tokens."""
+    lines = []
+    for line in str(text).split("\n"):
+        words = []
+        for word in line.split(" "):
+            if len(word) <= max_token:
+                words.append(word)
+            else:
+                words.append(
+                    "\u200b".join(
+                        word[i : i + max_token]
+                        for i in range(0, len(word), max_token)
+                    )
+                )
+        lines.append(" ".join(words))
+    return "\n".join(lines)
+
+
 class GameSettingsDialog(QDialog):
     """Live board settings: multipliers and skip checkboxes for future boards."""
 
@@ -1113,6 +1132,10 @@ class ModeratorPanel(QWidget):
         index = self._stage_combo.findData(current)
         if index < 0 and stages:
             index = 0
+        if self._stage_combo.currentIndex() != index:
+            self._stage_combo.blockSignals(True)
+            self._stage_combo.setCurrentIndex(index)
+            self._stage_combo.blockSignals(False)
         usable = (
             bool(stages)
             and g.phase is not Phase.FINISHED
@@ -1329,7 +1352,9 @@ class ModeratorPanel(QWidget):
             self._answer_label.setText("")
             self._clue_text.hide()
             self._answer_label.hide()
-        self._clue_status.setText(self._final_status_text(g))
+        self._clue_status.setText(
+            _soft_wrap_text(self._final_status_text(g))
+        )
         self._style_clue_status()
         self._clue_status.show()
         reviewing = phase is Phase.FINAL and getattr(g, "_review_started", False)
